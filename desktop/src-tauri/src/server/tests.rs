@@ -24,7 +24,7 @@ async fn decodes_events_across_arbitrary_chunk_boundaries() {
         assert_eq!(events.len(), 3, "chunk size {chunk_size}");
         assert!(matches!(events[0], Ok(ServerEvent::Progress { progress: 25 })));
         assert!(matches!(events[1], Ok(ServerEvent::Segment { ref text, .. }) if text == "hello"));
-        assert!(matches!(events[2], Ok(ServerEvent::Result { ref text }) if text == "hello"));
+        assert!(matches!(events[2], Ok(ServerEvent::Result { ref text, .. }) if text == "hello"));
     }
 }
 
@@ -64,7 +64,37 @@ async fn accepts_result_lines_larger_than_the_default_codec_limit() {
     let chunks = stream::iter([Ok::<_, std::io::Error>(Bytes::from(line))]);
     let events = decode_event_reader(StreamReader::new(chunks)).collect::<Vec<_>>().await;
 
-    assert!(matches!(events.as_slice(), [Ok(ServerEvent::Result { text: result })] if result == &text));
+    assert!(matches!(events.as_slice(), [Ok(ServerEvent::Result { text: result, .. })] if result == &text));
+}
+
+#[tokio::test]
+async fn result_events_carry_string_keyed_speaker_maps() {
+    // The server serializes a map of speaker ids as a JSON object; its keys are
+    // strings ("1"), which is exactly what failed to parse as u16 before.
+    let line = concat!(
+        "{\"type\":\"result\",\"text\":\"hello\",",
+        "\"speaker_embeddings\":{\"1\":[0.5,-0.25],\"2\":[0.0,1.0]},",
+        "\"speaker_excerpts\":{\"1\":\"C:\\\\tmp\\\\excerpt-1.wav\"}}\n",
+    );
+    let chunks = stream::iter([Ok::<_, std::io::Error>(Bytes::from(line))]);
+    let events = decode_event_reader(StreamReader::new(chunks)).collect::<Vec<_>>().await;
+
+    match events.as_slice() {
+        [Ok(ServerEvent::Result {
+            speaker_embeddings,
+            speaker_excerpts,
+            ..
+        })] => {
+            let embeddings = speaker_embeddings.as_ref().expect("embeddings");
+            assert_eq!(embeddings.get("1"), Some(&vec![0.5, -0.25]));
+            assert_eq!(embeddings.get("2"), Some(&vec![0.0, 1.0]));
+            assert_eq!(
+                speaker_excerpts.as_ref().expect("excerpts").get("1").map(String::as_str),
+                Some(r"C:\tmp\excerpt-1.wav")
+            );
+        }
+        other => panic!("unexpected events: {other:?}"),
+    }
 }
 
 #[test]

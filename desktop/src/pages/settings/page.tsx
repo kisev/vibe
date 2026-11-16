@@ -14,6 +14,7 @@ import {
 	Smartphone,
 	Sparkles,
 	Terminal,
+	UsersRound,
 	Wrench,
 	X,
 } from 'lucide-react'
@@ -38,13 +39,14 @@ import { TranscriptionSection } from './sections/transcription'
 import { TuningSection } from './sections/tuning'
 import { WhisperOptionsSection } from './sections/whisper-options'
 import { AudioProcessingSection } from './sections/audio-processing'
+import { SpeakerProfilesSection } from './sections/speaker-profiles'
 
 interface SettingsPageProps {
 	setVisible: ModifyState<boolean>
 	scrollTo?: string
 }
 
-type SectionId = 'general' | 'transcription' | 'models' | 'ai' | 'tuning' | 'recording' | 'dictation' | 'phone' | 'api' | 'privacy' | 'advanced'
+type SectionId = 'general' | 'transcription' | 'models' | 'speakers' | 'ai' | 'tuning' | 'recording' | 'dictation' | 'phone' | 'api' | 'privacy' | 'advanced'
 
 type Subpage = 'auto-export' | 'ai-summary' | 'ai-dictation' | 'whisper-options' | 'audio-processing' | 'phone-pairing'
 
@@ -68,6 +70,7 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 		[
 			{ id: 'transcription', label: m.transcription(), icon: <SlidersHorizontal className="h-4 w-4" /> },
 			{ id: 'models', label: m.navModels(), icon: <Bot className="h-4 w-4" /> },
+			{ id: 'speakers', label: m.voiceProfiles(), icon: <UsersRound className="h-4 w-4" /> },
 			{ id: 'tuning', label: m.navTuning(), icon: <Cpu className="h-4 w-4" /> },
 		],
 		[
@@ -231,6 +234,8 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 								)}
 
 								{!subpage && activeSection === 'models' && <ModelsSection vm={vm} />}
+
+								{!subpage && activeSection === 'speakers' && <SpeakerProfilesSection vm={vm} />}
 
 								{!subpage && activeSection === 'ai' && <AiSection vm={vm} onOpenPrompt={openPrompt} />}
 

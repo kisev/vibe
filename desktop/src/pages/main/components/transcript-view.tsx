@@ -5,7 +5,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { m } from '~/paraglide/messages.js'
 import { getLocale, getTextDirection } from '~/paraglide/runtime.js'
 import { Button } from '~/components/ui/button'
-import { formatTimestamp, type Segment, type SpeakerNames } from '~/lib/transcript'
+import { formatTimestamp, speakerIds, type Segment, type SpeakerNames } from '~/lib/transcript'
 import { cn } from '~/lib/style'
 import { usePreferenceProvider } from '~/providers/preference'
 import { useSession } from '../session'
@@ -232,6 +232,7 @@ interface SegmentBlockProps {
 	onMove: (index: number, direction: 1 | -1, caret: CaretIntent) => void
 	onRenameSpeaker: (speaker: number, name: string) => void
 	onAssignSpeaker: (index: number, speaker: number) => void
+	onOpenSpeakers?: () => void
 }
 
 const SegmentBlock = memo(function SegmentBlock({
@@ -251,6 +252,7 @@ const SegmentBlock = memo(function SegmentBlock({
 	onMove,
 	onRenameSpeaker,
 	onAssignSpeaker,
+	onOpenSpeakers,
 }: SegmentBlockProps) {
 	const textRef = useRef<HTMLSpanElement>(null)
 
@@ -329,6 +331,7 @@ const SegmentBlock = memo(function SegmentBlock({
 						editable={editable}
 						onRename={onRenameSpeaker}
 						onAssign={(speaker) => onAssignSpeaker(index, speaker)}
+						onOpenSpeakers={onOpenSpeakers}
 					/>
 				)}
 
@@ -372,11 +375,14 @@ export default function TranscriptView({
 	query,
 	options,
 	tab = 'transcript',
+	onOpenSpeakers,
 }: {
 	job: Job
 	query: string
 	options: TranscriptViewOptions
 	tab?: TranscriptTab
+	/** Opens the speakers panel; the chip popover and the toolbar both call it. */
+	onOpenSpeakers?: () => void
 }) {
 	const preference = usePreferenceProvider()
 	const interfaceDirection = getTextDirection(getLocale())
@@ -606,15 +612,7 @@ export default function TranscriptView({
 
 	const renameSpeaker = useCallback((speaker: number, name: string) => queue.setSpeakerName(job.id, speaker, name), [job.id, queue])
 	const assignSpeaker = useCallback((index: number, speaker: number) => queue.setSegmentSpeaker(job.id, index, speaker), [job.id, queue])
-	const speakers = useMemo(
-		() =>
-			[
-				...new Set(
-					job.segments.flatMap((segment) => [...(segment.speaker != null ? [segment.speaker] : []), ...(segment.speakers ?? [])]),
-				),
-			].sort((a, b) => a - b),
-		[job.segments],
-	)
+	const speakers = useMemo(() => speakerIds(job.segments), [job.segments])
 
 	const showJump = playing && jumpVisible && !following && activeIndex >= 0 && tab === 'transcript'
 	const canTranscribeSaved =
@@ -687,6 +685,7 @@ export default function TranscriptView({
 										onMove={moveEdit}
 										onRenameSpeaker={renameSpeaker}
 										onAssignSpeaker={assignSpeaker}
+										onOpenSpeakers={onOpenSpeakers}
 									/>
 								</div>
 							)

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { ChevronDown, Download, NotebookPen, Pencil, PilcrowLeft, PilcrowRight, Plus, Search, Settings2, Sparkles, X } from 'lucide-react'
+import { ChevronDown, Download, NotebookPen, Pencil, PilcrowLeft, PilcrowRight, Plus, Search, Settings2, Sparkles, Users, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { usePreferenceProvider } from '~/providers/preference'
@@ -11,6 +11,7 @@ import { Switch } from '~/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
 import { cn } from '~/lib/style'
 import type { TextFormat } from '~/components/format-select'
+import { speakerIds } from '~/lib/transcript'
 import type { Job } from '../hooks/use-transcribe-queue'
 import type { TranscriptTab, TranscriptTextSize, TranscriptViewOptions } from '../hooks/use-transcript-view'
 import { useTranscriptExport } from '../hooks/use-transcript-export'
@@ -209,6 +210,7 @@ export default function TranscriptToolbar({
 	options,
 	tab,
 	setTab,
+	onOpenSpeakers,
 }: {
 	job: Job | null
 	query: string
@@ -216,6 +218,7 @@ export default function TranscriptToolbar({
 	options: TranscriptViewOptions
 	tab: TranscriptTab
 	setTab: (tab: TranscriptTab) => void
+	onOpenSpeakers: () => void
 }) {
 	const { queue, startNew } = useSession()
 	const preference = usePreferenceProvider()
@@ -269,6 +272,7 @@ export default function TranscriptToolbar({
 		if (await exporter.save()) setExportOpen(false)
 	}
 
+	const speakers = job ? speakerIds(job.segments) : []
 	const hasText = (job?.segments.length ?? 0) > 0
 	const hasExportContent = hasText || Boolean(job?.summary)
 
@@ -362,6 +366,17 @@ export default function TranscriptToolbar({
 							</Button>
 
 							<SummaryMenu job={job} tab={tab} setTab={setTab} />
+
+							<Button
+								variant="ghost"
+								size="sm"
+								onClick={onOpenSpeakers}
+								disabled={speakers.length === 0}
+								title={m.speakersPanelTitle()}
+								aria-label={m.speakersPanelTitle()}
+								className="rounded-full px-3 text-[13px] font-medium">
+								<Users className="h-3.5 w-3.5" />
+							</Button>
 
 							<ViewOptions options={options} />
 

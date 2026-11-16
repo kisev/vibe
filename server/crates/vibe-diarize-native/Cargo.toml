@@ -18,7 +18,10 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 nemotron-diarize-rs = { path = "../nemotron-diarize-rs" }
+titanet-rs = { path = "../titanet-rs" }
 hound = "3.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 # advapi32 for the prebuilt ggml-cpu's registry reads is linked by build.rs:
 # a windows-sys feature alone emits nothing unless some code calls a registry

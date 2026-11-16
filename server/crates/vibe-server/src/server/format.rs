@@ -1,7 +1,10 @@
+use std::collections::BTreeMap;
+
 use crate::engine::{Segment, TranscribeResult};
 use serde::Serialize;
 
 use crate::server::diarization;
+use crate::server::embedding::SpeakerAudio;
 
 pub fn cs_to_seconds(cs: i64) -> f64 {
     cs as f64 / 100.0
@@ -99,6 +102,14 @@ pub fn format_json(
 pub struct VerboseJson {
     pub text: String,
     pub segments: Vec<VerboseSegment>,
+    /// One L2-normalized embedding per one-based speaker id; present only when
+    /// the request asked for voice memory and the model produced speakers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaker_embeddings: Option<BTreeMap<u16, Vec<f32>>>,
+    /// Temporary PCM16 excerpt per one-based speaker id, for the speaker list's
+    /// play button. The client owns their cleanup.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaker_excerpts: Option<BTreeMap<u16, String>>,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -158,7 +169,27 @@ pub fn build_verbose_json(
     VerboseJson {
         text: result.text(),
         segments,
+        speaker_embeddings: None,
+        speaker_excerpts: None,
     }
+}
+
+/// The verbose document with the optional speaker embeddings and excerpts the
+/// diarized pass produced. Absent when the request did not ask for voice memory.
+pub fn build_verbose_json_with(
+    result: &TranscribeResult,
+    diar_segments: &[diarization::Segment],
+    plan: Option<&crate::plan::Plan>,
+    speaker_audio: &SpeakerAudio,
+) -> VerboseJson {
+    let mut json = build_verbose_json(result, diar_segments, plan);
+    if !speaker_audio.embeddings.is_empty() {
+        json.speaker_embeddings = Some(speaker_audio.embeddings.clone());
+    }
+    if !speaker_audio.excerpts.is_empty() {
+        json.speaker_excerpts = Some(speaker_audio.excerpts.clone());
+    }
+    json
 }
 
 /// The planned chunk a segment belongs to: the one whose core holds its middle,
@@ -621,5 +652,31 @@ mod planner_tests {
         let json = build_verbose_json(&result, &diar, None);
         assert_eq!(json.segments[0].speaker, Some(3));
         assert!(json.segments[0].speakers.is_none());
+    }
+
+    #[test]
+    fn voice_memory_fields_appear_only_when_the_request_produced_them() {
+        let result = TranscribeResult {
+            segments: vec![segment(0, 100)],
+            language: None,
+        };
+        let diar = [diarization::Segment {
+            start: 0.0,
+            end: 1.0,
+            speaker_id: 2,
+        }];
+        let without = build_verbose_json_with(&result, &diar, None, &SpeakerAudio::default());
+        assert!(without.speaker_embeddings.is_none());
+        assert!(without.speaker_excerpts.is_none());
+
+        let mut audio = SpeakerAudio::default();
+        audio.embeddings.insert(2, vec![0.25, 0.75]);
+        audio.excerpts.insert(2, "/tmp/excerpt-2.wav".into());
+        let with = build_verbose_json_with(&result, &diar, None, &audio);
+        assert_eq!(with.speaker_embeddings.as_ref().expect("embeddings")[&2], vec![0.25, 0.75]);
+        assert_eq!(with.speaker_excerpts.as_ref().expect("excerpts")[&2], "/tmp/excerpt-2.wav");
+        // The transcript itself is unchanged by the additive fields.
+        assert_eq!(with.text, without.text);
+        assert_eq!(with.segments.len(), without.segments.len());
     }
 }

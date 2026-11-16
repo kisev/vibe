@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~
 import { IconAction, SettingsGroup, SettingsRow, rowControlClass, type SettingsViewModel } from './shared'
 import { ModelsCatalogSection } from './models-catalog'
 import { ModelsComparisonSection } from './models-comparison'
-import { SpeakerSeparationModelGroup } from './models-speaker'
+import { SpeakerEmbeddingModelGroup, SpeakerSeparationModelGroup } from './models-speaker'
 import { getModelDisplayName } from '~/lib/model'
 
 /**
@@ -74,6 +74,7 @@ export function ModelsSection({ vm }: { vm: SettingsViewModel }) {
 			)}
 
 			<SpeakerSeparationModelGroup />
+			<SpeakerEmbeddingModelGroup />
 			<ModelsComparisonSection vm={vm} />
 			<ModelsCatalogSection vm={vm} />
 		</div>

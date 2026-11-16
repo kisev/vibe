@@ -10,6 +10,7 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use crate::cli::AppConfig;
 use crate::server::diarization;
+use crate::server::embedding;
 use crate::server::transcription::build_options;
 use crate::server::unload_timeout::ModelLease;
 use crate::server::{error, format};
@@ -60,6 +61,7 @@ pub(super) struct StreamRequest {
     pub(super) vad_model_path: Option<String>,
     pub(super) diar_segments: Vec<diarization::Segment>,
     pub(super) plan: Option<crate::plan::Plan>,
+    pub(super) speaker_audio: embedding::SpeakerAudio,
 }
 
 pub(super) fn stream_transcription(request: StreamRequest) -> Result<Response, Box<Response>> {
@@ -72,6 +74,7 @@ pub(super) fn stream_transcription(request: StreamRequest) -> Result<Response, B
         vad_model_path,
         diar_segments,
         plan,
+        speaker_audio,
     } = request;
     if model.ctx.is_none() {
         return Err(Box::new(error(
@@ -148,13 +151,7 @@ pub(super) fn stream_transcription(request: StreamRequest) -> Result<Response, B
 
         match result {
             Ok(result) => {
-                let _ = send_event(
-                    &tx,
-                    serde_json::json!({
-                        "type": "result",
-                        "text": result.text(),
-                    }),
-                );
+                let _ = send_event(&tx, result_event(result.text(), &speaker_audio));
             }
             Err(err) => {
                 tracing::error!("streaming transcription failed: {err:#}");
@@ -184,6 +181,22 @@ pub(super) fn stream_transcription(request: StreamRequest) -> Result<Response, B
         Body::from_stream(stream),
     )
         .into_response())
+}
+
+/// The final NDJSON event, carrying the diarized pass's voice memory when the
+/// request asked for it. The fields are additive: an older client ignores them.
+fn result_event(text: String, speaker_audio: &embedding::SpeakerAudio) -> serde_json::Value {
+    let mut event = serde_json::json!({
+        "type": "result",
+        "text": text,
+    });
+    if !speaker_audio.embeddings.is_empty() {
+        event["speaker_embeddings"] = serde_json::json!(speaker_audio.embeddings);
+    }
+    if !speaker_audio.excerpts.is_empty() {
+        event["speaker_excerpts"] = serde_json::json!(speaker_audio.excerpts);
+    }
+    event
 }
 
 fn send_event(
@@ -264,5 +277,24 @@ mod tests {
 
         assert_eq!(event["speaker"], 3);
         assert!(event.get("speakers").is_none());
+    }
+
+    #[test]
+    fn the_result_event_omits_voice_memory_when_nothing_was_embedded() {
+        let event = result_event("hello".into(), &embedding::SpeakerAudio::default());
+        assert_eq!(event["type"], "result");
+        assert_eq!(event["text"], "hello");
+        assert!(event.get("speaker_embeddings").is_none());
+        assert!(event.get("speaker_excerpts").is_none());
+    }
+
+    #[test]
+    fn the_result_event_carries_speaker_embeddings_and_excerpts() {
+        let mut audio = embedding::SpeakerAudio::default();
+        audio.embeddings.insert(1, vec![0.5, 0.5]);
+        audio.excerpts.insert(1, "/tmp/excerpt-1.wav".into());
+        let event = result_event("hello".into(), &audio);
+        assert_eq!(event["speaker_embeddings"]["1"], serde_json::json!([0.5, 0.5]));
+        assert_eq!(event["speaker_excerpts"]["1"], "/tmp/excerpt-1.wav");
     }
 }

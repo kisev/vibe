@@ -152,6 +152,15 @@ pub enum ServerEvent {
     },
     Result {
         text: String,
+        /// One L2-normalized embedding per one-based speaker id; present only
+        /// when voice memory was requested and the model produced speakers.
+        /// JSON object keys are strings even when the id is numeric, so the
+        /// parser keeps them as strings and the command converts to speaker ids.
+        #[serde(default)]
+        speaker_embeddings: Option<std::collections::BTreeMap<String, Vec<f32>>>,
+        /// Temporary excerpt WAV per one-based speaker id, for the speaker list.
+        #[serde(default)]
+        speaker_excerpts: Option<std::collections::BTreeMap<String, String>>,
     },
     Error {
         code: Option<String>,
@@ -273,6 +282,16 @@ impl ServerProcess {
         if let Some(ref model) = options.diarize_model {
             if !model.is_empty() {
                 form = form.text("diarize_model", model.clone());
+            }
+        }
+        if let Some(ref model) = options.embedding_model {
+            if !model.is_empty() {
+                form = form.text("embedding_model", model.clone());
+            }
+        }
+        if let Some(ref dir) = options.excerpt_dir {
+            if !dir.is_empty() {
+                form = form.text("excerpt_dir", dir.clone());
             }
         }
         if options.stable_timestamps.unwrap_or(false) {

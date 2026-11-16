@@ -78,6 +78,11 @@ export const segmentModelFilename = 'segmentation-3.0.onnx'
  * superseded files after the replacement downloads, so the folder does not carry the dead weight.
  */
 export const diarizeModelFilename = 'nemotron-3-diarization-Q8_0.gguf'
+
+/** Voice memory defaults: the shipped embedding model and the two naming thresholds. */
+export const defaultEmbeddingModelId = 'nvidia-titanet-large'
+export const defaultAutoNameAt = 75
+export const defaultAskAt = 50
 export const diarizeModelUrl = 'https://huggingface.co/vibe-app/nemotron-3-diarization-gguf/resolve/main/nemotron-3-diarization-Q8_0.gguf'
 /** Superseded diarization artifacts the migration cleans up once the replacement above downloads.
  * Listed here also keeps the old GGUFs from showing up as transcription models meanwhile. */

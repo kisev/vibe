@@ -22,6 +22,8 @@ interface SpeakerLabelProps {
 	onRename: (speaker: number, name: string) => void
 	/** Move this line to another speaker, or to a brand-new one past the last index. */
 	onAssign: (speaker: number) => void
+	/** Open the transcript's speakers panel from the chip. */
+	onOpenSpeakers?: () => void
 }
 
 const chipClass = 'me-2 align-baseline text-[11px] font-semibold text-muted-foreground'
@@ -34,7 +36,7 @@ const interactiveChipClass =
  * same popover moves just this line to another speaker. A line diarization missed gets a dashed
  * placeholder instead, so it can be given a speaker too.
  */
-export function SpeakerLabel({ speaker, speakerSet, speakers, speakerNames, editable, onRename, onAssign }: SpeakerLabelProps) {
+export function SpeakerLabel({ speaker, speakerSet, speakers, speakerNames, editable, onRename, onAssign, onOpenSpeakers }: SpeakerLabelProps) {
 	const label = m.speakerPrefix()
 	// A chunk that held two speakers cannot be attributed to one: the line shows the union and
 	// says so, and the popover only offers to move it to a single speaker.
@@ -165,6 +167,20 @@ export function SpeakerLabel({ speaker, speakerSet, speakers, speakerNames, edit
 						{m.newSpeaker()}
 					</button>
 				</div>
+				{onOpenSpeakers && (
+					<button
+						type="button"
+						onClick={() => {
+							// Opening the list is an intent to leave the line editor; discarding the draft
+							// matches Escape rather than saving a half-typed name on close.
+							cancelledRef.current = true
+							setOpen(false)
+							onOpenSpeakers()
+						}}
+						className="mt-3 w-full cursor-pointer rounded-md px-1 py-1.5 text-start text-[12px] font-medium text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground">
+						{m.speakerOpenList()}
+					</button>
+				)}
 			</PopoverContent>
 		</Popover>
 	)

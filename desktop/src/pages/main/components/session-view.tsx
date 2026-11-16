@@ -1,9 +1,12 @@
 import { motion } from 'framer-motion'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { speakerIds } from '~/lib/transcript'
+import { useSpeakerProfiles } from '~/lib/use-speaker-profiles'
 import { useSession } from '../session'
 import { useTranscriptViewOptions, type TranscriptTab } from '../hooks/use-transcript-view'
 import BatchBanner from './batch-banner'
 import FileQueue from './file-queue'
+import { SpeakersPanel } from './speakers-panel'
 import TranscriptToolbar from './transcript-toolbar'
 import TranscriptView from './transcript-view'
 
@@ -11,13 +14,19 @@ export default function SessionView() {
 	const { queue, summaries } = useSession()
 	const [query, setQuery] = useState('')
 	const [tab, setTab] = useState<TranscriptTab>('transcript')
+	const [speakersOpen, setSpeakersOpen] = useState(false)
 	const options = useTranscriptViewOptions()
+	const { profiles } = useSpeakerProfiles()
 	const multiple = queue.jobs.length > 1
 	const selected = queue.selectedJob
+	const speakers = useMemo(() => (selected ? speakerIds(selected.segments) : []), [selected])
+	const running = selected?.status === 'running'
+	const editable = Boolean(selected) && !running && (selected?.status === 'done' || selected?.hydrated === true)
 
 	useEffect(() => {
 		setQuery('')
 		setTab('transcript')
+		setSpeakersOpen(false)
 	}, [queue.selectedId])
 
 	// A summary that starts, by hand or on its own, opens its tab once so the text is seen arriving.
@@ -26,6 +35,8 @@ export default function SessionView() {
 		if (summaries.showSummary === queue.selectedId) setTab('summary')
 		summaries.clearShowSummary()
 	}, [queue.selectedId, summaries])
+
+	const openSpeakers = () => setSpeakersOpen(true)
 
 	return (
 		<motion.div
@@ -41,9 +52,37 @@ export default function SessionView() {
 
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 				<BatchBanner />
-				<TranscriptToolbar job={selected} query={query} setQuery={setQuery} options={options} tab={tab} setTab={setTab} />
-				<div className="min-h-0 flex-1">{selected && <TranscriptView job={selected} query={query} options={options} tab={tab} />}</div>
+				<TranscriptToolbar
+					job={selected}
+					query={query}
+					setQuery={setQuery}
+					options={options}
+					tab={tab}
+					setTab={setTab}
+					onOpenSpeakers={openSpeakers}
+				/>
+				<div className="min-h-0 flex-1">
+					{selected && <TranscriptView job={selected} query={query} options={options} tab={tab} onOpenSpeakers={openSpeakers} />}
+				</div>
 			</div>
+
+			{selected && (
+				<SpeakersPanel
+					open={speakersOpen}
+					onOpenChange={setSpeakersOpen}
+					speakers={speakers}
+					speakerNames={selected.speakerNames}
+					memory={selected.speakerMemory}
+					profiles={profiles}
+					editable={editable}
+					onAccept={(speaker) => queue.acceptSpeakerMatch(selected.id, speaker)}
+					onReject={(speaker) => queue.rejectSpeakerMatch(selected.id, speaker)}
+					onRename={(speaker, name) => queue.setSpeakerName(selected.id, speaker, name)}
+					onChooseProfile={(speaker, profileId) => void queue.chooseSpeakerProfileFor(selected.id, speaker, profileId)}
+					onRemember={(speaker) => queue.rememberVoice(selected.id, speaker)}
+					onMerge={(speaker, into) => void queue.mergeVoices(selected.id, speaker, into)}
+				/>
+			)}
 		</motion.div>
 	)
 }

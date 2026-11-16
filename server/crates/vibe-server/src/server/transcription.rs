@@ -8,6 +8,7 @@ use axum::Json;
 use crate::audio;
 use crate::cli::AppConfig;
 use crate::server::diarization;
+use crate::server::embedding;
 use crate::server::form::FormValues;
 use crate::server::stream::{stream_transcription, StreamRequest};
 use crate::server::unload_timeout::ModelLease;
@@ -28,10 +29,12 @@ pub(super) async fn transcribe(
     request: TranscriptionRequest,
 ) -> Result<Response, Box<Response>> {
     let TranscriptionRequest { file, form } = request;
-    let (diarize_model, enhance_audio, stable_timestamps, vad_model_path, stream, response_format) = {
+    let (diarize_model, embedding_model, excerpt_dir, enhance_audio, stable_timestamps, vad_model_path, stream, response_format) = {
         let values = FormValues::new(&form);
         (
             values.string("diarize_model"),
+            values.string("embedding_model"),
+            values.string("excerpt_dir"),
             values.bool("enhance_audio"),
             values.bool("stable_timestamps"),
             values.string("vad_model"),
@@ -99,7 +102,7 @@ pub(super) async fn transcribe(
     // whole request.
     if stream {
         let vad_for_plan = vad_model_path.clone();
-        let (model, samples, diar_segments, plan) = tokio::task::spawn_blocking(move || {
+        let (model, samples, diar_segments, plan, speaker_audio) = tokio::task::spawn_blocking(move || {
             let diar_segments = diarize_model
                 .as_deref()
                 .map_or_else(Vec::new, |model_path| diarization::diarize(model_path, &samples));
@@ -107,7 +110,8 @@ pub(super) async fn transcribe(
                 .ctx
                 .as_mut()
                 .and_then(|ctx| plan_for(ctx, &samples, &diar_segments, vad_for_plan.as_deref(), chunk_seconds));
-            (model, samples, diar_segments, plan)
+            let speaker_audio = speaker_audio_for(embedding_model.as_deref(), &samples, &diar_segments, excerpt_dir.as_deref());
+            (model, samples, diar_segments, plan, speaker_audio)
         })
         .await
         .map_err(blocking_failure)?;
@@ -120,6 +124,7 @@ pub(super) async fn transcribe(
             vad_model_path,
             diar_segments,
             plan,
+            speaker_audio,
         };
         return stream_transcription(request);
     }
@@ -128,6 +133,7 @@ pub(super) async fn transcribe(
         let diar_segments = diarize_model
             .as_deref()
             .map_or_else(Vec::new, |model_path| diarization::diarize(model_path, &samples));
+        let speaker_audio = speaker_audio_for(embedding_model.as_deref(), &samples, &diar_segments, excerpt_dir.as_deref());
         let model_path = model.model_path.clone();
         let ctx = model
             .ctx
@@ -149,10 +155,32 @@ pub(super) async fn transcribe(
             ))
         })?;
 
-        Ok(format_response(&response_format, &result, &diar_segments, plan.as_ref()))
+        Ok(format_response(
+            &response_format,
+            &result,
+            &diar_segments,
+            plan.as_ref(),
+            &speaker_audio,
+        ))
     })
     .await
     .map_err(blocking_failure)?
+}
+
+/// One embedding and one excerpt per diarized speaker, or nothing when the
+/// client did not ask for voice memory. Excerpts go to the directory the
+/// client manages, so they are cleaned with its other transcription temporaries.
+fn speaker_audio_for(
+    embedding_model: Option<&str>,
+    samples: &[f32],
+    turns: &[diarization::Segment],
+    excerpt_dir: Option<&str>,
+) -> embedding::SpeakerAudio {
+    let Some(model) = embedding_model else {
+        return embedding::SpeakerAudio::default();
+    };
+    let dir = excerpt_dir.map_or_else(embedding::default_excerpt_dir, std::path::PathBuf::from);
+    embedding::embed_speakers(model, samples, turns, &dir)
 }
 
 /// A panic or cancellation inside the blocking transcription task: report it
@@ -274,9 +302,10 @@ fn format_response(
     result: &crate::engine::TranscribeResult,
     diar_segments: &[diarization::Segment],
     plan: Option<&Plan>,
+    speaker_audio: &embedding::SpeakerAudio,
 ) -> Response {
     match response_format {
-        "verbose_json" => Json(format::build_verbose_json(result, diar_segments, plan)).into_response(),
+        "verbose_json" => Json(format::build_verbose_json_with(result, diar_segments, plan, speaker_audio)).into_response(),
         "text" => ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], result.text()).into_response(),
         "srt" => (
             [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],

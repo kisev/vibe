@@ -7,6 +7,10 @@ export interface Transcript {
 	processing_time?: Duration
 	segments: Segment[]
 	word_segments?: Segment[]
+	/** One L2-normalized embedding per one-based speaker id, when voice memory was requested. */
+	speaker_embeddings?: Record<number, number[]>
+	/** Temporary excerpt WAV per one-based speaker id. */
+	speaker_excerpts?: Record<number, string>
 }
 
 export interface Segment {
@@ -23,6 +27,15 @@ export interface Segment {
 
 /** Display names chosen for diarized speakers, keyed by the segment's one-based speaker id. */
 export type SpeakerNames = Record<number, string>
+
+/** Every speaker id the segments mention, in display order. */
+export function speakerIds(segments: Segment[]): number[] {
+	return [
+		...new Set(
+			segments.flatMap((segment) => [...(segment.speaker != null ? [segment.speaker] : []), ...(segment.speakers ?? [])]),
+		),
+	].sort((a, b) => a - b)
+}
 
 /** What a speaker is called on screen and in exports: the chosen name, else "Speaker N". */
 export function speakerName(speaker: number, label: string, names?: SpeakerNames): string {

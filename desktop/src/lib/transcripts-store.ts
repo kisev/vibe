@@ -1,5 +1,6 @@
 import * as pathApi from '@tauri-apps/api/path'
 import * as fs from '@tauri-apps/plugin-fs'
+import type { SpeakerMemory, SpeakerNameSources, StoredSpeakerEmbeddings } from './speaker-memory'
 import type { Segment, SpeakerNames } from './transcript'
 
 /**
@@ -38,6 +39,14 @@ export interface TranscriptRecord {
 	segments: Segment[]
 	/** Names the user gave the diarized speakers, by zero-based speaker index. */
 	speakerNames?: SpeakerNames
+	/** Where each speaker name came from; a user-typed name is never overwritten. */
+	speakerNameSources?: SpeakerNameSources
+	/** Voice memory of this recording: confidence, proposal state, excerpt path. */
+	speakerMemory?: SpeakerMemory
+	/** Per-speaker embeddings, so opening the transcript can re-evaluate names. */
+	speakerEmbeddings?: StoredSpeakerEmbeddings
+	/** Temporary excerpt files; a pruned temp folder simply means "no excerpt". */
+	speakerExcerpts?: Record<number, string>
 	/** Last AI summary of this transcript, when one was made. */
 	summary?: string
 	/** Questions asked about this transcript and the model's answers, oldest first. */
@@ -80,6 +89,12 @@ export interface SaveTranscriptInput {
 	language?: string
 	modelPath?: string | null
 	createdAt?: Date
+	/** Voice memory captured with the transcript, when it was requested. */
+	speakerNames?: SpeakerNames
+	speakerNameSources?: SpeakerNameSources
+	speakerMemory?: SpeakerMemory
+	speakerEmbeddings?: StoredSpeakerEmbeddings
+	speakerExcerpts?: Record<number, string>
 }
 
 export interface SaveTranscriptResult {
@@ -281,6 +296,11 @@ export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTr
 			language: input.language,
 			modelPath: input.modelPath ?? null,
 			segments: input.segments,
+			...(input.speakerNames ? { speakerNames: input.speakerNames } : {}),
+			...(input.speakerNameSources ? { speakerNameSources: input.speakerNameSources } : {}),
+			...(input.speakerMemory ? { speakerMemory: input.speakerMemory } : {}),
+			...(input.speakerEmbeddings ? { speakerEmbeddings: input.speakerEmbeddings } : {}),
+			...(input.speakerExcerpts ? { speakerExcerpts: input.speakerExcerpts } : {}),
 		}
 
 		let media: { audioFile: string; path: string } | undefined
@@ -421,8 +441,39 @@ export async function updateTranscriptSpeakerNames(path: string, speakerNames: S
 	}
 }
 
-/** Store the question-and-answer thread alongside an already saved transcript. */
-export async function updateTranscriptThread(path: string, thread: AiThreadEntry[]): Promise<boolean> {
+/** Persist the whole speaker state of a saved transcript in one write. */
+export async function updateTranscriptSpeakers(
+	path: string,
+	input: {
+		speakerNames?: SpeakerNames
+		speakerNameSources?: SpeakerNameSources
+		speakerMemory?: SpeakerMemory
+		speakerEmbeddings?: StoredSpeakerEmbeddings
+		speakerExcerpts?: Record<number, string>
+		/** Replacement segments, when merging two speakers relabels them. */
+		segments?: Segment[]
+	},
+): Promise<boolean> {
+	try {
+		const record = await readTranscript(path)
+		if (!record) return false
+		await writeRecordAtomic(path, {
+			...record,
+			segments: input.segments ?? record.segments,
+			speakerNames: input.speakerNames,
+			speakerNameSources: input.speakerNameSources,
+			speakerMemory: input.speakerMemory,
+			speakerEmbeddings: input.speakerEmbeddings,
+			speakerExcerpts: input.speakerExcerpts,
+		})
+		return true
+	} catch (error) {
+		console.warn('failed to update transcript speakers:', path, error)
+		return false
+	}
+}
+
+/** Store the question-and-answer thread alongside an already saved transcript. */export async function updateTranscriptThread(path: string, thread: AiThreadEntry[]): Promise<boolean> {
 	try {
 		const record = await readTranscript(path)
 		if (!record) return false
@@ -463,11 +514,23 @@ export function notifyTranscriptsChanged() {
  */
 export async function deleteTranscript(path: string): Promise<boolean> {
 	try {
+		// Speaker excerpts live in the app temp folder, outside the project; deleting the
+		// transcript is the moment they stop being referenced. Best effort: the temp folder's
+		// own prune is the backstop.
+		const record = await readTranscript(path).catch(() => null)
+		const excerpts = Object.values(record?.speakerExcerpts ?? {})
 		if (isProjectRecordPath(path)) {
 			await fs.remove(await pathApi.dirname(path), { recursive: true })
-			return true
+		} else {
+			await fs.remove(path)
 		}
-		await fs.remove(path)
+		for (const excerpt of excerpts) {
+			try {
+				await fs.remove(excerpt)
+			} catch {
+				/* the daily temp-folder prune catches anything left behind */
+			}
+		}
 		return true
 	} catch (error) {
 		console.warn('failed to delete transcript:', path, error)

@@ -5,6 +5,7 @@ use crate::transcript::{Segment, Transcript};
 use eyre::Result;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -42,6 +43,10 @@ pub struct TranscribeOptions {
     pub max_text_ctx: Option<i32>,
     pub word_timestamps: Option<bool>,
     pub diarize_model: Option<String>,
+    /// Speaker-embedding model for voice memory; absent disables it.
+    pub embedding_model: Option<String>,
+    /// Directory the server writes speaker excerpts into; defaults to the app temp folder.
+    pub excerpt_dir: Option<String>,
     pub stable_timestamps: Option<bool>,
     pub vad_model: Option<String>,
     /// Upper bound per model input for long recordings; None uses the engine maximum.
@@ -287,6 +292,14 @@ pub async fn transcribe(
     mut options: TranscribeOptions,
     server_state: State<'_, Mutex<ServerState>>,
 ) -> Result<Transcript, CommandError> {
+    // Voice memory is optional at every step, so its absence is silent by design; this line is
+    // what distinguishes "the desktop did not ask" from "the server produced nothing".
+    tracing::debug!(
+        diarize_model = options.diarize_model.is_some(),
+        embedding_model = options.embedding_model.is_some(),
+        excerpt_dir = options.excerpt_dir.is_some(),
+        "transcribe options"
+    );
     // Validate file exists before attempting transcription
     let audio_path = PathBuf::from(&options.path);
     if !audio_path.exists() {
@@ -363,6 +376,14 @@ pub async fn transcribe(
         return Err(cancelled());
     }
     options.path = upload_path.to_string_lossy().into_owned();
+    // Speaker excerpts live in a per-recording folder inside the app's temp
+    // folder, which the app already prunes with its other transcription
+    // temporaries; a per-run folder keeps two transcripts from overwriting
+    // each other's `excerpt-N.wav`.
+    if options.embedding_model.is_some() && options.excerpt_dir.is_none() {
+        let folder = crate::ffmpeg::get_vibe_temp_folder().join(format!("speakers-{}", crate::ffmpeg::random_string(10)));
+        options.excerpt_dir = Some(folder.to_string_lossy().into_owned());
+    }
 
     let (client, base_url) = {
         let state = server_state.lock().await;
@@ -384,6 +405,8 @@ pub async fn transcribe(
 
     let mut segments = Vec::new();
     let mut completed = false;
+    let mut speaker_embeddings = None;
+    let mut speaker_excerpts = None;
 
     while let Some(event_result) = stream.next().await {
         if abort_atomic.load(Ordering::Relaxed) {
@@ -413,8 +436,14 @@ pub async fn transcribe(
                     app_handle.emit_to("main", "new_segment", segment.clone()).log_error();
                     segments.push(segment);
                 }
-                ServerEvent::Result { .. } => {
+                ServerEvent::Result {
+                    speaker_embeddings: embeddings,
+                    speaker_excerpts: excerpts,
+                    ..
+                } => {
                     tracing::debug!("transcription complete");
+                    speaker_embeddings = embeddings;
+                    speaker_excerpts = excerpts;
                     completed = true;
                 }
                 ServerEvent::Error { code, message } => {
@@ -452,9 +481,21 @@ pub async fn transcribe(
     let transcript = Transcript {
         processing_time_sec: elapsed.as_secs(),
         segments,
+        speaker_embeddings: speaker_map(speaker_embeddings),
+        speaker_excerpts: speaker_map(speaker_excerpts),
     };
 
     Ok(transcript)
+}
+
+/// The server keys its speaker maps by id; JSON object keys are strings, so
+/// the event parser keeps them as strings and this turns them back into ids.
+fn speaker_map<T>(map: Option<BTreeMap<String, T>>) -> Option<BTreeMap<u16, T>> {
+    map.map(|map| {
+        map.into_iter()
+            .filter_map(|(speaker, value)| speaker.parse::<u16>().ok().map(|speaker| (speaker, value)))
+            .collect()
+    })
 }
 
 #[cfg(test)]

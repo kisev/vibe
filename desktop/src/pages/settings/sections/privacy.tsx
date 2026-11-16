@@ -14,6 +14,11 @@ export function PrivacySection({ vm }: { vm: SettingsViewModel }) {
 				</SettingsRow>
 				<ActionRow label={m.privacyPolicy()} icon={<LinkIcon className="h-4 w-4" />} onClick={() => openUrl(config.privacyPolicyURL)} />
 			</SettingsGroup>
+
+			{/* Voice prints are biometric data: say where they live and that nothing is sent. */}
+			<SettingsGroup title={m.privacyVoiceProfiles()}>
+				<p className="px-4 py-3 text-sm text-muted-foreground">{m.privacyVoiceProfilesBody()}</p>
+			</SettingsGroup>
 		</div>
 	)
 }

@@ -8,6 +8,7 @@ members = [
     "crates/nemotron-diarize-rs",
     "crates/nemotron-rs",
     "crates/parakeet-rs",
+    "crates/titanet-rs",
     "crates/vibe-diarize-native",
     "crates/vibe-server",
     "crates/vad-rs",

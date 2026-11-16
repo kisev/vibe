@@ -32,7 +32,7 @@ export interface CatalogModel {
 	languages: string[]
 	capabilities: CatalogCapabilities
 	quant: string
-	role: 'asr' | 'vad' | 'diarize' | 'langid'
+	role: 'asr' | 'vad' | 'diarize' | 'langid' | 'embedding'
 	curated: boolean
 	minEngine: string
 	files: Record<string, CatalogFileEntry>
@@ -177,8 +177,16 @@ export function matchInstalled(filename: string, catalog: CatalogData = CATALOG)
 /** Preferred quantization order; the first one the entry ships in wins. */
 const QUANT_PREFERENCE = ['Q8_0', 'Q6_K', 'Q5_K_M', 'Q4_K_M', 'F16', 'F32']
 
+/**
+ * Speaker embeddings feed a cosine comparison rather than a decoder, and the
+ * verification showed Q8_0 moving the pairwise scores by up to 0.016 against
+ * 0.0003 for F16, so an embedding entry prefers fidelity over download size.
+ */
+const EMBEDDING_QUANT_PREFERENCE = ['F16', 'Q8_0', 'F32']
+
 export function defaultQuant(model: CatalogModel): string {
-	return QUANT_PREFERENCE.find((quant) => model.files[quant]) ?? Object.keys(model.files)[0] ?? model.quant
+	const preference = model.role === 'embedding' ? EMBEDDING_QUANT_PREFERENCE : QUANT_PREFERENCE
+	return preference.find((quant) => model.files[quant]) ?? Object.keys(model.files)[0] ?? model.quant
 }
 
 /** Short language code from a BCP-47 tag — `en-US` → `en`. The UI shows no regional precision. */

@@ -1,5 +1,6 @@
 pub(crate) mod chunk_cache;
 pub(crate) mod diarization;
+pub(crate) mod embedding;
 mod form;
 pub(crate) mod format;
 mod routes;
@@ -333,6 +334,8 @@ mod tests {
             "stable_timestamps",
             "decoding_options",
             "max_input_seconds",
+            "embedding_dim",
+            "sample_rate",
         ];
         for field in expected {
             assert!(properties.contains_key(field), "missing capability field {field}");

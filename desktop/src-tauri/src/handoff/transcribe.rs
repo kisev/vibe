@@ -151,6 +151,8 @@ impl HandoffHandler {
             max_text_ctx: None,
             word_timestamps: None,
             diarize_model: None,
+            embedding_model: None,
+            excerpt_dir: None,
             stable_timestamps: None,
             vad_model,
             chunk_seconds: None,
@@ -201,7 +203,7 @@ impl HandoffHandler {
                     )
                     .await?;
                 }
-                Ok(ServerEvent::Result { text }) => {
+                Ok(ServerEvent::Result { text, .. }) => {
                     full_text = Some(text);
                 }
                 Ok(ServerEvent::Error { code, message }) => {

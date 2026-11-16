@@ -104,6 +104,18 @@ export interface Preference {
 
 	diarizeEnabled: boolean
 	setDiarizeEnabled: ModifyState<boolean>
+	/** Match diarized speakers against local voice profiles when the model is installed. */
+	voiceMemoryEnabled: boolean
+	setVoiceMemoryEnabled: ModifyState<boolean>
+	/** Catalog id of the active speaker-embedding model. */
+	embeddingModelId: string
+	setEmbeddingModelId: ModifyState<string>
+	/** At or above this confidence a matched name is applied automatically. */
+	autoNameAt: number
+	setAutoNameAt: ModifyState<number>
+	/** At or above this confidence a matched name is offered for confirmation. */
+	askAt: number
+	setAskAt: ModifyState<number>
 	stableTimestampsEnabled: boolean
 	setStableTimestampsEnabled: ModifyState<boolean>
 	/** Upper bound per model input for long recordings; null = the engine maximum. */
@@ -249,6 +261,15 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	// buildSharedOptions drops the missing model and transcribes without speakers.
 	const [diarizeEnabled, setDiarizeEnabled] = usePersisted<boolean>(CONFIG_KEYS.diarizeEnabled, true)
 	const [stableTimestampsEnabled, setStableTimestampsEnabled] = usePersisted<boolean>(CONFIG_KEYS.stableTimestampsEnabled, false)
+	// Voice memory follows the same rule as diarization: on by default, but the
+	// model has to be on disk before a request carries it.
+	const [voiceMemoryEnabled, setVoiceMemoryEnabled] = usePersisted<boolean>(CONFIG_KEYS.voiceMemoryEnabled, true)
+	const [embeddingModelId, setEmbeddingModelId] = usePersisted<string>(
+		CONFIG_KEYS.embeddingModelId,
+		config.defaultEmbeddingModelId,
+	)
+	const [autoNameAt, setAutoNameAt] = usePersisted<number>(CONFIG_KEYS.autoNameAt, config.defaultAutoNameAt)
+	const [askAt, setAskAt] = usePersisted<number>(CONFIG_KEYS.askAt, config.defaultAskAt)
 	// Once per session: the diarization model changed format with the unified
 	// engine, so a persisted toggle can point at a file that is no longer
 	// downloaded — revalidate it before the first transcription, not after.
@@ -466,6 +487,14 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 		setRecentLanguages,
 		diarizeEnabled,
 		setDiarizeEnabled,
+		voiceMemoryEnabled,
+		setVoiceMemoryEnabled,
+		embeddingModelId,
+		setEmbeddingModelId,
+		autoNameAt,
+		setAutoNameAt,
+		askAt,
+		setAskAt,
 		stableTimestampsEnabled,
 		setStableTimestampsEnabled,
 		chunkSeconds,

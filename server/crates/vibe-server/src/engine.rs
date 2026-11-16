@@ -175,6 +175,13 @@ pub struct EngineCapabilities {
     /// Longest audio the engine may receive, when it accepts externally
     /// chunked input. Absent means the engine owns its own long-form path.
     pub max_input_seconds: Option<f64>,
+    /// Embedding width of a speaker-embedding family. Absent for ASR engines.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embedding_dim: Option<u32>,
+    /// Sample rate the engine consumes. Absent for ASR engines, which the
+    /// server always hands 16 kHz audio.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sample_rate: Option<u32>,
 }
 
 /// Device selection for a model load, mirroring the old whisper context
@@ -395,7 +402,10 @@ impl Engine {
                 bail!("transcription aborted");
             }
             let chunk = &samples[*start..*end];
-            let transcript = session.run(chunk, &run).context("inference failed")?;
+            tracing::debug!(index, start, end, samples = end - start, "chunk");
+            let transcript = session
+                .run(chunk, &run)
+                .with_context(|| format!("inference failed on chunk {index} [{start}..{end}], {} samples", end - start))?;
             if let Some(callback) = on_progress.as_mut() {
                 // The callback contract is a percentage, not a chunk number:
                 // clients scale it straight into a progress bar.
@@ -800,6 +810,8 @@ pub fn model_capabilities(model: &Model) -> anyhow::Result<EngineCapabilities> {
         stable_timestamps: is_whisper,
         decoding_options: is_whisper,
         max_input_seconds: window,
+        embedding_dim: None,
+        sample_rate: None,
     })
 }
 
@@ -874,6 +886,110 @@ fn read_gguf_architecture(path: &str) -> Option<String> {
         .read_to_end(&mut bytes)
         .ok()?;
     architecture_from_header(&bytes)
+}
+
+/// The GGUF architecture of the speaker-embedding family. It is not an ASR
+/// engine: the server reports its metadata without loading it (the native
+/// stack runs in a helper process, see `titanet` in the crate workspace).
+const TITANET_ARCHITECTURE: &str = "titanet";
+
+/// Per-speaker audio budget the embedding aggregation accepts. Larger input is
+/// cut into runs by the caller; the model itself is not a long-form engine.
+const TITANET_MAX_SECONDS: f64 = 30.0;
+
+struct TitanetMetadata {
+    embedding_dim: u32,
+    sample_rate: u32,
+}
+
+fn read_titanet_metadata(path: &str) -> Option<TitanetMetadata> {
+    use std::io::Read;
+
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(GGUF_HEADER_PREFIX)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    titanet_metadata_from_header(&bytes)
+}
+
+/// Walk a GGUF v3 metadata header to the `titanet` keys, with the same bounds
+/// and value-type checks as the architecture walk: a damaged file is reported
+/// as unsupported, never panics.
+fn titanet_metadata_from_header(bytes: &[u8]) -> Option<TitanetMetadata> {
+    if bytes.get(..4)? != b"GGUF" {
+        return None;
+    }
+    let mut cursor = 8usize;
+    let _tensors = u64_at(bytes, cursor)?;
+    cursor = cursor.checked_add(8)?;
+    let kvs = u64_at(bytes, cursor)?;
+    cursor = cursor.checked_add(8)?;
+
+    let mut architecture = None;
+    let mut embedding_dim = None;
+    let mut sample_rate = None;
+    for _ in 0..kvs {
+        let key_len = u64_at(bytes, cursor)? as usize;
+        cursor = cursor.checked_add(8)?;
+        let key_end = cursor.checked_add(key_len)?;
+        let key = bytes.get(cursor..key_end)?;
+        cursor = key_end;
+        let value_type = u32_at(bytes, cursor)?;
+        cursor = cursor.checked_add(4)?;
+
+        match (key, value_type) {
+            (b"general.architecture", 8) => {
+                let len = u64_at(bytes, cursor)? as usize;
+                let start = cursor.checked_add(8)?;
+                let end = start.checked_add(len)?;
+                architecture = Some(String::from_utf8_lossy(bytes.get(start..end)?).into_owned());
+                cursor = end;
+            }
+            (b"titanet.embedding_dim", 4) => {
+                embedding_dim = Some(u32_at(bytes, cursor)?);
+                cursor = cursor.checked_add(4)?;
+            }
+            (b"titanet.sample_rate", 4) => {
+                sample_rate = Some(u32_at(bytes, cursor)?);
+                cursor = cursor.checked_add(4)?;
+            }
+            _ => skip_value(bytes, &mut cursor, value_type, 0)?,
+        }
+    }
+    (architecture?.as_str() == TITANET_ARCHITECTURE).then_some(TitanetMetadata {
+        embedding_dim: embedding_dim?,
+        sample_rate: sample_rate?,
+    })
+}
+
+/// The capability view of a speaker-embedding GGUF, read from its metadata
+/// without loading the weights — the native engine lives in a helper process.
+fn titanet_capabilities(path: &str) -> anyhow::Result<EngineCapabilities> {
+    let metadata = read_titanet_metadata(path).ok_or_else(|| {
+        anyhow::anyhow!(
+            "the speaker-embedding model does not report general.architecture={TITANET_ARCHITECTURE} with titanet.embedding_dim and titanet.sample_rate"
+        )
+    })?;
+    if metadata.embedding_dim == 0 || metadata.sample_rate == 0 {
+        anyhow::bail!("the speaker-embedding model reports a zero embedding dimension or sample rate");
+    }
+    Ok(EngineCapabilities {
+        engine: TITANET_ARCHITECTURE.to_owned(),
+        requires_vad: false,
+        languages: Vec::new(),
+        language_detection: false,
+        streaming: false,
+        translation: false,
+        timestamps: false,
+        text_prompts: false,
+        stable_timestamps: false,
+        decoding_options: false,
+        max_input_seconds: Some(TITANET_MAX_SECONDS),
+        embedding_dim: Some(metadata.embedding_dim),
+        sample_rate: Some(metadata.sample_rate),
+    })
 }
 
 fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
@@ -1049,6 +1165,11 @@ pub fn chunk_ranges(plan: &crate::plan::Plan, sample_count: usize) -> Vec<(usize
 /// is memory-mapped, so the probe costs the metadata read, not the weights.
 pub fn detect_model(path: &str) -> anyhow::Result<EngineCapabilities> {
     reject_legacy_container(path)?;
+    // The speaker-embedding family is not an ASR engine and cannot be loaded
+    // through transcribe.cpp; its metadata is complete in the GGUF header.
+    if gguf_architecture(path).as_deref() == Some(TITANET_ARCHITECTURE) {
+        return titanet_capabilities(path);
+    }
     ensure_backends();
     let model = load_model(path, &transcribe_cpp::ModelOptions::default())?;
     model_capabilities(&model)

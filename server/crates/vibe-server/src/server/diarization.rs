@@ -12,6 +12,19 @@ pub struct Segment {
     pub speaker_id: usize,
 }
 
+/// The helper binary beside the server, shared with the embedding mode.
+pub(crate) fn helper_path() -> anyhow::Result<std::path::PathBuf> {
+    native::helper_path()
+}
+
+/// Waits for a helper, killing it once `timeout` passes.
+pub(crate) fn wait_with_deadline(
+    child: &mut std::process::Child,
+    timeout: std::time::Duration,
+) -> anyhow::Result<std::process::ExitStatus> {
+    native::wait_with_deadline(child, timeout)
+}
+
 /// Diarizes on whichever engine owns the model's architecture.
 ///
 /// The server's speaker ids are one-based along the whole path: the
@@ -182,7 +195,7 @@ mod native {
         }
     }
 
-    fn helper_path() -> anyhow::Result<std::path::PathBuf> {
+    pub(super) fn helper_path() -> anyhow::Result<std::path::PathBuf> {
         let dir = std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(|dir| dir.to_owned()))

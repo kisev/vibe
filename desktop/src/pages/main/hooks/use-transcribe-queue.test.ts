@@ -7,6 +7,12 @@ import { buildSharedOptions, reconcileProjectName } from './use-transcribe-queue
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => '/models') }))
 
+const modelMocks = vi.hoisted(() => ({ isModelFileUsable: vi.fn(async (_path: string) => true) }))
+vi.mock('~/lib/model', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('~/lib/model')>()
+	return { ...actual, isModelFileUsable: modelMocks.isModelFileUsable }
+})
+
 const gigaam: ModelCapabilities = {
 	engine: 'gigaam',
 	requires_vad: true,
@@ -41,6 +47,8 @@ function preferenceWith(
 		stableTimestampsEnabled?: boolean
 		chunkSeconds?: number | null
 		ffmpegOptions?: { normalize_loudness: boolean; custom_command: string | null }
+		voiceMemoryEnabled?: boolean
+		embeddingModelId?: string
 	} = {},
 ) {
 	return {
@@ -49,6 +57,8 @@ function preferenceWith(
 		stableTimestampsEnabled: false,
 		chunkSeconds: null,
 		ffmpegOptions: { normalize_loudness: false, custom_command: null },
+		voiceMemoryEnabled: false,
+		embeddingModelId: 'nvidia-titanet-large',
 		...overrides,
 	} as unknown as Preference
 }
@@ -75,6 +85,25 @@ describe('shared transcription options', () => {
 			diarize_model: '/models/nemotron-3-diarization-Q8_0.gguf',
 			vad_model: '/models/ggml-silero-v6.2.0.bin',
 		})
+	})
+
+	it('sends the embedding model when voice memory is on and the file is usable', async () => {
+		const options = await buildSharedOptions(preferenceWith(gigaam, { diarizeEnabled: true, voiceMemoryEnabled: true }))
+		expect(options.embedding_model).toBe('/models/titanet-large-F16.gguf')
+		expect(options.diarize_model).toBe('/models/nemotron-3-diarization-Q8_0.gguf')
+	})
+
+	it('sends no embedding model when diarization is disabled', async () => {
+		const options = await buildSharedOptions(preferenceWith(gigaam, { voiceMemoryEnabled: true }))
+		expect(options).not.toHaveProperty('embedding_model')
+	})
+
+	it('skips voice memory silently when the embedding model is not installed', async () => {
+		modelMocks.isModelFileUsable.mockImplementation(async (path: string) => !path.includes('titanet'))
+		const options = await buildSharedOptions(preferenceWith(gigaam, { diarizeEnabled: true, voiceMemoryEnabled: true }))
+		expect(options).not.toHaveProperty('embedding_model')
+		expect(options.diarize_model).toBe('/models/nemotron-3-diarization-Q8_0.gguf')
+		modelMocks.isModelFileUsable.mockImplementation(async (_path: string) => true)
 	})
 
 	it('never sends stable timestamps to GigaAM, even if the setting is left on', async () => {

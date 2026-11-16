@@ -58,6 +58,10 @@ pub struct Settings {
     pub search_seconds: f64,
     /// Shortest chunk worth producing.
     pub min_chunk_seconds: f64,
+    /// Shortest input sent to the engine. Engine front ends reject a run
+    /// shorter than one analysis frame (25 ms), so no planned input may fall
+    /// below this even when neighbour limits clamp the padding shut.
+    pub min_input_seconds: f64,
 }
 
 impl Default for Settings {
@@ -71,6 +75,7 @@ impl Default for Settings {
             sliver_seconds: 1.0,
             search_seconds: 3.0,
             min_chunk_seconds: 1.0,
+            min_input_seconds: 0.1,
         }
     }
 }
@@ -356,6 +361,24 @@ fn padded(core_start: f64, core_end: f64, left_limit: f64, right_limit: f64, dur
         let core_mid = (core_start + core_end) / 2.0;
         start = core_mid - settings.max_input_seconds / 2.0;
         end = start + settings.max_input_seconds;
+    }
+    // Dense diarization can leave a speech sliver uncovered, with both
+    // neighbour midpoints clamping the padding nearly shut. An input shorter
+    // than one analysis frame is rejected by the engine as an invalid
+    // argument, so widen it around the core; crossing the neighbour limits is
+    // harmless overlap, the core still owns the timestamps.
+    let minimum = settings.min_input_seconds.min(settings.max_input_seconds);
+    if end - start < minimum {
+        let need = minimum - (end - start);
+        start = (start - need / 2.0).max(0.0);
+        end = (end + need / 2.0).min(duration);
+        if end - start < minimum {
+            if start <= 0.0 {
+                end = duration.min(minimum);
+            } else {
+                start = (end - minimum).max(0.0);
+            }
+        }
     }
     (snap(start.max(0.0)), snap(end.min(duration)))
 }
@@ -716,5 +739,59 @@ mod tests {
         let first = plan(90.0, &diarization, &speech, settings(25.0));
         let second = plan(90.0, &diarization, &speech, settings(25.0));
         assert_eq!(first, second);
+    }
+
+    /// The engine front ends reject a run shorter than one analysis frame
+    /// (400 samples = 25 ms) with an invalid argument, so the planner must
+    /// never hand one over. Random dense diarization is the hostile case: many
+    /// short, overlapping turns plus VAD speech the turns do not cover.
+    #[test]
+    fn random_diarization_never_plans_a_sub_frame_input() {
+        let settings = settings(25.0);
+        let mut state = 0x2545F4914F6CDD1Du64;
+        let mut next = move || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((state >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        for _ in 0..400 {
+            let duration = 20.0 + next() * 600.0;
+            let mut diarization = Vec::new();
+            let mut at = next() * 2.0;
+            while at < duration {
+                let length = 0.01 + next() * 6.0;
+                let end = (at + length).min(duration);
+                if end > at {
+                    diarization.push(DiarSegment {
+                        start: at,
+                        end,
+                        speaker: (next() * 8.0) as u16 + 1,
+                    });
+                }
+                at = end + next() * 0.9;
+            }
+            let mut speech = Vec::new();
+            let mut start = next() * 1.0;
+            while start < duration {
+                let length = 0.01 + next() * 12.0;
+                let end = (start + length).min(duration);
+                if end > start {
+                    speech.push((start, end));
+                }
+                start = end + next() * 1.5;
+            }
+            for chunk in plan(duration, &diarization, &speech, settings).chunks {
+                let samples = ((chunk.input_end - chunk.input_start) * SAMPLE_RATE).round();
+                assert!(
+                    samples >= settings.min_input_seconds * SAMPLE_RATE - 1.0,
+                    "sub-frame input {samples} samples for {chunk:?} (duration {duration}, {} turns, {} speech ranges)",
+                    diarization.len(),
+                    speech.len()
+                );
+                assert!(
+                    chunk.input_end - chunk.input_start <= settings.max_input_seconds + 1.0 / SAMPLE_RATE,
+                    "input over the bound: {chunk:?}"
+                );
+            }
+        }
     }
 }

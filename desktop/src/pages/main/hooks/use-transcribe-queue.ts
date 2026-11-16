@@ -5,6 +5,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import successSound from '~/assets/success.mp3'
 import { m } from '~/paraglide/messages.js'
+import { CATALOG, defaultQuant } from '~/lib/catalog'
 import * as config from '~/lib/config'
 import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
 import { validPath } from '~/lib/media'
@@ -16,11 +17,27 @@ import { gpuOutOfMemoryBefore, rememberGpuOutOfMemory } from '~/lib/gpu-memory'
 import { fatalRunError, isGpuOutOfMemory, isUserError } from '~/lib/server-errors'
 import type { Segment, SpeakerNames, Transcript } from '~/lib/transcript'
 import {
+	acceptSpeaker,
+	applyNamingPolicy,
+	chooseSpeakerProfile,
+	decodeEmbeddings,
+	encodeEmbeddings,
+	rejectSpeaker,
+	rememberSpeaker,
+	type NamingPolicyResult,
+	type SpeakerMemory,
+	type SpeakerNameSources,
+	type SpeakerEmbeddings,
+	type StoredSpeakerEmbeddings,
+} from '~/lib/speaker-memory'
+import { loadProfiles, saveProfiles } from '~/lib/speaker-profiles'
+import { mergeSpeakerVoice } from '~/lib/speaker-merge'
+import {
 	notifyTranscriptsChanged,
 	renameTranscript,
 	saveTranscript,
 	updateTranscriptSegments,
-	updateTranscriptSpeakerNames,
+	updateTranscriptSpeakers,
 	updateTranscriptSummary,
 	updateTranscriptThread,
 	type AiThreadEntry,
@@ -64,6 +81,14 @@ export interface Job {
 	thread?: AiThreadEntry[]
 	/** Names the user gave the diarized speakers, by zero-based speaker index. */
 	speakerNames?: SpeakerNames
+	/** Where each name came from; a user-typed name is never overwritten. */
+	speakerNameSources?: SpeakerNameSources
+	/** Voice memory of this recording: confidence, proposal state, excerpt path. */
+	speakerMemory?: SpeakerMemory
+	/** Embeddings in the transcript record's compact form, for reopen and persistence. */
+	speakerEmbeddings?: StoredSpeakerEmbeddings
+	/** Excerpt WAV paths by speaker id; a pruned temp folder means "no excerpt". */
+	speakerExcerpts?: Record<number, string>
 	/** What auto-export did with this transcript, when it ran. */
 	exported?: AutoExportResult
 }
@@ -122,6 +147,16 @@ export interface TranscribeQueue {
 	setSpeakerName: (jobId: string, speaker: number, name: string) => void
 	/** Attribute one line to a speaker: a line diarization missed, or one it got wrong. */
 	setSegmentSpeaker: (jobId: string, segmentIndex: number, speaker: number) => void
+	/** Confirm the proposed name for a speaker; the profile link stays. */
+	acceptSpeakerMatch: (jobId: string, speaker: number) => void
+	/** Reject the proposal; the stored profile is untouched. */
+	rejectSpeakerMatch: (jobId: string, speaker: number) => void
+	/** Point a speaker at another profile from the candidate list. */
+	chooseSpeakerProfileFor: (jobId: string, speaker: number, profileId: string) => Promise<void>
+	/** Remember the speaker's voice under its current name, creating or extending a profile. */
+	rememberVoice: (jobId: string, speaker: number) => Promise<boolean>
+	/** Fold one diarized slot into another that matched the same profile. */
+	mergeVoices: (jobId: string, from: number, into: number) => Promise<void>
 	cancelCurrent: () => void
 	cancelAll: () => void
 	reset: () => void
@@ -168,15 +203,31 @@ export async function buildSharedOptions(preference: Preference) {
 		diarizeModel = null
 		toast.warning(m.diarizationMigratedOff(), { position: 'bottom-center' })
 	}
+	const embeddingModel = await resolveEmbeddingModel(preference, modelsFolder)
 	const ffmpeg = preference.ffmpegOptions
 	const wantsProcessing = Boolean(ffmpeg) && (ffmpeg.normalize_loudness || (ffmpeg.custom_command ?? '').trim().length > 0)
 	return {
 		...(wantsProcessing && ffmpeg ? { ffmpeg_options: { normalize_loudness: ffmpeg.normalize_loudness, custom_command: ffmpeg.custom_command } } : {}),
 		...(diarizeModel ? { diarize_model: diarizeModel } : {}),
+		...(embeddingModel ? { embedding_model: embeddingModel } : {}),
 		...(stableTimestamps || requiresVad ? { vad_model: `${modelsFolder}/${config.vadModelFilename}` } : {}),
 		...(stableTimestamps ? { stable_timestamps: true } : {}),
 		...(chunkSeconds != null ? { chunk_seconds: chunkSeconds } : {}),
 	}
+}
+
+/**
+ * The speaker-embedding file to send, or null when voice memory is off, the
+ * model is not installed, or the file fails its usability check. Absent means
+ * the transcript simply has no embeddings — never a failed transcription.
+ */
+async function resolveEmbeddingModel(preference: Preference, modelsFolder: string | null): Promise<string | null> {
+	if (!preference.voiceMemoryEnabled || !preference.diarizeEnabled || !modelsFolder) return null
+	const entry = CATALOG.models.find((model) => model.id === preference.embeddingModelId && model.role === 'embedding')
+	const file = entry ? entry.files[defaultQuant(entry)] : undefined
+	if (!file) return null
+	const path = `${modelsFolder}/${file.filename}`
+	return (await isModelFileUsable(path).catch(() => true)) ? path : null
 }
 
 /** Reload the current model on the CPU. False when even that failed, so the original error stands. */
@@ -353,6 +404,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 		(job: Job, segments: Segment[]) => {
 			const current = preferenceRef.current
 			if (!current.saveTranscripts || segments.length === 0) return
+			const latest = jobsRef.current.find((candidate) => candidate.id === job.id) ?? job
 			void saveTranscript({
 				name: job.name,
 				sourcePath: job.path,
@@ -361,6 +413,11 @@ export function useTranscribeQueue(): TranscribeQueue {
 				segments,
 				language: current.modelOptions.lang,
 				modelPath: current.modelPath,
+				speakerNames: latest.speakerNames,
+				speakerNameSources: latest.speakerNameSources,
+				speakerMemory: latest.speakerMemory,
+				speakerEmbeddings: latest.speakerEmbeddings,
+				speakerExcerpts: latest.speakerExcerpts,
 			}).then((saved) => {
 				if (!saved) return
 				// Vibe-owned staging media may be gone now; switch playback to the durable project copy
@@ -451,7 +508,34 @@ export function useTranscribeQueue(): TranscribeQueue {
 						},
 					})
 					const seconds = Math.round((performance.now() - startedAt) / 1000)
-					patch(next.id, { status: 'done', progress: 100, segments: result.segments, seconds })
+					let speakerPatch: Partial<Job> = {}
+					if (result.speaker_embeddings && Object.keys(result.speaker_embeddings).length > 0) {
+						const storedEmbeddings = encodeEmbeddings(result.speaker_embeddings as unknown as SpeakerEmbeddings)
+						const profiles = await loadProfiles()
+						const policy = applyNamingPolicy({
+							embeddings: decodeEmbeddings(storedEmbeddings),
+							excerpts: result.speaker_excerpts,
+							profiles: profiles.profiles,
+							names: next.speakerNames,
+							nameSources: next.speakerNameSources,
+							memory: next.speakerMemory,
+							// Read the live preference: a threshold changed in Settings applies to the
+							// next file in this batch, not only after a restart.
+							thresholds: {
+								autoNameAt: preferenceRef.current.autoNameAt,
+								askAt: preferenceRef.current.askAt,
+							},
+							modelId: preferenceRef.current.embeddingModelId,
+						})
+						speakerPatch = {
+							speakerNames: policy.names,
+							speakerNameSources: policy.nameSources,
+							speakerMemory: policy.memory,
+							speakerEmbeddings: storedEmbeddings,
+							speakerExcerpts: result.speaker_excerpts,
+						}
+					}
+					patch(next.id, { status: 'done', progress: 100, segments: result.segments, seconds, ...speakerPatch })
 					completedAny = true
 					runDone += 1
 					runSeconds += seconds
@@ -608,6 +692,52 @@ export function useTranscribeQueue(): TranscribeQueue {
 		[commit, runLoop, select],
 	)
 
+	/**
+	 * Re-run the naming policy for a job that carries stored embeddings. Opening
+	 * a transcript is when a changed threshold, a new profile, or a deleted one
+	 * takes effect — and a name the user typed is never touched.
+	 */
+	const reapplyVoiceMemory = useCallback(
+		async (jobId: string) => {
+			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+			if (!job?.speakerEmbeddings) return
+			const preference = preferenceRef.current
+			const profiles = await loadProfiles()
+			const policy = applyNamingPolicy({
+				embeddings: decodeEmbeddings(job.speakerEmbeddings),
+				excerpts: job.speakerExcerpts,
+				profiles: profiles.profiles,
+				names: job.speakerNames,
+				nameSources: job.speakerNameSources,
+				memory: job.speakerMemory,
+				thresholds: { autoNameAt: preference.autoNameAt, askAt: preference.askAt },
+				modelId: preference.embeddingModelId,
+			})
+			commit(
+				jobsRef.current.map((candidate) =>
+					candidate.id === jobId
+						? {
+								...candidate,
+								speakerNames: policy.names,
+								speakerNameSources: policy.nameSources,
+								speakerMemory: policy.memory,
+							}
+						: candidate,
+				),
+			)
+			if (job.savedPath) {
+				void updateTranscriptSpeakers(job.savedPath, {
+					speakerNames: policy.names,
+					speakerNameSources: policy.nameSources,
+					speakerMemory: policy.memory,
+					speakerEmbeddings: job.speakerEmbeddings,
+					speakerExcerpts: job.speakerExcerpts,
+				})
+			}
+		},
+		[commit],
+	)
+
 	/** Load a saved transcript as the whole session: one finished job the done view can render. */
 	const hydrate = useCallback(
 		(record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource) => {
@@ -629,10 +759,17 @@ export function useTranscribeQueue(): TranscribeQueue {
 				summary: record.summary,
 				thread: record.thread,
 				speakerNames: record.speakerNames,
+				speakerNameSources: record.speakerNameSources,
+				speakerMemory: record.speakerMemory,
+				speakerEmbeddings: record.speakerEmbeddings,
+				speakerExcerpts: record.speakerExcerpts,
 			}
 			pinnedRef.current = true
 			commit(runningRef.current ? [...jobsRef.current, job] : [job])
 			select(job.id)
+			// Re-evaluate the proposals with the current profiles and thresholds: opening a
+			// transcript is the moment a changed threshold takes effect.
+			if (record.speakerEmbeddings) void reapplyVoiceMemory(job.id)
 			return id
 		},
 		[commit, select],
@@ -723,13 +860,170 @@ export function useTranscribeQueue(): TranscribeQueue {
 			if (!job) return
 			const next = name.trim()
 			const speakerNames: SpeakerNames = { ...job.speakerNames }
-			if (next) speakerNames[speaker] = next
-			else delete speakerNames[speaker]
+			const speakerNameSources: SpeakerNameSources = { ...job.speakerNameSources }
+			if (next) {
+				speakerNames[speaker] = next
+				speakerNameSources[speaker] = 'user'
+			} else {
+				delete speakerNames[speaker]
+				delete speakerNameSources[speaker]
+			}
 			if ((job.speakerNames?.[speaker] ?? '') === next) return
-			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, speakerNames } : candidate)))
-			if (job.savedPath) void updateTranscriptSpeakerNames(job.savedPath, speakerNames)
+			const speakerMemory: SpeakerMemory = { ...job.speakerMemory }
+			if (speakerMemory[speaker]) {
+				speakerMemory[speaker] = {
+					...speakerMemory[speaker],
+					state: next ? 'overridden' : 'undetermined',
+					profileId: undefined,
+					profileName: undefined,
+				}
+			}
+			commit(
+				jobsRef.current.map((candidate) =>
+					candidate.id === jobId ? { ...candidate, speakerNames, speakerNameSources, speakerMemory } : candidate,
+				),
+			)
+			if (job.savedPath) {
+				void updateTranscriptSpeakers(job.savedPath, {
+					speakerNames,
+					speakerNameSources,
+					speakerMemory,
+					speakerEmbeddings: job.speakerEmbeddings,
+					speakerExcerpts: job.speakerExcerpts,
+				})
+			}
 		},
 		[commit],
+	)
+
+	/** Write the whole speaker state of a saved job in one atomic record update. */
+	const persistSpeakers = useCallback((jobId: string) => {
+		const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+		if (!job?.savedPath) return
+		void updateTranscriptSpeakers(job.savedPath, {
+			speakerNames: job.speakerNames,
+			speakerNameSources: job.speakerNameSources,
+			speakerMemory: job.speakerMemory,
+			speakerEmbeddings: job.speakerEmbeddings,
+			speakerExcerpts: job.speakerExcerpts,
+		})
+	}, [])
+
+	const currentPolicy = useCallback(
+		(job: Job): NamingPolicyResult => ({
+			names: job.speakerNames ?? {},
+			nameSources: job.speakerNameSources ?? {},
+			memory: job.speakerMemory ?? {},
+		}),
+		[],
+	)
+
+	const commitPolicy = useCallback(
+		(jobId: string, result: NamingPolicyResult) => {
+			commit(
+				jobsRef.current.map((candidate) =>
+					candidate.id === jobId
+						? {
+								...candidate,
+								speakerNames: result.names,
+								speakerNameSources: result.nameSources,
+								speakerMemory: result.memory,
+							}
+						: candidate,
+				),
+			)
+			persistSpeakers(jobId)
+		},
+		[commit, persistSpeakers],
+	)
+
+	const acceptSpeakerMatch = useCallback(
+		(jobId: string, speaker: number) => {
+			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+			if (!job) return
+			commitPolicy(jobId, acceptSpeaker(currentPolicy(job), speaker))
+		},
+		[commitPolicy, currentPolicy],
+	)
+
+	const rejectSpeakerMatch = useCallback(
+		(jobId: string, speaker: number) => {
+			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+			if (!job) return
+			commitPolicy(jobId, rejectSpeaker(currentPolicy(job), speaker))
+		},
+		[commitPolicy, currentPolicy],
+	)
+
+	const chooseSpeakerProfileFor = useCallback(
+		async (jobId: string, speaker: number, profileId: string) => {
+			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+			if (!job) return
+			const profiles = await loadProfiles()
+			const profile = profiles.profiles.find((candidate) => candidate.id === profileId)
+			if (!profile) return
+			commitPolicy(jobId, chooseSpeakerProfile(currentPolicy(job), speaker, profile))
+		},
+		[commitPolicy, currentPolicy],
+	)
+
+	const rememberVoice = useCallback(
+		async (jobId: string, speaker: number) => {
+			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+			const stored = job?.speakerEmbeddings?.[speaker]
+			const name = job?.speakerNames?.[speaker]?.trim()
+			if (!job || !stored || !name) return false
+			const vector = decodeEmbeddings({ [speaker]: stored })[speaker]
+			if (!vector) return false
+			const file = await loadProfiles()
+			const remembered = rememberSpeaker(file, {
+				name,
+				embedding: vector,
+				profileId: job.speakerMemory?.[speaker]?.profileId,
+			})
+			await saveProfiles(remembered.file)
+			const entry = job.speakerMemory?.[speaker]
+			patch(jobId, {
+				speakerMemory: {
+					...job.speakerMemory,
+					[speaker]: {
+						confidence: entry?.confidence ?? 0,
+						band: entry?.band ?? 0,
+						state: entry?.state === 'undetermined' ? 'overridden' : (entry?.state ?? 'overridden'),
+						profileId: remembered.profileId,
+						profileName: name,
+						excerpt: entry?.excerpt,
+						runnerUp: entry?.runnerUp ?? null,
+						remembered: true,
+					},
+				},
+			})
+			persistSpeakers(jobId)
+			return remembered.created
+		},
+		[patch, persistSpeakers],
+	)
+
+	const mergeVoices = useCallback(
+		async (jobId: string, from: number, into: number) => {
+			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+			if (!job || from === into) return
+			const merged = mergeSpeakerVoice(
+				{
+					segments: job.segments,
+					speakerNames: job.speakerNames,
+					speakerNameSources: job.speakerNameSources,
+					speakerMemory: job.speakerMemory,
+					speakerEmbeddings: job.speakerEmbeddings,
+					speakerExcerpts: job.speakerExcerpts,
+				},
+				from,
+				into,
+			)
+			patch(jobId, merged)
+			if (job.savedPath) await updateTranscriptSpeakers(job.savedPath, merged)
+		},
+		[patch],
 	)
 
 	const cancelCurrent = useCallback(() => {
@@ -776,6 +1070,11 @@ export function useTranscribeQueue(): TranscribeQueue {
 		setJobThread,
 		setSpeakerName,
 		setSegmentSpeaker,
+		acceptSpeakerMatch,
+		rejectSpeakerMatch,
+		chooseSpeakerProfileFor,
+		rememberVoice,
+		mergeVoices,
 		cancelCurrent,
 		cancelAll,
 		reset,

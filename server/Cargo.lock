@@ -1837,6 +1837,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "titanet-rs"
+version = "0.1.0"
+dependencies = [
+ "ggml-rs-sys",
+ "hound",
+ "rayon",
+ "rustfft",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "tokio"
 version = "1.52.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2176,6 +2191,9 @@ dependencies = [
  "anyhow",
  "hound",
  "nemotron-diarize-rs",
+ "serde",
+ "serde_json",
+ "titanet-rs",
 ]
 
 [[package]]

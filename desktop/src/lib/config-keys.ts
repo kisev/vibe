@@ -34,6 +34,11 @@ export const CONFIG_KEYS = {
 	advancedOptions: 'transcription.advancedOptions',
 	recentLanguages: 'transcription.recentLanguages',
 	diarizeEnabled: 'transcription.recognizeSpeakers',
+	// Speaker memory: local voice profiles matched on every diarized transcript.
+	voiceMemoryEnabled: 'speakers.voiceMemoryEnabled',
+	embeddingModelId: 'speakers.embeddingModelId',
+	autoNameAt: 'speakers.autoNameAt',
+	askAt: 'speakers.askAt',
 	stableTimestampsEnabled: 'transcription.stableTimestamps',
 	soundOnFinish: 'transcription.soundOnFinish',
 	focusOnFinish: 'transcription.focusOnFinish',
