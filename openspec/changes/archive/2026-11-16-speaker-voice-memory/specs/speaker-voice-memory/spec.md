@@ -90,9 +90,41 @@ Any name applied by a match, including an automatic one, SHALL be replaceable in
 - **WHEN** the user renames a speaker that was named automatically
 - **THEN** the transcript uses the new name and the matched profile keeps its data
 
+### Requirement: Remembering a voice is a visible action
+
+The speakers panel SHALL distinguish a name that came from a profile from adding this recording's voice to it: a matched speaker SHALL label the action as adding to its profile, and after the voice is added the row SHALL show that state and SHALL NOT offer the action again.
+
+#### Scenario: A recognized voice offers adding, then reports it
+
+- **WHEN** a speaker is named automatically from a profile
+- **THEN** the row offers "Add to profile" instead of "Remember this voice", and after the user adds it the row states that the voice is in the profile and no longer offers the action
+
+### Requirement: One person split into two slots can be merged
+
+Two speakers in one transcript that matched the same profile SHALL be offered a merge, which folds the later slot into the earlier one, relabels its lines, and leaves one speaker row and one profile link.
+
+#### Scenario: One person split into two slots
+
+- **WHEN** two speakers in the same transcript match the same profile
+- **THEN** the later slot offers to merge with the earlier one, and merging relabels its lines to the earlier slot so the transcript shows one speaker row and one profile link
+
+### Requirement: A user-typed name is not re-litigated
+
+A name the user typed SHALL be shown as their decision and SHALL NOT come with the confidence or candidate list of a match that was not applied.
+
+#### Scenario: A user-typed name
+
+- **WHEN** the user typed a speaker's name
+- **THEN** the row shows that the name came from the user and does not show a confidence or candidate list for a match that was not applied
+
 ### Requirement: Profiles are manageable
 
-Settings SHALL provide a dedicated voice-profiles section listing every profile with its name and the number of recordings it was heard in, and SHALL allow renaming, merging two profiles that are the same person, and deleting a profile.
+Settings SHALL provide a dedicated voice-profiles section listing every profile with its name and the number of recordings it was heard in, and SHALL allow renaming, merging two profiles that are the same person, and deleting a profile. The section SHALL state that profiles keep no audio and where a voice can be heard, and SHALL explain when two profiles are merged.
+
+#### Scenario: The section explains listening and merging
+
+- **WHEN** the user opens the voice-profiles section
+- **THEN** it says that only voice prints are stored and that a voice can be heard from the transcript's speaker panel, and it explains that merging combines two profiles of the same person
 
 #### Scenario: Rename
 
