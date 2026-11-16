@@ -29,3 +29,17 @@ The app SHALL offer one action that assembles a debug archive: the current log, 
 
 - **WHEN** the archive is ready
 - **THEN** it stays on disk until the person attaches it to a report themselves
+
+### Requirement: The pre-filled issue is trimmed to significant evidence
+
+The issue the app opens SHALL carry errors and warnings, the app's own lifecycle lines and the tail of the log, and SHALL omit routine progress lines and personal identifiers: media paths collapse to file names, home-directory prefixes, device names and transcript titles become placeholders, and the settings block carries no file-system path outside the app's own folders. The person SHALL see the issue body before the browser opens.
+
+#### Scenario: A report about a failed transcription
+
+- **WHEN** the person reports a problem after a failed transcription
+- **THEN** the issue carries the error, the server lifecycle and the last minutes of the log, with the media path reduced to its file name and no watch or project titles
+
+#### Scenario: The preview is the consent gate
+
+- **WHEN** the person opens the report action
+- **THEN** the exact issue body is shown before the browser opens, and nothing is sent automatically

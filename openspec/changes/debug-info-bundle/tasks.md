@@ -6,3 +6,6 @@
 - [ ] 4. Test the redaction: a settings file carrying an API key, a pairing token and a normal preference yields the preference and only the presence of the secrets.
 - [ ] 5. Docs: how to report a problem, what the archive contains, and that nothing is sent automatically.
 - [ ] 6. Acceptance: one bundle opened by hand contains what it promised and nothing else.
+- [ ] 7. Trim the pre-filled issue: errors and warnings, app lifecycle lines and the log tail, with routine progress dropped and a size cap.
+- [ ] 8. Scrub identifiers in the issue body: media paths collapse to file names, home-directory prefixes disappear, device names and transcript titles become placeholders.
+- [ ] 9. Show the exact issue body before the browser opens; verify with a failed-transcription report that the body is trimmed, scrubbed and unchanged from the preview.

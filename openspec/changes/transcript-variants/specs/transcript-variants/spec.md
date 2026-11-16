@@ -1,0 +1,61 @@
+# Spec Delta
+
+## Purpose
+
+A meeting is one event in the app: one row in the list, one date, one place to work. Transcribing its audio again is a new variant of the same meeting, not a new meeting, and the variants are where models are compared and speakers are named.
+
+## ADDED Requirements
+
+### Requirement: The left menu lists meetings, not transcriptions
+
+The left menu SHALL show one row per meeting, keyed by the recording or source and its date, and SHALL NOT add a row when the same meeting is transcribed again.
+
+#### Scenario: Re-transcribing a meeting
+
+- **WHEN** the person transcribes a meeting again with another model
+- **THEN** the meeting keeps its single row and the new transcript appears as a variant inside it
+
+### Requirement: A meeting's transcripts are variants
+
+The right pane SHALL list the meeting's transcriptions as variants with their model, language and date, SHALL mark the active one, and SHALL open the latest by default. Selecting a variant SHALL drive the transcript view and every export.
+
+#### Scenario: Switching the active variant
+
+- **WHEN** the person selects another variant in the right pane
+- **THEN** the transcript view and exports use that variant's text and timings
+
+### Requirement: A meeting can be re-run with another model
+
+The right pane SHALL offer a re-run action with the model, language and options, SHALL append the result as a new variant when it finishes, and SHALL leave the meeting row and the existing variants untouched.
+
+#### Scenario: A second model on the same audio
+
+- **WHEN** the person re-runs a meeting with a different speech-to-text model
+- **THEN** a new variant with that model's name is added and the previous variant remains available
+
+### Requirement: Two variants can be compared
+
+The app SHALL compare two variants of one meeting by aligning their segments by time, marking the segments whose text differs, and showing the comparison read-only without changing either record.
+
+#### Scenario: Comparing two transcriptions
+
+- **WHEN** the person compares the original variant and the re-run
+- **THEN** the segments align on their timings and the differing text is marked
+
+### Requirement: Speaker work is per variant
+
+Each variant SHALL keep its own speaker names, match memory and excerpts, and the speaker panel SHALL operate on the active variant. Voice profiles SHALL remain shared, so naming a speaker in one variant strengthens the profile the next variant matches.
+
+#### Scenario: Naming a speaker in a variant
+
+- **WHEN** the person names or confirms a speaker in the active variant
+- **THEN** that variant's names change, the profile is updated only through the explicit remember action, and other variants keep their own names
+
+### Requirement: Existing duplicate transcripts migrate
+
+On upgrade, transcripts whose source and capture date match SHALL become variants of one meeting, with the newest active, and no transcript record SHALL be deleted.
+
+#### Scenario: An existing set of duplicates
+
+- **WHEN** the app opens with several transcripts of the same source
+- **THEN** the list shows one meeting with every transcript present as a variant
