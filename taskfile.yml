@@ -71,6 +71,11 @@ tasks:
     cmds:
       - bash scripts/local_windows_build.sh --verified
 
+  app:build:windows:local-server:
+    desc: Build the Windows installer locally, with vibe-server built from this checkout (CPU-only without the Vulkan SDK)
+    cmds:
+      - bash scripts/local_windows_build.sh --local-server
+
   app:upgrade:
     desc: Rebuild vibe.app, replace the installed one and relaunch it (macOS)
     cmds:
@@ -261,6 +266,7 @@ tasks:
     dir: server
     cmds:
       - cargo test -p vibe-server
+      - cargo test -p titanet-rs
 
   rust:fmt-check:
     desc: Format check over both Rust workspaces (desktop app, CLI and server)
@@ -339,7 +345,7 @@ tasks:
       # cleanliness is upstream's CI (upstream never lints server/ — its root
       # workspace excludes it). New fork-owned crates join -p here; ggml-rs-sys
       # carries the one fork-side allow line for its generated bindings.
-      - bash ../scripts/ci/clippy.sh -p vibe-server -p vibe-diarize-native -p nemotron-diarize-rs --all-targets -- -D warnings
+      - bash ../scripts/ci/clippy.sh -p vibe-server -p vibe-diarize-native -p nemotron-diarize-rs -p titanet-rs --all-targets -- -D warnings
 
   scripts:test:
     desc: Unit tests for the standalone Python scripts

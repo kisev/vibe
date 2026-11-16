@@ -25,6 +25,8 @@ fi
 
 server="$(tr -d '[:space:]' <.server-version)"
 bin="$ROOT/desktop/src-tauri/binaries"
+# 1 = the caller builds the server from source; only ffmpeg is staged here.
+local_server="${VIBE_LOCAL_SERVER:-0}"
 is_linux=false
 exe=""
 case "$triple" in
@@ -58,7 +60,14 @@ if $is_linux; then
         exit 0
     fi
 else
-    if [ -f "$bin/vibe-server-$triple$exe" ] && [ -f "$bin/ffmpeg-$triple$exe" ]; then
+    if [ "$local_server" = "1" ]; then
+        # A local-server build must never bundle a stale sidecar from an earlier run.
+        rm -f "$bin/vibe-server-$triple$exe"
+        if [ -f "$bin/ffmpeg-$triple$exe" ]; then
+            echo "ffmpeg for $triple is already in place (the server is built from the checkout)"
+            exit 0
+        fi
+    elif [ -f "$bin/vibe-server-$triple$exe" ] && [ -f "$bin/ffmpeg-$triple$exe" ]; then
         echo "sidecars for $triple are already in place"
         exit 0
     fi
@@ -105,9 +114,15 @@ member() {
     echo "$found"
 }
 
-mv "$(member "vibe-server$exe")" "$bin/vibe-server-$triple$exe"
-mv "$(member "ffmpeg$exe")" "$bin/ffmpeg-$triple$exe"
-if [ "$exe" = "" ]; then
-    chmod 755 "$bin/vibe-server-$triple" "$bin/ffmpeg-$triple"
+if [ "$local_server" = "1" ]; then
+    mv "$(member "ffmpeg$exe")" "$bin/ffmpeg-$triple$exe"
+    echo "installed ffmpeg-$triple (the server is built from the checkout)"
+else
+    mv "$(member "vibe-server$exe")" "$bin/vibe-server-$triple$exe"
+    mv "$(member "ffmpeg$exe")" "$bin/ffmpeg-$triple$exe"
+    echo "installed vibe-server-$triple and ffmpeg-$triple"
 fi
-echo "installed vibe-server-$triple and ffmpeg-$triple"
+if [ "$exe" = "" ]; then
+    [ -f "$bin/vibe-server-$triple" ] && chmod 755 "$bin/vibe-server-$triple"
+    chmod 755 "$bin/ffmpeg-$triple"
+fi

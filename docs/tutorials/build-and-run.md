@@ -80,4 +80,12 @@ The target syncs the tree to `VIBE_WIN_CHECKOUT` (default: your Windows profile'
 
 The build carries `1.0.0-local.<date>.<sha>` and publishes nothing: no tag, no release, no signature. The updater ignores a version containing `-local`, so a local build is never moved onto a release or dev line. `task app:build:windows:verified` runs `task verify` first.
 
-Requirements on the Windows host: rustup with the MSVC toolchain, Visual Studio Build Tools with the C++ workload, pnpm, Git Bash (used for the sidecar scripts) and the WebView2 runtime. The path may name any drive directory; a `\\wsl.localhost\…` path is refused, because cargo and pnpm cannot run there.
+When the change touches `server/`, the released sidecar is stale. Build the server from the same checkout instead:
+
+```console
+task app:build:windows:local-server
+```
+
+This stages only the ffmpeg sidecar from the release and then compiles `vibe-server` on the Windows host, with the version and commit of this checkout, before Tauri bundles it. The generated script finds CMake and Ninja inside Visual Studio Build Tools and uses the LunarG Vulkan SDK from `C:\VulkanSDK` when it is installed; without the SDK it builds the server CPU-only and warns, so the installer still works for testing. The first local-server build compiles transcribe.cpp and takes longer than a normal local build; later ones reuse the checkout's `server/target`.
+
+Requirements on the Windows host: rustup with the MSVC toolchain, Visual Studio Build Tools with the C++ workload, pnpm, Git Bash (used for the sidecar scripts) and the WebView2 runtime. The local-server mode also needs the Windows SDK (part of the C++ workload) and, for a GPU-enabled server, the Vulkan SDK 1.4.357.0. The path may name any drive directory; a `\\wsl.localhost\…` path is refused, because cargo and pnpm cannot run there.
