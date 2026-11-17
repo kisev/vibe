@@ -984,7 +984,7 @@ unsafe fn attach_resource_filter(
         ICoreWebView2, ICoreWebView2WebResourceRequestedEventArgs, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
     };
     use webview2_com::WebResourceRequestedEventHandler;
-    use windows061::core::HSTRING;
+    use windows::core::HSTRING;
 
     let controller = platform.controller();
     let core = controller.CoreWebView2().map_err(|error| error.to_string())?;
@@ -1024,8 +1024,8 @@ unsafe fn block_resource_request(
     args: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebResourceRequestedEventArgs,
     session: u64,
 ) -> Result<(), String> {
-    use windows061::core::{HSTRING, PWSTR};
-    use windows061::Win32::System::Com::IStream;
+    use windows::core::{HSTRING, PWSTR};
+    use windows::Win32::System::Com::IStream;
 
     let request = args.Request().map_err(|error| error.to_string())?;
     let mut uri = PWSTR::null();
