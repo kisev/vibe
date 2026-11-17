@@ -1,4 +1,4 @@
-<!-- source: 4cb308f56fcf -->
+<!-- source: 6419e77ece31 -->
 
 # Innstillinger og konfigurasjon
 
@@ -25,7 +25,7 @@ Mappen beholder sin oppstrømsidentifikator, så navnet er uendret fra tidligere
 | Finjustering | Whisper-alternativer, lydbehandling, modellminne og tidsgrense for frigjøring |
 | Opptak | Møtenettleser, møtegjenkjenning, automatisk transkripsjon, opptakshurtigtast, tillatelser på macOS |
 | Diktering | Dikteringshurtigtast og aktiveringsmodus |
-| KI | Sammendrag og dikteringsopgaver, plattformtilkobling |
+| KI | Sammendrag, spørsmål, dikteringsoppgaver og sanntidstips; én lokal plattformtilkobling |
 | Telefon | Telefonoverlevering, sammenkobling, sammenkoblede enheter |
 | Agenter | Lokalt API, agentferdighet, konfigurasjonsfil |
 | Avansert | Logger, diagnostikk og utviklerkontroller |

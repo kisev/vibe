@@ -1,23 +1,18 @@
-import { invoke } from '@tauri-apps/api/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_AI, assistantSetupIssue, normalizeAiSettings } from './ai/config'
-import { assistantProviderInfo, createAssistantProvider, isLocalEndpoint, testAssistantConnection, type AssistantProvider } from './assistant-providers'
+import { DEFAULT_AI, LOCAL_ONLY_ERROR, connectionSetupIssue, normalizeAiSettings } from './ai/config'
+import { assistantProviderInfo, createAssistantProvider, isLocalEndpoint, testAssistantConnection } from './assistant-providers'
 
 const fetchMock = vi.fn()
 vi.mock('@tauri-apps/plugin-http', () => ({ fetch: (...args: unknown[]) => fetchMock(...args) }))
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
-const invokeMock = vi.mocked(invoke)
 afterEach(() => {
 	fetchMock.mockReset()
-	invokeMock.mockReset()
+	vi.useRealTimers()
 })
 
-function settings(patch: Partial<typeof DEFAULT_AI.assistant>) {
-	return { ...DEFAULT_AI.assistant, enabled: true, ...patch }
-}
+const localOpenAi = { ...DEFAULT_AI.connection, platform: 'openai' as const, model: 'llama-local', openaiBaseUrl: 'http://localhost:1234/v1' }
 
-async function ask(provider: AssistantProvider) {
+async function ask(provider: NonNullable<ReturnType<typeof createAssistantProvider>>) {
 	return provider.ask({ system: 'system instructions', user: '<transcript>\nhello\n</transcript>' })
 }
 
@@ -26,19 +21,14 @@ describe('endpoint locality', () => {
 		for (const url of ['http://localhost:11434/v1', 'http://127.0.0.1:8000/v1', 'http://127.8.9.10/v1', 'http://[::1]:1234/v1']) {
 			expect(isLocalEndpoint(url)).toBe(true)
 		}
-		for (const url of ['https://api.openai.com/v1', 'http://192.168.1.10:11434/v1', 'not a url']) {
+		for (const url of ['https://api.openai.com/v1', 'http://192.168.1.10:11434/v1', 'http://0.0.0.0:11434', 'not a url']) {
 			expect(isLocalEndpoint(url)).toBe(false)
 		}
 	})
 
-	it('describes the provider and its destination', () => {
-		expect(assistantProviderInfo(settings({ provider: 'claude', model: 'claude-x' }))).toEqual({ name: 'claude-x', remote: true })
-		expect(assistantProviderInfo(settings({ provider: 'openai', model: 'llama', openaiBaseUrl: 'http://localhost:11434/v1' }))).toEqual({
-			name: 'llama',
-			remote: false,
-		})
-		expect(assistantProviderInfo(settings({ provider: 'cli', cliCommand: 'opencode' }))).toEqual({ name: 'CLI · opencode', remote: true })
-		expect(assistantProviderInfo(settings({ provider: 'cli', cliCommand: 'ollama', cliLocal: true }))).toEqual({ name: 'CLI · ollama', remote: false })
+	it('names the shared connection model', () => {
+		expect(assistantProviderInfo(localOpenAi)).toEqual({ name: 'llama-local' })
+		expect(assistantProviderInfo({ ...DEFAULT_AI.connection, model: '' })).toEqual({ name: 'Ollama' })
 	})
 })
 
@@ -50,48 +40,50 @@ describe('provider settings', () => {
 	})
 
 	it('names the missing field without throwing', () => {
-		expect(assistantSetupIssue(settings({ provider: 'claude', claudeApiKey: '' }))).toBe('claudeKey')
-		expect(assistantSetupIssue(settings({ provider: 'claude', model: '', claudeApiKey: 'k' }))).toBe('model')
-		expect(assistantSetupIssue(settings({ provider: 'openai', model: 'm', openaiBaseUrl: 'no scheme' }))).toBe('baseUrl')
-		expect(assistantSetupIssue(settings({ provider: 'cli', cliCommand: '' }))).toBe('cliCommand')
-		expect(assistantSetupIssue(settings({ provider: 'openai', model: 'm' }))).toBeNull()
-	})
-
-	it('round-trips every provider field through the persisted JSON', () => {
-		const stored = settings({ provider: 'cli', cliCommand: 'codex', cliArgs: ['exec', '-'], cliTimeoutSeconds: 12, maxRequests: 7 })
-		const reopened = normalizeAiSettings(JSON.parse(JSON.stringify({ ...DEFAULT_AI, assistant: stored })))
-		expect(reopened.assistant).toEqual(stored)
+		expect(connectionSetupIssue({ ...localOpenAi, model: '' })).toBe('model')
+		expect(connectionSetupIssue({ ...localOpenAi, openaiBaseUrl: 'no scheme' })).toBe('baseUrl')
+		expect(connectionSetupIssue({ ...localOpenAi, openaiBaseUrl: 'https://api.openai.com/v1' })).toBe('baseUrl')
+		expect(connectionSetupIssue(localOpenAi)).toBeNull()
 	})
 })
 
-describe('the Anthropic adapter', () => {
-	it('sends the system prompt separately and returns the message text', async () => {
-		fetchMock.mockResolvedValue({ ok: true, json: async () => ({ content: [{ text: 'TOPIC: hiring\nREPLY: ask about the start date' }] }) })
-		const provider = createAssistantProvider(settings({ provider: 'claude', claudeApiKey: 'key', model: 'claude-x' }))
-		expect(provider).not.toBeNull()
-		const text = await ask(provider!)
-		expect(text).toContain('TOPIC: hiring')
-
-		const [url, init] = fetchMock.mock.calls[0]
-		expect(url).toBe('https://api.anthropic.com/v1/messages')
-		expect(init.headers['X-API-Key']).toBe('key')
-		const body = JSON.parse(init.body)
-		expect(body.system).toBe('system instructions')
-		expect(body.messages).toEqual([{ role: 'user', content: '<transcript>\nhello\n</transcript>' }])
-		expect(body.max_tokens).toBeGreaterThan(0)
-	})
-})
-
-describe('the OpenAI-compatible adapter', () => {
+describe('the shared local adapter', () => {
 	it('works against a local chat-completions server without a key', async () => {
 		fetchMock.mockResolvedValue({ ok: true, json: async () => ({ choices: [{ message: { content: 'TOPIC: pricing\nREPLY: ask about the cap' } }] }) })
-		const provider = createAssistantProvider(settings({ provider: 'openai', openaiBaseUrl: 'http://localhost:1234/v1', openaiApiKey: '', model: 'local' }))
+		const provider = createAssistantProvider({ ...localOpenAi, openaiApiKey: '' }, 30)
+		expect(provider).not.toBeNull()
 		const text = await ask(provider!)
 		expect(text).toContain('pricing')
 		const [url, init] = fetchMock.mock.calls[0]
 		expect(url).toBe('http://localhost:1234/v1/chat/completions')
 		expect(init.headers.Authorization).toBeUndefined()
-		expect(JSON.parse(init.body).messages[0]).toEqual({ role: 'system', content: 'system instructions' })
+		const body = JSON.parse(init.body)
+		expect(body.messages[0]).toEqual({ role: 'system', content: 'system instructions' })
+		expect(body.max_tokens).toBe(512)
+	})
+
+	it('uses the shared connection, including its optional local key', async () => {
+		fetchMock.mockResolvedValue({ ok: true, json: async () => ({ choices: [{ message: { content: 'ok' } }] }) })
+		const provider = createAssistantProvider({ ...localOpenAi, openaiApiKey: 'local-key' }, 30)
+		await ask(provider!)
+		expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer local-key')
+	})
+
+	it('works against Ollama as well', async () => {
+		fetchMock.mockResolvedValue({ ok: true, json: async () => ({ response: 'TOPIC: deploy\nREPLY: ask about the window' }) })
+		const provider = createAssistantProvider({ ...DEFAULT_AI.connection, platform: 'ollama', model: 'llama3' }, 30)
+		const text = await ask(provider!)
+		expect(text).toContain('deploy')
+		const [url, init] = fetchMock.mock.calls[0]
+		expect(url).toBe('http://localhost:11434/api/generate')
+		expect(JSON.parse(init.body)).toMatchObject({ system: 'system instructions', stream: false })
+	})
+
+	it('refuses a remote endpoint instead of building a provider', async () => {
+		const provider = createAssistantProvider({ ...localOpenAi, openaiBaseUrl: 'https://api.openai.com/v1' }, 30)
+		expect(provider).toBeNull()
+		const result = await testAssistantConnection({ ...localOpenAi, openaiBaseUrl: 'https://api.openai.com/v1' })
+		expect(result).toMatchObject({ ok: false, error: 'The shared AI connection is not configured.' })
 	})
 
 	it('turns a non-streaming error body into a readable message', async () => {
@@ -101,41 +93,31 @@ describe('the OpenAI-compatible adapter', () => {
 			statusText: 'Bad Gateway',
 			text: async () => JSON.stringify({ error: { message: 'upstream is down' } }),
 		})
-		const result = await testAssistantConnection(settings({ provider: 'openai', openaiBaseUrl: 'http://localhost:11434/v1', model: 'm' }))
+		const result = await testAssistantConnection(localOpenAi)
 		expect(result).toMatchObject({ ok: false, error: 'OpenAI: 502 Bad Gateway · upstream is down' })
 	})
-})
 
-describe('the CLI adapter', () => {
-	it('spawns through the Rust command with stdin and a timeout', async () => {
-		invokeMock.mockResolvedValue('TOPIC: deploy\nREPLY: ask about the window')
-		const provider = createAssistantProvider(settings({ provider: 'cli', cliCommand: 'opencode', cliArgs: ['run'], cliTimeoutSeconds: 9 }))
-		const text = await ask(provider!)
-		expect(text).toContain('deploy')
-		const [command, rawArgs] = invokeMock.mock.calls[0]
-		const args = rawArgs as unknown as Record<string, unknown>
-		expect(command).toBe('run_assistant_cli')
-		expect(args).toMatchObject({ command: 'opencode', args: ['run'], timeoutMs: 9_000 })
-		expect(args.stdin).toContain('system instructions')
-		expect(args.stdin).toContain('<transcript>')
+	it('stops a hint request that exceeds its timeout', async () => {
+		vi.useFakeTimers()
+		fetchMock.mockImplementation(
+			(_url: string, init: { signal?: AbortSignal }) =>
+				new Promise((_resolve, reject) => {
+					init.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+				}),
+		)
+		const provider = createAssistantProvider(localOpenAi, 1)!
+		const pending = ask(provider)
+		const assertion = expect(pending).rejects.toThrow(/did not answer within 1 seconds/)
+		await vi.advanceTimersByTimeAsync(1_000)
+		await assertion
 	})
 
-	it('cancels the child when the caller aborts', async () => {
-		invokeMock.mockReturnValue(new Promise(() => {}))
-		const provider = createAssistantProvider(settings({ provider: 'cli', cliCommand: 'claude' }))
-		const controller = new AbortController()
-		const pending = provider!.ask({ system: 's', user: 'u', signal: controller.signal })
-		await Promise.resolve()
-		controller.abort()
-		await Promise.resolve()
-		expect(invokeMock.mock.calls.some(([command]) => command === 'cancel_assistant_cli')).toBe(true)
-		expect(pending).toBeInstanceOf(Promise)
-	})
-
-	it('reports a non-zero exit as a failed test instead of crashing settings', async () => {
-		invokeMock.mockRejectedValue(new Error("assistant CLI 'claude' exited with exit status: 3: boom"))
-		const result = await testAssistantConnection(settings({ provider: 'cli', cliCommand: 'claude' }))
-		expect(result).toMatchObject({ ok: false })
-		expect(result.ok ? '' : result.error).toContain('boom')
+	it('refuses a remote endpoint through the request-time guard even if a provider is bypassed', async () => {
+		// A connection that became remote after the provider was built must still be refused.
+		const remote = { ...localOpenAi, openaiBaseUrl: 'https://api.openai.com/v1' }
+		const provider = createAssistantProvider(remote, 30)
+		expect(provider).toBeNull()
+		const { createClient } = await import('./ai/client')
+		await expect(createClient(remote).ask('p')).rejects.toThrow(LOCAL_ONLY_ERROR)
 	})
 })

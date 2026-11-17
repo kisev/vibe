@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelCapabilities } from '~/lib/model'
 import type { Preference } from '~/providers/preference'
-import { buildSharedOptions, reconcileProjectName } from './use-transcribe-queue'
+import { buildSharedOptions, findExistingJob, playbackTracks, reconcileProjectName, type Job } from './use-transcribe-queue'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => '/models') }))
 
@@ -160,8 +160,7 @@ describe('shared transcription options', () => {
 	})
 })
 
-describe('project name reconciliation', () => {
-	it('keeps reconciling when the live title changes during a slow rename', async () => {
+describe('project name reconciliation', () => {	it('keeps reconciling when the live title changes during a slow rename', async () => {
 		let liveName = 'Second draft'
 		const rename = vi.fn(async (_path: string, name: string) => {
 			if (name === 'Second draft') liveName = 'Final title'
@@ -185,5 +184,39 @@ describe('project name reconciliation', () => {
 			recordPath: '/projects/Final title/transcript.vibe.json',
 			mediaPath: '/projects/Final title/audio.wav',
 		})
+	})
+})
+
+function job(overrides: Partial<Job> = {}): Job {
+	return {
+		id: 'job-1',
+		name: 'Standup',
+		path: '/projects/Standup/audio.wav',
+		status: 'running',
+		progress: 42,
+		segments: [],
+		meeting: { folder: '/projects/Standup', id: 'meeting-1', name: 'Standup' },
+		...overrides,
+	}
+}
+
+describe('meeting activity', () => {
+	it('reuses the running job when its meeting is opened again instead of adding an idle copy', () => {
+		const running = job()
+		expect(findExistingJob([running], running.meeting, `/projects/Standup/transcripts/v1.vibe.json`)).toBe(running)
+	})
+
+	it('matches a record without a meeting by its saved path', () => {
+		const saved = job({ meeting: undefined, savedPath: '/projects/One/transcript.vibe.json' })
+		expect(findExistingJob([saved], undefined, '/projects/One/transcript.vibe.json')).toBe(saved)
+		expect(findExistingJob([saved], undefined, '/projects/Two/transcript.vibe.json')).toBeUndefined()
+	})
+
+	it('resolves a record\'s device tracks against its project folder for playback', () => {
+		expect(playbackTracks({ tracks: [{ file: 'tracks/01-USB Mic.wav', name: 'USB Mic' }] }, '/projects/Standup')).toEqual([
+			{ file: 'tracks/01-USB Mic.wav', name: 'USB Mic', path: '/projects/Standup/tracks/01-USB Mic.wav' },
+		])
+		expect(playbackTracks({ tracks: [] }, '/projects/Standup')).toBeUndefined()
+		expect(playbackTracks({ tracks: [{ file: 'tracks/01-USB Mic.wav', name: 'USB Mic' }] }, null)).toBeUndefined()
 	})
 })

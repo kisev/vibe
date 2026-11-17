@@ -1,8 +1,10 @@
-<!-- source: f5e20b838770 -->
+<!-- source: 02fb5ffd25c2 -->
 
 # Resumir uma transcrição
 
-O Vibe pode transformar uma transcrição pronta em resumo, anotações ou tradução. A solicitação vai para a plataforma de IA configurada: um modelo Ollama local, Claude ou qualquer endpoint compatível com OpenAI. [Configurações e arquivo de configuração](/vibe/docs#settings) lista onde a conexão é armazenada.
+O Vibe pode transformar uma transcrição pronta em resumo, anotações ou tradução. Todo recurso de IA usa um serviço nesta máquina — Ollama, ou um servidor compatível com OpenAI em localhost — então a transcrição nunca sai do dispositivo pelo aplicativo. [Configurações e arquivo de configuração](/vibe/docs#settings) lista onde a conexão é armazenada.
+
+Resumos, perguntas e o assistente ao vivo compartilham uma conexão: mude o modelo local uma vez e os três passam a usá-lo.
 
 ## Usar um modelo Ollama local
 
@@ -14,14 +16,17 @@ O Vibe pode transformar uma transcrição pronta em resumo, anotações ou tradu
 
 O Ollama roda nesta máquina, então a transcrição fica local.
 
-## Usar Claude ou um endpoint compatível com OpenAI
+## Usar um servidor compatível com OpenAI
 
-1. Abra **Configurações → IA** e escolha a plataforma.
-1. Cole a chave de API e altere a URL base se o endpoint não for o padrão.
-1. Escolha o modelo.
+vLLM, LM Studio, servidor llama.cpp e a própria API OpenAI do Ollama funcionam quando escutam em localhost.
+
+1. Abra **Configurações → IA** e escolha **Compatível com OpenAI**.
+1. Defina a URL base para o servidor nesta máquina, por exemplo `http://localhost:1234/v1`.
+1. Deixe a chave de API vazia a menos que o servidor local peça uma.
+1. Escolha o nome do modelo.
 1. Ative **Resumos**.
 
-Para um endpoint não padrão, a URL base e a chave são a conexão que o app usa tanto para resumos quanto para ditado.
+O endpoint deve resolver para localhost, 127.0.0.1 ou ::1. O Vibe recusa qualquer outro host, então um endpoint remoto não pode ser configurado por engano.
 
 ## Resumir
 
@@ -35,4 +40,4 @@ Com **Resumir novas transcrições automaticamente** ativado, o resumo roda assi
 ## Próximos passos
 
 - [Configurações e arquivo de configuração](/vibe/docs#settings) para o arquivo de config e as seções de configurações.
-- [Privacidade e design offline](/vibe/docs#privacy) para quais plataformas mantêm o texto na máquina.
+- [Privacidade e design offline](/vibe/docs#privacy) para quais serviços mantêm o texto na máquina.

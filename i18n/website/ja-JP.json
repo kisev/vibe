@@ -53,7 +53,7 @@
   "feature-realtime-title": "リアルタイムプレビュー",
   "feature-realtime-description": "文字起こしの進行をリアルタイムで確認でき、いつでもキャンセルできます。",
   "feature-summarize-title": "AI で要約",
-  "feature-summarize-description": "Claude API を使って、文字起こしを手軽に要約できます。",
+  "feature-summarize-description": "Summarize transcripts with a local Ollama model or an OpenAI-compatible server on your own machine.",
   "feature-ollama-title": "Ollama 連携",
   "feature-ollama-description": "Ollama でローカルの AI 分析と一括要約を実行できます。",
   "feature-audio-video-title": "音声・動画の文字起こし",

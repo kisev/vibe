@@ -1,4 +1,4 @@
-<!-- source: 4cb308f56fcf -->
+<!-- source: 6419e77ece31 -->
 
 # Einstellungen und Konfiguration
 
@@ -25,7 +25,7 @@ Das Verzeichnis behält seine Upstream-Kennung, daher ist der Name gegenüber fr
 | Feinabstimmung | Whisper-Optionen, Audioverarbeitung, Modellspeicher und Entlade-Timeout |
 | Aufnahme | Besprechungsbrowser, Besprechungserkennung, automatisches Transkribieren, Aufnahme-Kurzbefehl, Berechtigungen unter macOS |
 | Diktat | Diktat-Kurzbefehl und Aktivierungsmodus |
-| KI | Zusammenfassungen und Diktataufgaben, Plattformverbindung |
+| KI | Zusammenfassungen, Fragen, Diktataufgaben und Live-Hinweise; eine lokale Plattformverbindung |
 | Telefon | Übergabe vom Telefon, Kopplung, gekoppelte Geräte |
 | Agenten | Lokale API, Agent-Skill, Konfigurationsdatei |
 | Erweitert | Protokolle, Diagnose und Entwicklersteuerungen |

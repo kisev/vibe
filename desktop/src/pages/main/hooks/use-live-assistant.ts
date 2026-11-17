@@ -10,10 +10,8 @@ import { usePreferenceProvider } from '~/providers/preference'
 export interface LiveAssistantView {
 	state: LiveAssistantState
 	settings: AssistantSettings
-	/** Name shown in the panel; present even before the provider is fully configured. */
+	/** Name shown in the panel; present even before the connection is fully configured. */
 	providerName: string
-	/** Whether the request leaves this machine. */
-	remote: boolean
 	issue: ReturnType<typeof assistantSetupIssue>
 }
 
@@ -21,13 +19,20 @@ export interface LiveAssistantView {
  * Owns one live session for the running recording/transcription. Segments are the same
  * `new_segment` events the transcript preview renders: one ASR pass, no second capture path.
  * Hints are never written to the store, so nothing persists but the settings and the preference.
+ *
+ * The connection is shared with summaries and questions; only the assistant's behaviour is read
+ * from `ai.assistant`.
  */
 export function useLiveAssistant(active: boolean, sessionKey: string | null): LiveAssistantView {
 	const preference = usePreferenceProvider()
+	const connection = preference.ai.connection
 	const settings = preference.ai.assistant
-	const issue = assistantSetupIssue(settings)
-	const provider = useMemo(() => (settings.enabled ? createAssistantProvider(settings) : null), [settings])
-	const info = assistantProviderInfo(settings)
+	const issue = assistantSetupIssue(connection)
+	const provider = useMemo(
+		() => (settings.enabled ? createAssistantProvider(connection, settings.timeoutSeconds) : null),
+		[connection, settings.enabled, settings.timeoutSeconds],
+	)
+	const info = assistantProviderInfo(connection)
 	const [state, setState] = useState<LiveAssistantState>(EMPTY_ASSISTANT_STATE)
 
 	useEffect(() => {
@@ -39,7 +44,12 @@ export function useLiveAssistant(active: boolean, sessionKey: string | null): Li
 			setState(EMPTY_ASSISTANT_STATE)
 			return
 		}
-		const assistant = new LiveAssistant({ provider, language: appLanguageName(), onChange: setState })
+		const assistant = new LiveAssistant({
+			provider,
+			language: appLanguageName(),
+			maxRequests: settings.maxRequests,
+			onChange: setState,
+		})
 		assistant.begin()
 		let unlisten: UnlistenFn | null = null
 		void listen<Segment>('new_segment', ({ payload }) => assistant.push(payload)).then((stop) => {
@@ -51,7 +61,7 @@ export function useLiveAssistant(active: boolean, sessionKey: string | null): Li
 			unlisten?.()
 			assistant.stop()
 		}
-	}, [active, sessionKey, provider, settings.enabled])
+	}, [active, sessionKey, provider, settings.enabled, settings.maxRequests])
 
-	return { state, settings, providerName: info.name, remote: info.remote, issue }
+	return { state, settings, providerName: info.name, issue }
 }

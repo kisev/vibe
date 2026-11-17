@@ -1,6 +1,8 @@
 # Summarize a transcript
 
-Vibe can turn a finished transcript into a summary, notes, or a translation. The request goes to the AI platform you configure: a local Ollama model, Claude, or any OpenAI-compatible endpoint. [Settings and config](/vibe/docs#settings) lists where the connection is stored.
+Vibe can turn a finished transcript into a summary, notes, or a translation. Every AI feature uses a service on this machine — Ollama, or an OpenAI-compatible server on localhost — so the transcript never leaves the device through the app. [Settings and config](/vibe/docs#settings) lists where the connection is stored.
+
+Summaries, questions and the live assistant share one connection: change the local model once and all three use it.
 
 ## Use a local Ollama model
 
@@ -12,14 +14,17 @@ Vibe can turn a finished transcript into a summary, notes, or a translation. The
 
 Ollama runs on this machine, so the transcript stays local.
 
-## Use Claude or an OpenAI-compatible endpoint
+## Use an OpenAI-compatible server
 
-1. Open **Settings → AI** and choose the platform.
-1. Paste the API key, and change the base URL if the endpoint is not the default.
-1. Pick the model.
+vLLM, LM Studio, llama.cpp server and Ollama's own OpenAI API all work when they listen on localhost.
+
+1. Open **Settings → AI** and choose **OpenAI Compatible**.
+1. Set the base URL to the server on this machine, for example `http://localhost:1234/v1`.
+1. Leave the API key empty unless the local server asks for one.
+1. Pick the model name.
 1. Turn on **Summaries**.
 
-For a non-default endpoint, the base URL and key are the connection the app uses for both summaries and dictation.
+The endpoint must resolve to localhost, 127.0.0.1 or ::1. Vibe refuses any other host, so a remote endpoint cannot be configured by mistake.
 
 ## Summarize
 
@@ -33,4 +38,4 @@ With **Auto summarize on finish** enabled, the summary runs as soon as a transcr
 ## Next steps
 
 - [Settings and config](/vibe/docs#settings) for the config file and the settings sections.
-- [Privacy and offline design](/vibe/docs#privacy) for which platforms keep the text on the machine.
+- [Privacy and offline design](/vibe/docs#privacy) for which services keep the text on the machine.

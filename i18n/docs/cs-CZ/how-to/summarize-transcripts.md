@@ -1,8 +1,10 @@
-<!-- source: f5e20b838770 -->
+<!-- source: 02fb5ffd25c2 -->
 
 # Shrnutí přepisu
 
-Vibe umí z hotového přepisu udělat shrnutí, poznámky nebo překlad. Požadavek jde na platformu AI, kterou nastavíte: lokální model Ollama, Claude nebo jakýkoli koncový bod kompatibilní s OpenAI. [Nastavení a konfigurace](/vibe/docs#settings) uvádějí, kde je připojení uloženo.
+Vibe umí z hotového přepisu udělat shrnutí, poznámky nebo překlad. Každá funkce AI používá službu na tomto počítači — Ollama nebo server kompatibilní s OpenAI na localhostu — takže přes aplikaci neopustí zařízení žádný přepis. [Nastavení a konfigurace](/vibe/docs#settings) uvádějí, kde je připojení uloženo.
+
+Shrnutí, dotazy a živý asistent sdílejí jedno připojení: změňte lokální model jednou a všechny tři jej použijí.
 
 ## Použití lokálního modelu Ollama
 
@@ -14,14 +16,17 @@ Vibe umí z hotového přepisu udělat shrnutí, poznámky nebo překlad. Požad
 
 Ollama běží na tomto počítači, takže přepis zůstává lokálně.
 
-## Použití Claude nebo koncového bodu kompatibilního s OpenAI
+## Použití serveru kompatibilního s OpenAI
 
-1. Otevřete **Nastavení → AI** a zvolte platformu.
-1. Vložte API klíč a změňte základní URL, pokud koncový bod není výchozí.
-1. Vyberte model.
+vLLM, LM Studio, server llama.cpp i vlastní OpenAI API Ollamy fungují, když naslouchají na localhostu.
+
+1. Otevřete **Nastavení → AI** a zvolte **Kompatibilní s OpenAI**.
+1. Nastavte základní URL na server na tomto počítači, například `http://localhost:1234/v1`.
+1. Ponechte API klíč prázdný, pokud jej místní server nevyžaduje.
+1. Vyberte název modelu.
 1. Zapněte **Shrnutí**.
 
-U nevýchozího koncového bodu jsou základní URL a klíč připojením, které aplikace používá pro shrnutí i diktování.
+Koncový bod musí ukazovat na localhost, 127.0.0.1 nebo ::1. Vibe odmítá jakéhokoli jiného hostitele, takže vzdálený koncový bod nelze omylem nastavit.
 
 ## Shrnutí
 
@@ -35,4 +40,4 @@ Když je zapnuté **Automaticky shrnovat nové přepisy**, shrnutí se spustí h
 ## Další kroky
 
 - [Nastavení a konfigurace](/vibe/docs#settings) pro konfigurační soubor a sekce nastavení.
-- [Soukromí a offline návrh](/vibe/docs#privacy) pro to, které platformy drží text na počítači.
+- [Soukromí a offline návrh](/vibe/docs#privacy) pro to, které služby drží text na počítači.

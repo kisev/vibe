@@ -694,7 +694,7 @@ mod tests {
         let file = std::fs::File::open(&path).expect("open bundle");
         let mut archive = zip::ZipArchive::new(file).expect("zip");
         let names: Vec<String> = (0..archive.len())
-            .map(|index| archive.by_index(index).expect("entry").name().to_string())
+            .map(|index| archive.by_index(index).expect("entry").name().expect("name").to_string())
             .collect();
         assert_eq!(names, vec!["README.txt", "info.txt", "settings.json", "log.txt"]);
         std::fs::remove_dir_all(dir).ok();

@@ -140,8 +140,6 @@ async fn main() -> Result<()> {
             cmd::audio::estimate_recording_disk_use,
             cmd::audio::start_record,
             cmd::audio::recording_active,
-            cmd::assistant::run_assistant_cli,
-            cmd::assistant::cancel_assistant_cli,
             cmd::app::get_models_folder,
             cmd::app::get_logs_folder,
             cmd::app::show_log_path,

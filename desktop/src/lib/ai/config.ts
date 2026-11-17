@@ -13,50 +13,37 @@ export interface LegacyLlmConfig {
 }
 
 /**
- * AI in Vibe: one connection, separate tasks.
+ * AI in Vibe: one local connection, separate tasks.
  *
  * The connection is where the model lives. A task is one thing Vibe asks it to do, with
  * its own switch and its own prompt, so tuning the summary never changes what dictation
  * does to a sentence. Prompts belong to tasks, so changing the platform keeps them.
+ *
+ * Only services on this machine are allowed: Ollama, or an OpenAI-compatible server on a
+ * loopback host. A transcript never leaves the device through the app.
  */
 
-export type AiPlatform = 'ollama' | 'claude' | 'openai'
-
-/** Where the live assistant sends its hint prompts. */
-export type AssistantProviderKind = 'claude' | 'openai' | 'cli'
+export type AiPlatform = 'ollama' | 'openai'
 
 /**
- * The live assistant is its own connection: it runs during a meeting and must be able to point at
- * a small local model without changing what summaries use. `remote` is derived from the endpoint,
- * never stored, so a moved base URL cannot keep a stale "stays on this machine" claim.
+ * The live assistant no longer carries its own provider or keys: summaries, questions and
+ * hints share `AiConnection`. Only behaviour belongs here.
  */
 export interface AssistantSettings {
 	/** Opt-in: off by default, so nothing is requested until the person turns it on. */
 	enabled: boolean
-	provider: AssistantProviderKind
-	/** Model for the API providers; the CLI adapter uses its own configured model. */
-	model: string
-	claudeApiKey: string
-	openaiBaseUrl: string
-	openaiApiKey: string
-	/** Executable run directly (no shell) with the prompt on stdin. */
-	cliCommand: string
-	/** Arguments passed as an array; one argument per entry, never split by the app. */
-	cliArgs: string[]
-	/** True when the executable talks only to something on this machine. */
-	cliLocal: boolean
-	/** Hard ceiling for one CLI run; a hung process is killed at this point. */
-	cliTimeoutSeconds: number
 	/** Per-session request cap, the cost guard shown in the panel. */
 	maxRequests: number
+	/** Hard ceiling for one hint request; a hung local server is abandoned at this point. */
+	timeoutSeconds: number
 }
 
 export interface AiConnection {
 	platform: AiPlatform
 	model: string
 	contextTokens: number
-	claudeApiKey: string
 	ollamaBaseUrl: string
+	/** An OpenAI-compatible server on loopback; a key is optional and stays on this machine. */
 	openaiBaseUrl: string
 	openaiApiKey: string
 }
@@ -68,6 +55,9 @@ export interface AiTask {
 	prompt: string
 }
 
+/** Why a stored configuration was rewritten on upgrade. */
+export type AiNotice = 'remote-provider-removed'
+
 export interface AiSettings {
 	connection: AiConnection
 	assistant: AssistantSettings
@@ -75,6 +65,26 @@ export interface AiSettings {
 		summary: AiTask & { autoOnFinish: boolean }
 		dictation: AiTask
 	}
+	/** Set once when an old remote or CLI configuration was migrated; cleared on the next edit. */
+	notice: AiNotice | null
+}
+
+/** The shapes older builds wrote into `ai`; read through `normalizeAiSettings`. */
+export interface LegacyAiSettings {
+	connection?: Omit<Partial<AiConnection>, 'platform'> & { platform?: string; claudeApiKey?: string }
+	assistant?: Partial<AssistantSettings> & {
+		provider?: string
+		model?: string
+		claudeApiKey?: string
+		openaiBaseUrl?: string
+		openaiApiKey?: string
+		cliCommand?: string
+		cliArgs?: string[]
+		cliLocal?: boolean
+		cliTimeoutSeconds?: number
+	}
+	tasks?: Partial<AiSettings['tasks']>
+	notice?: AiNotice | null
 }
 
 export const PLACEHOLDERS = {
@@ -140,78 +150,206 @@ export function presetPrompt(id: string) {
 	return presets.find((preset) => preset.id === id)?.prompt ?? ''
 }
 
+/** The default model for a platform, so switching platforms never leaves another provider's name. */
+export function defaultModel(platform: AiPlatform) {
+	return platform === 'ollama' ? 'gemma4:e2b' : 'llama3.1'
+}
+
+/** Every endpoint the app accepts has to be on this machine. */
+export function isLocalEndpoint(baseUrl: string): boolean {
+	try {
+		const url = new URL(baseUrl)
+		if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
+		const host = url.hostname
+			.replace(/^\[|\]$/g, '')
+			.replace(/\.$/, '')
+			.toLowerCase()
+		return host === 'localhost' || host.endsWith('.localhost') || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host)
+	} catch {
+		return false
+	}
+}
+
+/** The endpoint the selected platform actually calls. */
+export function connectionEndpoint(connection: AiConnection): string {
+	return connection.platform === 'ollama' ? connection.ollamaBaseUrl : connection.openaiBaseUrl
+}
+
+/** True when the selected endpoint is on this machine. */
+export function isLocalConnection(connection: AiConnection): boolean {
+	return isLocalEndpoint(connectionEndpoint(connection))
+}
+
+/** The exact refusal used at request time, so a stale config cannot reach a remote service. */
+export const LOCAL_ONLY_ERROR = 'Vibe only connects to AI services on this machine. Use localhost, 127.0.0.1 or ::1.'
+
+export function assertLocalConnection(connection: AiConnection): void {
+	if (!isLocalConnection(connection)) throw new Error(LOCAL_ONLY_ERROR)
+}
+
+/** The field that still needs a value before an AI request can run, or null when ready. */
+export type AssistantSetupIssue = 'model' | 'baseUrl' | null
+
+export function connectionSetupIssue(connection: AiConnection): AssistantSetupIssue {
+	if (!connection.model.trim()) return 'model'
+	if (!isLocalConnection(connection)) return 'baseUrl'
+	return null
+}
+
+/** Kept as the name the assistant panel and hook have always used. */
+export const assistantSetupIssue = connectionSetupIssue
+
+export const DEFAULT_ASSISTANT: AssistantSettings = {
+	enabled: false,
+	maxRequests: 120,
+	timeoutSeconds: 30,
+}
+
 export const DEFAULT_AI: AiSettings = {
 	connection: {
-		platform: 'claude',
-		model: defaultModel('claude'),
+		platform: 'ollama',
+		model: defaultModel('ollama'),
 		contextTokens: 65_536,
-		claudeApiKey: '',
 		ollamaBaseUrl: 'http://localhost:11434',
-		openaiBaseUrl: 'https://api.openai.com/v1',
-		openaiApiKey: '',
-	},
-	assistant: {
-		enabled: false,
-		provider: 'claude',
-		model: defaultModel('claude'),
-		claudeApiKey: '',
-		// A local OpenAI-compatible server is the privacy-preserving default: nothing leaves the box.
+		// Ollama's own OpenAI-compatible API, so the default also points at this machine.
 		openaiBaseUrl: 'http://localhost:11434/v1',
 		openaiApiKey: '',
-		cliCommand: 'claude',
-		cliArgs: ['-p'],
-		// `claude`, `codex` and `opencode` normally reach a hosted model, so remote is the honest default.
-		cliLocal: false,
-		cliTimeoutSeconds: 30,
-		maxRequests: 120,
 	},
+	assistant: DEFAULT_ASSISTANT,
 	tasks: {
 		summary: { enabled: false, autoOnFinish: false, preset: 'summary', prompt: presetPrompt('summary') },
 		dictation: { enabled: false, preset: 'punctuation', prompt: presetPrompt('punctuation') },
 	},
+	notice: null,
+}
+
+function normalizeTasks(stored: Partial<AiSettings['tasks']> | undefined): AiSettings['tasks'] {
+	return {
+		summary: { ...DEFAULT_AI.tasks.summary, ...stored?.summary },
+		dictation: { ...DEFAULT_AI.tasks.dictation, ...stored?.dictation },
+	}
+}
+
+/** A stored endpoint is kept only when it is on this machine; anything else resets to the default. */
+function localEndpointOrDefault(value: unknown, fallback: string): string {
+	return typeof value === 'string' && isLocalEndpoint(value) ? value : fallback
+}
+
+function normalizeConnection(stored: (Omit<Partial<AiConnection>, 'platform'> & { platform?: string }) | undefined): AiConnection {
+	const platform: AiPlatform = stored?.platform === 'openai' || stored?.platform === 'ollama' ? stored.platform : DEFAULT_AI.connection.platform
+	return {
+		platform,
+		model: typeof stored?.model === 'string' ? stored.model : defaultModel(platform),
+		contextTokens: typeof stored?.contextTokens === 'number' ? stored.contextTokens : DEFAULT_AI.connection.contextTokens,
+		ollamaBaseUrl: localEndpointOrDefault(stored?.ollamaBaseUrl, DEFAULT_AI.connection.ollamaBaseUrl),
+		openaiBaseUrl: localEndpointOrDefault(stored?.openaiBaseUrl, DEFAULT_AI.connection.openaiBaseUrl),
+		openaiApiKey: stored?.openaiApiKey ?? '',
+	}
+}
+
+/** True when a stored connection names a provider or endpoint the app no longer accepts. */
+function connectionWasRemote(stored: LegacyAiSettings['connection'] | undefined): boolean {
+	if (!stored || typeof stored !== 'object' || !stored.platform) return false
+	if (stored.platform === 'claude') return true
+	if (stored.platform === 'openai') return !isLocalEndpoint(stored.openaiBaseUrl ?? '')
+	if (stored.platform === 'ollama') return !isLocalEndpoint(stored.ollamaBaseUrl ?? DEFAULT_AI.connection.ollamaBaseUrl)
+	return true
+}
+
+/** True when an enabled old assistant block pointed at a remote service or a CLI executable. */
+function assistantWasRemote(stored: LegacyAiSettings['assistant'] | undefined): boolean {
+	if (!stored || typeof stored !== 'object' || !stored.enabled) return false
+	if (stored.provider === 'claude' || stored.provider === 'cli') return true
+	if (stored.provider === 'openai') return !isLocalEndpoint(stored.openaiBaseUrl ?? '')
+	return false
+}
+
+function localAssistantConnection(stored: LegacyAiSettings['assistant'] | undefined): AiConnection | null {
+	if (stored?.provider !== 'openai' || !isLocalEndpoint(stored.openaiBaseUrl ?? '')) return null
+	return {
+		...DEFAULT_AI.connection,
+		platform: 'openai',
+		model: stored.model?.trim() || defaultModel('openai'),
+		openaiBaseUrl: stored.openaiBaseUrl!,
+		openaiApiKey: stored.openaiApiKey ?? '',
+	}
 }
 
 /**
- * Fill in settings an older build wrote before a field existed. The config file is read once at
- * boot, so a missing `assistant` object would otherwise reach the panel as `undefined`.
+ * Fill in settings an older build wrote, and migrate the providers this build no longer offers.
+ *
+ * A configuration that used Claude, a remote OpenAI-compatible endpoint or a CLI is rewritten:
+ * its unsupported fields are dropped, both tasks and the assistant are switched off, and `notice`
+ * says why. A local assistant configuration from the old separate connection is folded into the
+ * shared one when there is nothing local to keep.
  */
-export function normalizeAiSettings(stored: Partial<AiSettings> | null | undefined): AiSettings {
-	const tasks = stored?.tasks ?? DEFAULT_AI.tasks
+export function normalizeAiSettings(stored: Partial<LegacyAiSettings> | null | undefined): AiSettings {
+	const tasks = normalizeTasks(stored?.tasks)
+	const storedConnection = stored?.connection
+	const storedAssistant = stored?.assistant
+	const dropped = connectionWasRemote(storedConnection) || assistantWasRemote(storedAssistant)
+
+	let connection: AiConnection
+	if (storedConnection && !connectionWasRemote(storedConnection)) {
+		connection = normalizeConnection(storedConnection)
+	} else {
+		connection = localAssistantConnection(storedAssistant) ?? normalizeConnection(undefined)
+	}
+
+	const assistant: AssistantSettings = {
+		enabled: dropped ? false : Boolean(storedAssistant?.enabled),
+		maxRequests: typeof storedAssistant?.maxRequests === 'number' ? storedAssistant.maxRequests : DEFAULT_AI.assistant.maxRequests,
+		timeoutSeconds:
+			typeof storedAssistant?.timeoutSeconds === 'number'
+				? storedAssistant.timeoutSeconds
+				: typeof storedAssistant?.cliTimeoutSeconds === 'number'
+					? storedAssistant.cliTimeoutSeconds
+					: DEFAULT_AI.assistant.timeoutSeconds,
+	}
+
 	return {
-		connection: { ...DEFAULT_AI.connection, ...stored?.connection },
-		assistant: { ...DEFAULT_AI.assistant, ...stored?.assistant },
-		tasks: {
-			summary: { ...DEFAULT_AI.tasks.summary, ...tasks.summary },
-			dictation: { ...DEFAULT_AI.tasks.dictation, ...tasks.dictation },
-		},
+		connection,
+		assistant,
+		tasks: dropped
+			? {
+					summary: { ...tasks.summary, enabled: false, autoOnFinish: false },
+					dictation: { ...tasks.dictation, enabled: false },
+				}
+			: tasks,
+		notice: dropped ? 'remote-provider-removed' : (stored?.notice ?? null),
 	}
 }
 
-/** The field that still needs a value before a live session can start, or null when ready. */
-export type AssistantSetupIssue = 'model' | 'claudeKey' | 'baseUrl' | 'cliCommand' | null
+/** A stored URL for either platform, even the inactive one, must not point off this machine. */
+function storedConnectionHasRemoteEndpoint(connection: object): boolean {
+	const record = connection as Record<string, unknown>
+	for (const key of ['ollamaBaseUrl', 'openaiBaseUrl']) {
+		const value = record[key]
+		if (typeof value === 'string' && value.trim() && !isLocalEndpoint(value)) return true
+	}
+	return false
+}
 
-export function assistantSetupIssue(settings: AssistantSettings): AssistantSetupIssue {
-	if (!settings.model.trim() && settings.provider !== 'cli') return 'model'
-	if (settings.provider === 'claude') return settings.claudeApiKey.trim() ? null : 'claudeKey'
-	if (settings.provider === 'openai') {
-		try {
-			new URL(settings.openaiBaseUrl)
-			return null
-		} catch {
-			return 'baseUrl'
+/**
+ * Whether the stored `ai` object still carries the old provider fields. Used once at boot to write
+ * the migrated shape back, so a remote endpoint is not left in the config file.
+ */
+export function aiSettingsNeedMigration(stored: unknown): boolean {
+	if (!stored || typeof stored !== 'object') return false
+	const value = stored as Record<string, unknown>
+	const connection = value.connection
+	const assistant = value.assistant
+	if (!connection || typeof connection !== 'object') return true
+	const platform = (connection as Record<string, unknown>).platform
+	if (platform !== 'ollama' && platform !== 'openai') return true
+	if ('claudeApiKey' in connection) return true
+	if (storedConnectionHasRemoteEndpoint(connection)) return true
+	if (assistant && typeof assistant === 'object') {
+		for (const key of ['provider', 'claudeApiKey', 'openaiBaseUrl', 'openaiApiKey', 'cliCommand', 'cliArgs', 'cliLocal', 'cliTimeoutSeconds']) {
+			if (key in assistant) return true
 		}
 	}
-	return settings.cliCommand.trim() ? null : 'cliCommand'
-}
-
-/** The default model for a platform, so switching platforms never leaves a Claude model on Ollama. */
-export function defaultModel(platform: AiPlatform) {
-	return platform === 'ollama' ? 'gemma4:e2b' : platform === 'openai' ? 'gpt-5.6-luna' : 'claude-sonnet-5'
-}
-
-/** The assistant's default model per provider; the CLI brings its own. */
-export function defaultAssistantModel(provider: AssistantProviderKind) {
-	return provider === 'cli' ? '' : defaultModel(provider)
+	return !('notice' in value)
 }
 
 /** Old `%s` prompts become `{transcript}` or `{text}`; anything else is left alone. */
@@ -224,31 +362,47 @@ export function modernizePrompt(prompt: string, task: 'summary' | 'dictation') {
  * connection plus two tasks. Its prompt was written for summaries, so it goes there;
  * dictation gets the punctuation preset, on only if the old switch was on, since that
  * switch used to run the summary prompt over dictated text.
+ *
+ * A remote Claude/OpenAI endpoint is never carried over: the connection falls back to local
+ * defaults, both tasks stay off and the notice explains the removed provider.
  */
 export function migrateLegacy(legacy: LegacyLlmConfig | null | undefined, autoSummarizeOnFinish = false): AiSettings {
 	if (!legacy || typeof legacy !== 'object') return DEFAULT_AI
-	const platform: AiPlatform = legacy.platform === 'ollama' || legacy.platform === 'openai' ? legacy.platform : 'claude'
+	const platform: AiPlatform = legacy.platform === 'openai' ? 'openai' : 'ollama'
+	const remote =
+		legacy.platform === 'claude' ||
+		(legacy.platform === undefined && Boolean(legacy.enabled || legacy.claudeApiKey?.trim())) ||
+		(legacy.platform === 'openai' && !isLocalEndpoint(legacy.openaiBaseUrl ?? '')) ||
+		(legacy.platform === 'ollama' && !isLocalEndpoint(legacy.ollamaBaseUrl ?? DEFAULT_AI.connection.ollamaBaseUrl))
+
 	const prompt = legacy.prompt?.trim() ? modernizePrompt(legacy.prompt, 'summary') : presetPrompt('summary')
 	const isDefault = presets.some((preset) => preset.task === 'summary' && preset.prompt === prompt)
+	const enabled = Boolean(legacy.enabled) && !remote
+	const connection: AiConnection = remote
+		? DEFAULT_AI.connection
+		: {
+				platform,
+				model: legacy.model || defaultModel(platform),
+				contextTokens: legacy.contextTokens ?? DEFAULT_AI.connection.contextTokens,
+				ollamaBaseUrl: localEndpointOrDefault(legacy.ollamaBaseUrl, DEFAULT_AI.connection.ollamaBaseUrl),
+				openaiBaseUrl:
+					platform === 'openai'
+						? localEndpointOrDefault(legacy.openaiBaseUrl, DEFAULT_AI.connection.openaiBaseUrl)
+						: DEFAULT_AI.connection.openaiBaseUrl,
+				openaiApiKey: platform === 'openai' ? (legacy.openaiApiKey ?? '') : '',
+			}
 	return {
-		connection: {
-			platform,
-			model: legacy.model || defaultModel(platform),
-			contextTokens: legacy.contextTokens ?? DEFAULT_AI.connection.contextTokens,
-			claudeApiKey: legacy.claudeApiKey ?? '',
-			ollamaBaseUrl: legacy.ollamaBaseUrl || DEFAULT_AI.connection.ollamaBaseUrl,
-			openaiBaseUrl: legacy.openaiBaseUrl || DEFAULT_AI.connection.openaiBaseUrl,
-			openaiApiKey: legacy.openaiApiKey ?? '',
-		},
-		assistant: DEFAULT_AI.assistant,
+		connection,
+		assistant: DEFAULT_ASSISTANT,
 		tasks: {
 			summary: {
-				enabled: Boolean(legacy.enabled),
-				autoOnFinish: Boolean(legacy.enabled && autoSummarizeOnFinish),
+				enabled,
+				autoOnFinish: Boolean(enabled && autoSummarizeOnFinish),
 				preset: isDefault ? 'summary' : 'custom',
 				prompt,
 			},
-			dictation: { ...DEFAULT_AI.tasks.dictation, enabled: Boolean(legacy.enabled) },
+			dictation: { ...DEFAULT_AI.tasks.dictation, enabled },
 		},
+		notice: remote ? 'remote-provider-removed' : null,
 	}
 }

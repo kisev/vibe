@@ -95,6 +95,17 @@ reason = "security-framework 0.10.1 vs system-configuration 0.9.4 (both via reqw
 name = "shlex"
 reason = "bindgen 1.x vs cc 2.x lines"
 
+# utoipa-swagger-ui 10 (the release that uses zip 9) moved its own base64 and
+# proc-macro input to the 0.23/3.x majors while reqwest 0.12 and utoipa-gen's
+# consumers stay on 0.22/2.x; each converges when those crates move.
+[[bans.skip]]
+name = "base64"
+reason = "reqwest 0.12 (base64 0.22) vs utoipa-swagger-ui 10 (base64 0.23)"
+
+[[bans.skip]]
+name = "syn"
+reason = "utoipa-gen 6 (syn 3) vs the rest of the tree (syn 2)"
+
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"

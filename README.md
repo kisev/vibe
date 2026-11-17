@@ -47,7 +47,7 @@ Vibe is a fork of the original [Vibe](https://github.com/thewh1teagle/vibe) by [
 - 📝 Support `SRT`, `VTT`, `TXT`, `HTML`, `PDF`, `JSON`, `DOCX` formats
 - 👀 Realtime preview
 - 🤖 Supports Whisper, Nemotron 3.5, and Parakeet TDT v3 models
-- ✨ Summarize transcripts: Get quick, multilingual summaries using the Claude API
+- ✨ Summarize transcripts: Get quick, multilingual summaries using a local AI model (Ollama or a local OpenAI-compatible server)
 - 🧠 Ollama support: Do local AI analysis and batch summaries with Ollama
 - 🌐 Translate to English from any language
 - 🖨️ Print transcript directly to any printer

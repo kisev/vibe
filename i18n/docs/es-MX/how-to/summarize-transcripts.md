@@ -1,8 +1,10 @@
-<!-- source: f5e20b838770 -->
+<!-- source: 02fb5ffd25c2 -->
 
 # Resume una transcripción
 
-Vibe puede convertir una transcripción terminada en un resumen, notas o una traducción. La solicitud va a la plataforma de IA que configures: un modelo local de Ollama, Claude o cualquier endpoint compatible con OpenAI. [Configuración y ajustes](/vibe/docs#settings) indica dónde se guarda la conexión.
+Vibe puede convertir una transcripción terminada en un resumen, notas o una traducción. Todas las funciones de IA usan un servicio en esta máquina —Ollama o un servidor compatible con OpenAI en localhost—, así que la transcripción nunca sale del dispositivo a través de la aplicación. [Configuración y ajustes](/vibe/docs#settings) indica dónde se guarda la conexión.
+
+Los resúmenes, las preguntas y el asistente en directo comparten una sola conexión: cambia el modelo local una vez y los tres la usan.
 
 ## Usa un modelo local de Ollama
 
@@ -14,14 +16,17 @@ Vibe puede convertir una transcripción terminada en un resumen, notas o una tra
 
 Ollama se ejecuta en esta máquina, así que la transcripción permanece local.
 
-## Usa Claude o un endpoint compatible con OpenAI
+## Usa un servidor compatible con OpenAI
 
-1. Abre **Configuración → Asistente de IA** y elige la plataforma.
-1. Pega la clave de API y cambia la URL base si el endpoint no es el predeterminado.
-1. Elige el modelo.
+vLLM, LM Studio, el servidor de llama.cpp y la propia API de OpenAI de Ollama funcionan cuando escuchan en localhost.
+
+1. Abre **Configuración → Asistente de IA** y elige **Compatible con OpenAI**.
+1. Establece la URL base en el servidor de esta máquina, por ejemplo `http://localhost:1234/v1`.
+1. Deja la clave de API vacía a menos que el servidor local pida una.
+1. Elige el nombre del modelo.
 1. Activa **Resúmenes**.
 
-Para un endpoint no predeterminado, la URL base y la clave son la conexión que usa la aplicación tanto para los resúmenes como para el dictado.
+El endpoint debe resolverse a localhost, 127.0.0.1 o ::1. Vibe rechaza cualquier otro host, así que no se puede configurar un endpoint remoto por error.
 
 ## Resume
 
@@ -35,4 +40,4 @@ Con **Resumir automáticamente las transcripciones nuevas** activado, el resumen
 ## Próximos pasos
 
 - [Configuración y ajustes](/vibe/docs#settings) para el archivo de configuración y las secciones de ajustes.
-- [Privacidad y diseño sin conexión](/vibe/docs#privacy) para saber qué plataformas mantienen el texto en la máquina.
+- [Privacidad y diseño sin conexión](/vibe/docs#privacy) para saber qué servicios mantienen el texto en la máquina.

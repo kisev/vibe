@@ -53,7 +53,7 @@
   "feature-realtime-title": "Transkriptionsvorschau in Echtzeit",
   "feature-realtime-description": "Verfolgen Sie Ihre Transkription in Echtzeit, mit der Möglichkeit, sie jederzeit abzubrechen.",
   "feature-summarize-title": "Mit KI zusammenfassen",
-  "feature-summarize-description": "Fassen Sie Ihre Transkriptionen mühelos mit der Claude API zusammen.",
+  "feature-summarize-description": "Summarize transcripts with a local Ollama model or an OpenAI-compatible server on your own machine.",
   "feature-ollama-title": "Ollama-Integration",
   "feature-ollama-description": "Führen Sie lokale KI-Analysen und Stapelzusammenfassungen mit Ollama durch",
   "feature-audio-video-title": "Audio / Video transkribieren",

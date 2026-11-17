@@ -393,7 +393,7 @@ export function ModelsCatalogSection({
 	}, [models, query, streaming, translation, language, provider, activeId, installed])
 
 	return (
-		<SettingsGroup title={title} description={description} sticky tone="plain">
+		<SettingsGroup title={title} description={description} tone="plain">
 			{filters && (
 				<div className="flex flex-wrap items-center gap-2 px-4 py-3">
 					<Input

@@ -385,7 +385,22 @@ export default function BrowserWindow({ session }: { session: number }) {
 		// settings field, where Rust maps it into an https address.
 		const target = resolveMeetingAddress(address)
 		if (!target) return
-		void run(() => (target.kind === 'web' ? loadMeetingBrowserUrl(session, target.url) : openMeetingLink(target.url)))
+		if (target.kind !== 'web') {
+			void run(() => openMeetingLink(target.url))
+			return
+		}
+		// A refused address reports the allowlist error from the load, not as a navigation event;
+		// turn that into the same notice with its allow action.
+		const host = new URL(target.url).hostname
+		void run(async () => {
+			try {
+				await loadMeetingBrowserUrl(session, target.url)
+			} catch (reason) {
+				const message = reason instanceof Error ? reason.message : String(reason)
+				if (/allowlist/i.test(message)) setBlockedHost(host)
+				throw reason
+			}
+		})
 	}
 
 	/**

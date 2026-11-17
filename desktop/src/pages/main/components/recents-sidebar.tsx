@@ -172,6 +172,11 @@ function RecentRow({
 	const [renaming, setRenaming] = useState(false)
 	const [retranscribing, setRetranscribing] = useState(false)
 	const [draftName, setDraftName] = useState(entry.name)
+	// A running or waiting job of this meeting: the row shows its progress instead of looking idle.
+	const live = queue.jobs.find(
+		(job) => job.meeting?.folder === entry.folder && (job.status === 'running' || job.status === 'queued'),
+	)
+	const liveProgress = live?.status === 'running' ? Math.round(live.progress) : null
 
 	// The list is built from names only, so the media is located lazily — the first time the row's
 	// menu opens — to decide whether "Re-transcribe" can do anything. The original file wins; the
@@ -260,9 +265,29 @@ function RecentRow({
 				className="min-w-0 flex-1 cursor-pointer px-3 py-2 text-start">
 				<p className="truncate text-[13px] font-medium text-foreground">{entry.name}</p>
 				<p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-					{relativeDate(entry.createdAt)}
-					{entry.variants.length > 1 ? ` · ${m.variantCount({ count: String(entry.variants.length) })}` : ''}
+					{live ? (
+						<span className="inline-flex items-center gap-1.5">
+							{live.status === 'running' && <Spinner className="h-3 w-3" />}
+							{live.status === 'running' ? `${m.transcribing()} ${liveProgress}%` : m.queued()}
+						</span>
+					) : (
+						<>
+							{relativeDate(entry.createdAt)}
+							{entry.variants.length > 1 ? ` · ${m.variantCount({ count: String(entry.variants.length) })}` : ''}
+						</>
+					)}
 				</p>
+				{live?.status === 'running' && (
+					<span
+						role="progressbar"
+						aria-label={entry.name}
+						aria-valuemin={0}
+						aria-valuemax={100}
+						aria-valuenow={liveProgress ?? 0}
+						className="mt-1 flex h-[3px] w-full overflow-hidden rounded-full bg-muted-foreground/15">
+						<span className="h-full rounded-full bg-primary/70 transition-[width] duration-300" style={{ width: `${Math.max(2, liveProgress ?? 0)}%` }} />
+					</span>
+				)}
 			</button>
 
 			<DropdownMenu
@@ -405,9 +430,15 @@ export default function RecentsSidebar() {
 		return () => window.removeEventListener(TRANSCRIPTS_CHANGED_EVENT, refresh)
 	}, [refresh])
 
-	// Jobs of the open session that the store does not know about yet (still queued, running, or
-	// finished with saving switched off) — without them a new transcription looks like it went nowhere.
-	const liveJobs = useMemo(() => queue.jobs.filter((job) => !job.savedPath && !job.hydrated), [queue.jobs])
+	// Jobs of the open session the store does not know about yet (still queued or running, finished
+	// with saving switched off) plus every active re-transcription, which already has a saved path.
+	const liveJobs = useMemo(
+		() =>
+			queue.jobs.filter(
+				(job) => job.status === 'running' || job.status === 'queued' || (!job.savedPath && !job.hydrated),
+			),
+		[queue.jobs],
+	)
 
 	const filtered = useMemo(() => {
 		const needle = query.trim().toLowerCase()

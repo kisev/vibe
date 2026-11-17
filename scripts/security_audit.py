@@ -356,10 +356,18 @@ def render(findings: list[Finding], failing: set[str], waivers: dict[str, dict])
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", action="store_true", help="print every finding, including unfixed and low-severity ones, and exit 0")
+    parser.add_argument(
+        "--skip-python",
+        action="store_true",
+        help="skip the Python lock audit; use only when PyPI is unreachable, CI always runs the full audit",
+    )
     args = parser.parse_args(argv)
 
     try:
-        findings = dedupe(scan_cargo() + scan_pnpm() + scan_python())
+        scanned = scan_cargo() + scan_pnpm()
+        if not args.skip_python:
+            scanned += scan_python()
+        findings = dedupe(scanned)
         waivers, waiver_warnings = load_waivers()
     except (ScanError, OSError, ValueError) as error:
         print(f"security audit could not run: {error}", file=sys.stderr)

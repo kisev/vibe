@@ -53,7 +53,7 @@
   "feature-realtime-title": "Предпросмотр в реальном времени",
   "feature-realtime-description": "Следите за ходом расшифровки в реальном времени и отменяйте её в любой момент.",
   "feature-summarize-title": "Краткое содержание с ИИ",
-  "feature-summarize-description": "Легко создавайте краткое содержание расшифровок через API Claude.",
+  "feature-summarize-description": "Summarize transcripts with a local Ollama model or an OpenAI-compatible server on your own machine.",
   "feature-ollama-title": "Интеграция с Ollama",
   "feature-ollama-description": "Выполняйте локальный ИИ-анализ и пакетные резюме с помощью Ollama.",
   "feature-audio-video-title": "Расшифровка аудио и видео",

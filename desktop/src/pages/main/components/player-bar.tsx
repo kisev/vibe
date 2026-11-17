@@ -8,11 +8,12 @@ import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import { Button } from '~/components/ui/button'
 import { PlaybackRateButton } from '~/components/playback-rate-button'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '~/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
 import { usePlaybackRate } from '~/lib/playback-rate'
 import { cn } from '~/lib/style'
 import type { NamedPath } from '~/lib/types'
-import type { Job } from '../hooks/use-transcribe-queue'
+import type { Job, PlaybackTrack } from '../hooks/use-transcribe-queue'
 
 /**
  * Fired on `window` with `{ seconds }` to move this player, so anything on screen (a transcript
@@ -54,15 +55,32 @@ function extension(path: string) {
 	return dot > 0 ? name.slice(dot + 1) : ''
 }
 
+/** "Mix" or a recorded device track, labelled with its capture side when the record carries it. */
+function trackLabel(track: PlaybackTrack) {
+	const role = track.role === 'microphone' ? m.trackRoleMicrophone() : track.role === 'system' ? m.trackRoleSystem() : null
+	return role ? `${track.name} · ${role}` : track.name
+}
+
 export default function PlayerBar({ job }: { job: Job }) {
 	const audioRef = useRef<HTMLAudioElement | null>(null)
 	const trackRef = useRef<HTMLDivElement>(null)
 	const [playing, setPlaying] = useState(false)
 	const [currentTime, setCurrentTime] = useState(0)
 	const [duration, setDuration] = useState(Number.NaN)
-
-	const sourcePath = job.path
+	const tracks = job.tracks ?? []
+	// "mix" (the transcription source) or the absolute path of one recorded device track.
+	const [trackKey, setTrackKey] = useState('mix')
+	const selectedTrack = trackKey === 'mix' ? null : tracks.find((track) => track.path === trackKey)
+	// Playback only: transcription always uses `job.path`, the mix. A device track shares the mix's
+	// timeline because the devices were captured together, so the transcript stays on the same
+	// timestamps whichever source is playing.
+	const sourcePath = selectedTrack?.path ?? job.path
 	const seekable = Number.isFinite(duration) && duration > 0
+
+	// A track that disappeared (another meeting, a deleted record) falls back to the mix.
+	useEffect(() => {
+		if (trackKey !== 'mix' && !tracks.some((track) => track.path === trackKey)) setTrackKey('mix')
+	}, [trackKey, tracks])
 
 	// The transcript highlights the line being spoken; it reads the position from these events.
 	const broadcast = useCallback((seconds: number, isPlaying: boolean) => {
@@ -314,6 +332,27 @@ export default function PlayerBar({ job }: { job: Job }) {
 
 				<span className="w-10 shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">{formatTime(duration)}</span>
 			</div>
+
+			{tracks.length > 0 && (
+				<div className="w-32 shrink-0 sm:w-40">
+					<Select value={trackKey} onValueChange={setTrackKey}>
+						<SelectTrigger
+							aria-label={m.audioTrack()}
+							title={`${m.audioTrack()}: ${selectedTrack ? trackLabel(selectedTrack) : m.trackMix()}`}
+							className="h-8 rounded-full border-border/60 bg-muted/40 px-3 text-[11px]">
+							<span className="truncate">{selectedTrack ? trackLabel(selectedTrack) : m.trackMix()}</span>
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="mix">{m.trackMix()}</SelectItem>
+							{tracks.map((track) => (
+								<SelectItem key={track.path} value={track.path}>
+									{trackLabel(track)}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+			)}
 
 			<PlaybackRateButton playbackRate={playbackRate} onCycle={cyclePlaybackRate} />
 

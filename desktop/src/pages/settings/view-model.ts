@@ -19,13 +19,7 @@ import { useNavigate } from 'react-router-dom'
 import { load } from '@tauri-apps/plugin-store'
 import { useStoreValue } from '~/lib/use-store-value'
 import { getPrettyVersion, getVersionNumber } from '~/lib/logs'
-import {
-	cleanupPartialDownloads,
-	listInstalledModels,
-	resolveModelLanguage,
-	type InstalledModel,
-	type ModelMetadata,
-} from '~/lib/model'
+import { cleanupPartialDownloads, listInstalledModels, resolveModelLanguage, type InstalledModel, type ModelMetadata } from '~/lib/model'
 import { buildSkill, installSkill, type SkillTarget } from '~/lib/skill'
 import { downloadSnapshot, subscribeDownloads } from '~/lib/downloads'
 import { ensureRequiredVadModel } from '~/pages/model-selection'
@@ -97,10 +91,8 @@ export function viewModel() {
 	const [aiTest, setAiTest] = useState<{ status: 'testing' } | { status: 'ok'; ms: number } | { status: 'error'; error: string } | null>(null)
 	const [aiErrorCopied, setAiErrorCopied] = useState(false)
 	const aiErrorCopyTimer = useRef<number | null>(null)
-	/** Result of the last live-assistant connection test, kept apart from the summary connection. */
-	const [assistantTest, setAssistantTest] = useState<{ status: 'testing' } | { status: 'ok'; ms: number } | { status: 'error'; error: string } | null>(
-		null,
-	)
+	/** Result of the last live-assistant test; the assistant shares the summary connection. */
+	const [assistantTest, setAssistantTest] = useState<{ status: 'testing' } | { status: 'ok'; ms: number } | { status: 'error'; error: string } | null>(null)
 	const [assistantErrorCopied, setAssistantErrorCopied] = useState(false)
 	const assistantErrorCopyTimer = useRef<number | null>(null)
 	/** The trimmed issue body, held until the person confirms it in the preview. */
@@ -166,7 +158,7 @@ export function viewModel() {
 
 	async function testAssistant() {
 		setAssistantTest({ status: 'testing' })
-		const result = await testAssistantConnection(preference.ai.assistant)
+		const result = await testAssistantConnection(preference.ai.connection, preference.ai.assistant.timeoutSeconds)
 		if (result.ok) setAssistantTest({ status: 'ok', ms: result.ms })
 		else {
 			console.error('Live assistant connection test failed:', result.error)
@@ -310,10 +302,7 @@ export function viewModel() {
 
 	async function refreshApiServerStatus() {
 		try {
-			const [enabled, baseUrl] = await Promise.all([
-				invoke<boolean>('api_server_enabled'),
-				invoke<string | null>('get_api_base_url'),
-			])
+			const [enabled, baseUrl] = await Promise.all([invoke<boolean>('api_server_enabled'), invoke<string | null>('get_api_base_url')])
 			setApiEnabled(enabled)
 			setApiBaseUrl(baseUrl)
 		} catch (error) {
@@ -397,8 +386,11 @@ export function viewModel() {
 		}
 	}, [])
 
-	// A changed connection makes the last test result stale.
-	useEffect(() => setAiTest(null), [preference.ai.connection])
+	// A changed connection makes the last test results stale.
+	useEffect(() => {
+		setAiTest(null)
+		setAssistantTest(null)
+	}, [preference.ai.connection])
 
 	useEffect(() => {
 		return () => {

@@ -30,7 +30,9 @@ function HintBlock({ hint }: { hint: AssistantHint }) {
 				<p className="text-[10px] font-medium tracking-[0.08em] text-muted-foreground uppercase">{m.assistantHintReply()}</p>
 				<ul className="space-y-1.5">
 					{hint.replies.map((reply, index) => (
-						<li key={`${index}-${reply}`} className="rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1.5 text-[12px] leading-snug text-foreground">
+						<li
+							key={`${index}-${reply}`}
+							className="rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1.5 text-[12px] leading-snug text-foreground">
 							{reply}
 						</li>
 					))}
@@ -45,7 +47,6 @@ export interface AssistantPanelProps {
 	onEnabledChange: (enabled: boolean) => void
 	state: LiveAssistantState
 	providerName: string
-	remote: boolean
 	issue: AssistantSetupIssue
 	recording: boolean
 	microphone: boolean
@@ -62,7 +63,6 @@ export function AssistantPanel({
 	onEnabledChange,
 	state,
 	providerName,
-	remote,
 	issue,
 	recording,
 	microphone,
@@ -72,16 +72,7 @@ export function AssistantPanel({
 	onOpenChange,
 	onOpenSettings,
 }: AssistantPanelProps) {
-	const issueLabel =
-		issue === 'model'
-			? m.assistantIssueModel()
-			: issue === 'claudeKey'
-				? m.assistantIssueClaudeKey()
-				: issue === 'baseUrl'
-					? m.assistantIssueBaseUrl()
-					: issue === 'cliCommand'
-						? m.assistantIssueCliCommand()
-						: ''
+	const issueLabel = issue === 'model' ? m.assistantIssueModel() : issue === 'baseUrl' ? m.assistantIssueBaseUrl() : ''
 	const hint = state.hint
 
 	return (
@@ -145,7 +136,9 @@ export function AssistantPanel({
 									<p className="text-[11px] break-words text-muted-foreground">{state.error}</p>
 								</div>
 							)}
-							{state.requests > 0 && <p className="text-[10px] text-muted-foreground">{m.assistantRequestsUsed({ count: String(state.requests) })}</p>}
+							{state.requests > 0 && (
+								<p className="text-[10px] text-muted-foreground">{m.assistantRequestsUsed({ count: String(state.requests) })}</p>
+							)}
 							{hint && state.refreshedAt !== null && (
 								<p className="text-[10px] text-muted-foreground">
 									{m.assistantUpdated({ time: formatTime(state.refreshedAt), provider: providerName })}
@@ -158,9 +151,7 @@ export function AssistantPanel({
 
 			{enabled && !issue && (
 				<footer className="border-t border-border/50 px-3 py-2">
-					<p className="text-[10px] leading-snug text-muted-foreground">
-						{remote ? m.assistantRemoteDisclosure({ provider: providerName }) : m.assistantLocalDisclosure({ provider: providerName })}
-					</p>
+					<p className="text-[10px] leading-snug text-muted-foreground">{m.assistantLocalDisclosure({ provider: providerName })}</p>
 				</footer>
 			)}
 		</aside>
@@ -194,7 +185,6 @@ export default function AssistantDock() {
 			onEnabledChange={(enabled) => preference.setAi({ ...preference.ai, assistant: { ...live.settings, enabled } })}
 			state={live.state}
 			providerName={live.providerName}
-			remote={live.remote}
 			issue={live.issue}
 			recording={recording.isRecording}
 			microphone={recording.inputDevices.length > 0}

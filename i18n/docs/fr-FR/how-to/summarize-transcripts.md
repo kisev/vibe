@@ -1,8 +1,10 @@
-<!-- source: f5e20b838770 -->
+<!-- source: 02fb5ffd25c2 -->
 
 # Résumer une transcription
 
-Vibe peut transformer une transcription terminée en résumé, en notes ou en traduction. La requête part vers la plateforme d’IA que vous configurez : un modèle Ollama local, Claude, ou tout point de terminaison compatible OpenAI. [Paramètres et configuration](/vibe/docs#settings) liste où la connexion est stockée.
+Vibe peut transformer une transcription terminée en résumé, en notes ou en traduction. Chaque fonctionnalité d’IA utilise un service sur cette machine — Ollama, ou un serveur compatible OpenAI sur localhost — si bien que la transcription ne quitte jamais l’appareil via l’application. [Paramètres et configuration](/vibe/docs#settings) liste où la connexion est stockée.
+
+Les résumés, les questions et l’assistant en direct partagent une seule connexion : modifiez le modèle local une fois et les trois l’utilisent.
 
 ## Utiliser un modèle Ollama local
 
@@ -14,14 +16,17 @@ Vibe peut transformer une transcription terminée en résumé, en notes ou en tr
 
 Ollama s’exécute sur cette machine, si bien que la transcription reste locale.
 
-## Utiliser Claude ou un point de terminaison compatible OpenAI
+## Utiliser un serveur compatible OpenAI
 
-1. Ouvrez **Paramètres → IA** et choisissez la plateforme.
-1. Collez la clé API, et modifiez l’URL de base si le point de terminaison n’est pas celui par défaut.
-1. Choisissez le modèle.
+vLLM, LM Studio, le serveur llama.cpp et l’API OpenAI d’Ollama fonctionnent tous lorsqu’ils écoutent sur localhost.
+
+1. Ouvrez **Paramètres → IA** et choisissez **Compatible OpenAI**.
+1. Réglez l’URL de base sur le serveur de cette machine, par exemple `http://localhost:1234/v1`.
+1. Laissez la clé API vide, sauf si le serveur local en demande une.
+1. Choisissez le nom du modèle.
 1. Activez **Résumés**.
 
-Pour un point de terminaison non standard, l’URL de base et la clé forment la connexion que l’application utilise à la fois pour les résumés et la dictée.
+Le point de terminaison doit se résoudre en localhost, 127.0.0.1 ou ::1. Vibe refuse tout autre hôte, si bien qu’un point de terminaison distant ne peut pas être configuré par erreur.
 
 ## Résumer
 
@@ -35,4 +40,4 @@ Avec **Résumer automatiquement les nouvelles transcriptions** activé, le résu
 ## Étapes suivantes
 
 - [Paramètres et configuration](/vibe/docs#settings) pour le fichier de configuration et les sections de paramètres.
-- [Confidentialité et conception hors ligne](/vibe/docs#privacy) pour savoir quelles plateformes gardent le texte sur la machine.
+- [Confidentialité et conception hors ligne](/vibe/docs#privacy) pour savoir quels services gardent le texte sur la machine.

@@ -43,7 +43,7 @@ export function SettingsGroup({
 			<div
 				className={cn(
 					'divide-y divide-border/45 overflow-hidden border',
-					tone === 'card' ? 'rounded-xl border-border/60 bg-card' : 'rounded-2xl border-border/45 bg-transparent',
+					tone === 'card' ? 'rounded-xl border-border/60 bg-card' : 'rounded-2xl border-0 bg-transparent',
 					className,
 				)}>
 				{children}

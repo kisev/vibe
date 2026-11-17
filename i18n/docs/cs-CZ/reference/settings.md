@@ -1,4 +1,4 @@
-<!-- source: 4cb308f56fcf -->
+<!-- source: 6419e77ece31 -->
 
 # Nastavení a konfigurace
 
@@ -25,7 +25,7 @@ Adresář si zachovává identifikátor z upstreamu, takže název se oproti dř
 | Ladění | Možnosti Whisperu, zpracování zvuku, paměť modelu a časový limit uvolnění |
 | Nahrávání | Prohlížeč schůzek, detekce schůzek, automatický přepis, zkratka pro nahrávání, oprávnění v macOS |
 | Diktování | Zkratka pro diktování a režim aktivace |
-| AI | Shrnutí a úlohy diktování, připojení k platformě |
+| AI | Shrnutí, dotazy, úlohy diktování a živé nápovědy; jedno lokální připojení k platformě |
 | Telefon | Předání z telefonu, párování, spárovaná zařízení |
 | Agenti | Lokální API, dovednost agenta, konfigurační soubor |
 | Pokročilé | Záznamy (logy), diagnostika a nástroje pro vývojáře |

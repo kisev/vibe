@@ -1,4 +1,4 @@
-<!-- source: 4cb308f56fcf -->
+<!-- source: 6419e77ece31 -->
 
 # Ustawienia i konfiguracja
 
@@ -25,7 +25,7 @@ Katalog zachowuje swój identyfikator upstream, więc nazwa nie zmieniła się w
 | Strojenie | Opcje Whispera, przetwarzanie dźwięku, pamięć modelu i limit czasu zwolnienia |
 | Nagrywanie | Przeglądarka spotkań, wykrywanie spotkań, automatyczna transkrypcja, skrót nagrywania, uprawnienia w macOS |
 | Dyktowanie | Skrót dyktowania i tryb aktywacji |
-| Asystent AI | Podsumowania i zadania dyktowania, połączenie z platformą |
+| Asystent AI | Podsumowania, pytania, zadania dyktowania i podpowiedzi na żywo; jedno lokalne połączenie z platformą |
 | Telefon | Przekazywanie z telefonu, parowanie, sparowane urządzenia |
 | Agenci | Lokalne API, umiejętność agenta, plik konfiguracyjny |
 | Zaawansowane | Logi, diagnostyka i kontrolki dla programistów |

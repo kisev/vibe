@@ -1,4 +1,4 @@
-<!-- source: 2459ffcb4329 -->
+<!-- source: d6f1635be051 -->
 
 # Prywatność i projekt offline
 
@@ -20,8 +20,7 @@ Aplikacja nie wysyła telemetrii. **Zgłoś problem** buduje wstępnie wypełnio
 | Pobieranie modelu | Host udostępniający plik modelu |
 | Transkrypcja z linku | Host multimediów oraz GitHub dla pliku binarnego yt-dlp |
 | Sprawdzanie aktualizacji | Plik kanału w witrynie |
-| Podsumowanie AI z Claude lub OpenAI | Skonfigurowany dostawca |
-| Podsumowanie AI z Ollama | Adres URL Ollama, domyślnie lokalny |
+| Podsumowania, pytania i podpowiedzi na żywo | Tylko skonfigurowana przez Ciebie lokalna usługa AI na tej maszynie |
 | Przekazywanie z telefonu | Serwer pośredniczący szyfrowany end-to-end między telefonem a tym komputerem |
 
 Sam silnik transkrypcji nie ma ścieżki sieciowej.
@@ -33,7 +32,7 @@ Telefon i komputer stacjonarny łączą się przez iroh. Serwer pośredniczący 
 ## Kompromisy
 
 - Modele lokalne zajmują miejsce na dysku i korzystają z CPU lub GPU maszyny. [Silnik i wybór GPU](/vibe/docs#engine) wyjaśnia podział.
-- Podsumowanie w chmurze wysyła tekst transkrypcji do wybranego dostawcy. Pozostaw platformę na Ollama, aby zachować ją lokalnie.
+- Każda funkcja AI działa wyłącznie lokalnie: podsumowania, pytania i podpowiedzi na żywo przyjmują tylko połączenie z Ollama lub z serwerem zgodnym z OpenAI na localhost, 127.0.0.1 lub ::1. Vibe odrzuca zdalny punkt końcowy, więc transkrypcja nie opuszcza urządzenia przez aplikację.
 - Aktualizacje są sprawdzane z plików statycznych w witrynie, co zdradza, że aplikacja sprawdziła kanał, a nie co transkrybowała.
 
 ## Powiązane strony

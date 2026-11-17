@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 		dragging: false,
 		recording: { isRecording: false as boolean, startedAt: null as number | null },
 		recordingView: false,
+		queue: { jobs: [] as { status: string }[], selectedId: null as string | null, selectJob: vi.fn(), cancelJob: vi.fn() },
 	},
 }))
 

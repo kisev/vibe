@@ -1,8 +1,10 @@
-<!-- source: f5e20b838770 -->
+<!-- source: 02fb5ffd25c2 -->
 
 # Podsumuj transkrypcję
 
-Vibe może zamienić gotową transkrypcję w podsumowanie, notatki lub tłumaczenie. Żądanie trafia do skonfigurowanej przez Ciebie platformy AI: lokalnego modelu Ollama, Claude lub dowolnego punktu końcowego zgodnego z OpenAI. [Ustawienia i konfiguracja](/vibe/docs#settings) zawierają informacje o tym, gdzie przechowywane jest połączenie.
+Vibe może zamienić gotową transkrypcję w podsumowanie, notatki lub tłumaczenie. Każda funkcja AI korzysta z usługi na tej maszynie — Ollama lub serwera zgodnego z OpenAI na localhost — więc transkrypcja nigdy nie opuszcza urządzenia przez aplikację. [Ustawienia i konfiguracja](/vibe/docs#settings) zawierają informacje o tym, gdzie przechowywane jest połączenie.
+
+Podsumowania, pytania i asystent na żywo korzystają z jednego połączenia: zmień lokalny model raz, a wszystkie trzy zaczną go używać.
 
 ## Użyj lokalnego modelu Ollama
 
@@ -14,14 +16,17 @@ Vibe może zamienić gotową transkrypcję w podsumowanie, notatki lub tłumacze
 
 Ollama działa na tej maszynie, więc transkrypcja pozostaje lokalna.
 
-## Użyj Claude lub punktu końcowego zgodnego z OpenAI
+## Użyj serwera zgodnego z OpenAI
 
-1. Otwórz **Ustawienia → Asystent AI** i wybierz platformę.
-1. Wklej klucz API i zmień bazowy adres URL, jeśli punkt końcowy nie jest domyślny.
-1. Wybierz model.
+vLLM, LM Studio, serwer llama.cpp i wbudowane API OpenAI Ollamy działają, gdy nasłuchują na localhost.
+
+1. Otwórz **Ustawienia → Asystent AI** i wybierz **Zgodny z OpenAI**.
+1. Ustaw bazowy adres URL na serwer na tej maszynie, na przykład `http://localhost:1234/v1`.
+1. Pozostaw klucz API pusty, chyba że lokalny serwer go wymaga.
+1. Wybierz nazwę modelu.
 1. Włącz **Podsumowania**.
 
-W przypadku punktu końcowego innego niż domyślny bazowy adres URL i klucz to połączenie używane przez aplikację zarówno do podsumowań, jak i dyktowania.
+Punkt końcowy musi wskazywać na localhost, 127.0.0.1 lub ::1. Vibe odrzuca każdy inny host, więc zdalnego punktu końcowego nie można skonfigurować przez pomyłkę.
 
 ## Podsumuj
 
@@ -35,4 +40,4 @@ Po włączeniu **Automatycznie podsumowuj nowe transkrypcje** podsumowanie uruch
 ## Dalsze kroki
 
 - [Ustawienia i konfiguracja](/vibe/docs#settings) dla pliku konfiguracyjnego i sekcji ustawień.
-- [Prywatność i projekt offline](/vibe/docs#privacy) — które platformy zachowują tekst na maszynie.
+- [Prywatność i projekt offline](/vibe/docs#privacy) — które usługi zachowują tekst na maszynie.

@@ -1,8 +1,10 @@
-<!-- source: f5e20b838770 -->
+<!-- source: 02fb5ffd25c2 -->
 
 # Transkript zusammenfassen
 
-Vibe kann aus einem fertigen Transkript eine Zusammenfassung, Notizen oder eine Übersetzung machen. Die Anfrage geht an die konfigurierte KI-Plattform: ein lokales Ollama-Modell, Claude oder einen beliebigen OpenAI-kompatiblen Endpunkt. [Einstellungen und Konfiguration](/vibe/docs#settings) listet, wo die Verbindung gespeichert ist.
+Vibe kann aus einem fertigen Transkript eine Zusammenfassung, Notizen oder eine Übersetzung machen. Jede KI-Funktion nutzt einen Dienst auf diesem Rechner — Ollama oder einen OpenAI-kompatiblen Server auf localhost —, daher verlässt das Transkript das Gerät nie über die App. [Einstellungen und Konfiguration](/vibe/docs#settings) listet, wo die Verbindung gespeichert ist.
+
+Zusammenfassungen, Fragen und der Live-Assistent teilen sich eine Verbindung: Ändern Sie das lokale Modell einmal, und alle drei nutzen es.
 
 ## Ein lokales Ollama-Modell verwenden
 
@@ -14,14 +16,17 @@ Vibe kann aus einem fertigen Transkript eine Zusammenfassung, Notizen oder eine 
 
 Ollama läuft auf diesem Rechner, daher bleibt das Transkript lokal.
 
-## Claude oder einen OpenAI-kompatiblen Endpunkt verwenden
+## Einen OpenAI-kompatiblen Server verwenden
 
-1. Öffnen Sie **Einstellungen → KI** und wählen Sie die Plattform.
-1. Fügen Sie den API-Schlüssel ein und ändern Sie die Basis-URL, wenn der Endpunkt nicht der Standard ist.
-1. Wählen Sie das Modell.
+vLLM, LM Studio, llama.cpp-Server und Ollamas eigene OpenAI-API funktionieren alle, wenn sie auf localhost lauschen.
+
+1. Öffnen Sie **Einstellungen → KI** und wählen Sie **OpenAI-kompatibel**.
+1. Setzen Sie die Basis-URL auf den Server auf diesem Rechner, zum Beispiel `http://localhost:1234/v1`.
+1. Lassen Sie den API-Schlüssel leer, sofern der lokale Server keinen verlangt.
+1. Wählen Sie den Modellnamen.
 1. Aktivieren Sie **Zusammenfassungen**.
 
-Bei einem Nicht-Standard-Endpunkt sind Basis-URL und Schlüssel die Verbindung, die die App für Zusammenfassungen und Diktat verwendet.
+Der Endpunkt muss auf localhost, 127.0.0.1 oder ::1 auflösen. Vibe lehnt jeden anderen Host ab, daher lässt sich ein entfernter Endpunkt nicht versehentlich konfigurieren.
 
 ## Zusammenfassen
 
@@ -35,4 +40,4 @@ Wenn **Neue Transkripte automatisch zusammenfassen** aktiviert ist, läuft die Z
 ## Nächste Schritte
 
 - [Einstellungen und Konfiguration](/vibe/docs#settings) für die Konfigurationsdatei und die Einstellungsbereiche.
-- [Datenschutz und Offline-Design](/vibe/docs#privacy) dafür, welche Plattformen den Text auf dem Rechner lassen.
+- [Datenschutz und Offline-Design](/vibe/docs#privacy) dafür, welche Dienste den Text auf dem Rechner lassen.

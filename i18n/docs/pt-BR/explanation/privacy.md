@@ -1,4 +1,4 @@
-<!-- source: 2459ffcb4329 -->
+<!-- source: d6f1635be051 -->
 
 # Privacidade e design offline
 
@@ -20,8 +20,7 @@ O app não envia telemetria. **Relatar problema** monta uma issue preenchida a p
 | Download de modelo | O host que serve o arquivo do modelo |
 | Transcrição a partir de um link | O host de mídia e o GitHub para o binário do yt-dlp |
 | Verificação de atualização | O arquivo de canal do site |
-| Resumo de IA com Claude ou OpenAI | O provedor configurado |
-| Resumo de IA com Ollama | A URL do Ollama, local por padrão |
+| Resumos, perguntas e dicas ao vivo | Apenas o serviço de IA local que você configurou nesta máquina |
 | Gravação pelo celular | Um servidor de retransmissão com criptografia de ponta a ponta entre o celular e este computador |
 
 O próprio motor de transcrição não tem caminho de rede.
@@ -33,7 +32,7 @@ O celular e o desktop se conectam via iroh. O servidor de retransmissão transpo
 ## Compromissos
 
 - Modelos locais custam espaço em disco e usam a CPU ou a GPU da máquina. [Motor e escolhas de GPU](/vibe/docs#engine) explica a divisão.
-- Um resumo na nuvem envia o texto da transcrição ao provedor escolhido. Deixe a plataforma em Ollama para mantê-lo local.
+- Todo recurso de IA é somente local: resumos, perguntas e dicas ao vivo aceitam apenas Ollama ou um servidor compatível com OpenAI em localhost, 127.0.0.1 ou ::1. O Vibe recusa um endpoint remoto, então uma transcrição não sai do dispositivo pelo aplicativo.
 - As atualizações são verificadas a partir de arquivos estáticos no site, o que revela que o app verificou um canal, não o que ele transcreveu.
 
 ## Páginas relacionadas

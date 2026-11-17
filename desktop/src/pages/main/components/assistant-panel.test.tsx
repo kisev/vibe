@@ -12,7 +12,6 @@ function props(patch: Partial<AssistantPanelProps> = {}): AssistantPanelProps {
 		onEnabledChange: vi.fn(),
 		state: { ...EMPTY_ASSISTANT_STATE, status: 'waiting' },
 		providerName: 'llama3',
-		remote: false,
 		issue: null,
 		recording: true,
 		microphone: true,
@@ -36,9 +35,9 @@ describe('the assistant dock', () => {
 
 	it('lists the missing setup field and links to settings', async () => {
 		const onOpenSettings = vi.fn()
-		render(<AssistantPanel {...props({ issue: 'claudeKey', state: { ...EMPTY_ASSISTANT_STATE } , onOpenSettings })} />)
-		expect(screen.getByText(/Choose a provider/)).toBeTruthy()
-		expect(screen.getByText(/an API key/)).toBeTruthy()
+		render(<AssistantPanel {...props({ issue: 'baseUrl', state: { ...EMPTY_ASSISTANT_STATE }, onOpenSettings })} />)
+		expect(screen.getByText(/Set up a local model/)).toBeTruthy()
+		expect(screen.getByText(/a local endpoint/)).toBeTruthy()
 		await userEvent.setup().click(screen.getByRole('button', { name: /Open AI settings/ }))
 		expect(onOpenSettings).toHaveBeenCalled()
 	})
@@ -94,10 +93,8 @@ describe('the assistant dock', () => {
 		expect(screen.getByText(/provider unreachable/)).toBeTruthy()
 	})
 
-	it('discloses a remote destination and a local one differently', () => {
-		const { rerender } = render(<AssistantPanel {...props({ remote: true, providerName: 'Claude' })} />)
-		expect(screen.getByText(/Only transcript text is sent to Claude; audio never leaves/)).toBeTruthy()
-		rerender(<AssistantPanel {...props({ remote: false, providerName: 'llama3' })} />)
+	it('discloses that the session stays on this device', () => {
+		render(<AssistantPanel {...props({ providerName: 'llama3' })} />)
 		expect(screen.getByText(/on this machine; the session stays on this device/)).toBeTruthy()
 	})
 

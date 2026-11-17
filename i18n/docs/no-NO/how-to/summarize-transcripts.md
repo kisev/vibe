@@ -1,8 +1,10 @@
-<!-- source: f5e20b838770 -->
+<!-- source: 02fb5ffd25c2 -->
 
 # Oppsummer en transkripsjon
 
-Vibe kan gjøre en ferdig transkripsjon om til et sammendrag, notater eller en oversettelse. Forespørselen går til KI-plattformen du konfigurerer: en lokal Ollama-modell, Claude eller et OpenAI-kompatibelt endepunkt. [Innstillinger og konfigurasjon](/vibe/docs#settings) lister hvor tilkoblingen lagres.
+Vibe kan gjøre en ferdig transkripsjon om til et sammendrag, notater eller en oversettelse. Hver KI-funksjon bruker en tjeneste på denne maskinen — Ollama eller en OpenAI-kompatibel server på localhost — så transkripsjonen forlater aldri enheten gjennom appen. [Innstillinger og konfigurasjon](/vibe/docs#settings) lister hvor tilkoblingen lagres.
+
+Sammendrag, spørsmål og sanntidsassistenten deler én tilkobling: endre den lokale modellen én gang, og alle tre bruker den.
 
 ## Bruk en lokal Ollama-modell
 
@@ -14,14 +16,17 @@ Vibe kan gjøre en ferdig transkripsjon om til et sammendrag, notater eller en o
 
 Ollama kjører på denne maskinen, så transkripsjonen blir lokal.
 
-## Bruk Claude eller et OpenAI-kompatibelt endepunkt
+## Bruk en OpenAI-kompatibel server
 
-1. Åpne **Innstillinger → KI** og velg plattformen.
-1. Lim inn API-nøkkelen, og endre basis-URL-en hvis endepunktet ikke er standard.
-1. Velg modellen.
+vLLM, LM Studio, llama.cpp-server og Ollamas egen OpenAI-API fungerer alle når de lytter på localhost.
+
+1. Åpne **Innstillinger → KI** og velg **OpenAI-kompatibel**.
+1. Sett basis-URL-en til serveren på denne maskinen, for eksempel `http://localhost:1234/v1`.
+1. La API-nøkkelen stå tom med mindre den lokale serveren ber om en.
+1. Velg modellnavnet.
 1. Slå på **Sammendrag**.
 
-For et endepunkt som ikke er standard, er basis-URL-en og nøkkelen tilkoblingen appen bruker til både sammendrag og diktering.
+Endepunktet må peke på localhost, 127.0.0.1 eller ::1. Vibe avviser alle andre verter, så et eksternt endepunkt kan ikke konfigureres ved en feil.
 
 ## Oppsummer
 
@@ -35,4 +40,4 @@ Med **Oppsummer nye transkripsjoner automatisk** slått på kjøres sammendraget
 ## Neste steg
 
 - [Innstillinger og konfigurasjon](/vibe/docs#settings) for konfigurasjonsfilen og innstillingsseksjonene.
-- [Personvern og offline-design](/vibe/docs#privacy) for hvilke plattformer som holder teksten på maskinen.
+- [Personvern og offline-design](/vibe/docs#privacy) for hvilke tjenester som holder teksten på maskinen.

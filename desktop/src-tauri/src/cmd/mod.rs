@@ -1,6 +1,5 @@
 use serde::Serialize;
 pub mod app;
-pub mod assistant;
 pub mod audio;
 mod audio_capture;
 mod audio_levels;

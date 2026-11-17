@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { Button } from '~/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
+import { Spinner } from '~/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
 import { variantsWithAvailability, type TranscriptVariant } from '~/lib/meeting-store'
 import { getModelDisplayName } from '~/lib/model'
@@ -65,6 +66,7 @@ export default function MeetingVariantsBar({ job, onCompare }: { job: Job | null
 	// A queued or running re-run owns this transcript: switching or deleting a variant underneath
 	// it would fight the run. Every other transcript in the queue is unaffected.
 	const busy = job.status === 'running' || job.status === 'queued'
+	const progress = Math.max(0, Math.min(100, Math.round(job.progress)))
 
 	return (
 		<div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background/60 px-4 py-2">
@@ -93,6 +95,24 @@ export default function MeetingVariantsBar({ job, onCompare }: { job: Job | null
 					))}
 				</SelectContent>
 			</Select>
+
+			{busy && (
+				<span className="flex items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground">
+					{job.status === 'running' && <Spinner className="h-3 w-3" />}
+					{job.status === 'running' ? `${m.transcribing()} ${progress}%` : m.queued()}
+				</span>
+			)}
+			{busy && job.status === 'running' && (
+				<span
+					role="progressbar"
+					aria-label={job.name}
+					aria-valuemin={0}
+					aria-valuemax={100}
+					aria-valuenow={progress}
+					className="flex h-1 w-24 shrink-0 overflow-hidden rounded-full bg-muted-foreground/15">
+					<span className="h-full rounded-full bg-primary/70 transition-[width] duration-300" style={{ width: `${Math.max(2, progress)}%` }} />
+				</span>
+			)}
 
 			<Tooltip>
 				<TooltipTrigger asChild>

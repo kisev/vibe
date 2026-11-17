@@ -53,7 +53,7 @@
   "feature-realtime-title": "即時轉錄預覽",
   "feature-realtime-description": "即時查看轉錄進度，並可隨時取消。",
   "feature-summarize-title": "AI 摘要",
-  "feature-summarize-description": "使用 Claude API 輕鬆總結您的轉錄內容。",
+  "feature-summarize-description": "Summarize transcripts with a local Ollama model or an OpenAI-compatible server on your own machine.",
   "feature-ollama-title": "Ollama 整合",
   "feature-ollama-description": "透過 Ollama 進行本機 AI 分析與批次摘要。",
   "feature-audio-video-title": "轉錄音訊與影片",

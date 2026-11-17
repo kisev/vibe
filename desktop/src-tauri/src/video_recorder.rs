@@ -172,9 +172,17 @@ pub(crate) fn capture_args(source: &CaptureSource, output: &Path) -> Vec<String>
                 "-i".into(),
                 format!("{device}:none"),
                 "-vf".into(),
-                format!("crop={width}:{height}:{}:{}", non_negative(*x), non_negative(*y)),
+                format!(
+                    "crop={width}:{height}:{}:{},scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                    non_negative(*x),
+                    non_negative(*y)
+                ),
             ]);
         }
+    }
+    // libx264 with yuv420p rejects odd dimensions; a window can be any size, so round down.
+    if !args.iter().any(|argument| argument == "-vf") {
+        args.extend(["-vf".into(), "scale=trunc(iw/2)*2:trunc(ih/2)*2".into()]);
     }
     args.extend([
         "-c:v".into(),
@@ -640,6 +648,10 @@ mod tests {
         assert!(args.contains(&"title=meet.google.com".to_string()));
         assert_eq!(args.last().map(String::as_str), Some(r"C:\Users\me\Vibe\Video.mp4"));
         assert!(args.windows(2).any(|pair| pair[0] == "-c:v" && pair[1] == "libx264"));
+        // gdigrab follows the window size, which can be odd; libx264 rejects that.
+        assert!(args
+            .windows(2)
+            .any(|pair| pair[0] == "-vf" && pair[1] == "scale=trunc(iw/2)*2:trunc(ih/2)*2"));
     }
 
     #[test]
@@ -675,7 +687,7 @@ mod tests {
         assert!(args.contains(&"Capture screen 0:none".to_string()));
         // Negative origins cannot be cropped; the rectangle starts at the screen edge and both
         // dimensions are rounded to an even number.
-        assert!(args.contains(&"crop=1200:800:0:30".to_string()));
+        assert!(args.contains(&"crop=1200:800:0:30,scale=trunc(iw/2)*2:trunc(ih/2)*2".to_string()));
     }
 
     #[test]

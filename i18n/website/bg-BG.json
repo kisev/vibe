@@ -53,7 +53,7 @@
   "feature-realtime-title": "Преглед на транскрипцията в реално време",
   "feature-realtime-description": "Наблюдавайте как транскрипцията се създава в реално време, с възможност да я откажете във всеки момент.",
   "feature-summarize-title": "Обобщаване с AI",
-  "feature-summarize-description": "Обобщавайте без усилие вашите транскрипции с помощта на Claude API.",
+  "feature-summarize-description": "Summarize transcripts with a local Ollama model or an OpenAI-compatible server on your own machine.",
   "feature-ollama-title": "Интеграция с Ollama",
   "feature-ollama-description": "Правете локален AI анализ и пакетни обобщения с Ollama",
   "feature-audio-video-title": "Транскрибиране на аудио / видео",

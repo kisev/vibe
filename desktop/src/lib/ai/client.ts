@@ -1,16 +1,25 @@
 import { fetch } from '@tauri-apps/plugin-http'
-import { PLACEHOLDERS, type AiConnection } from './config'
+import { PLACEHOLDERS, assertLocalConnection, type AiConnection } from './config'
 
 /** Output ceiling; the input side of the context is what is left after it and a margin. */
 const MAX_OUTPUT_TOKENS = 8_192
 const SAFETY_TOKENS = 1_024
 const BYTES_PER_TOKEN = 4
 
+export interface AiRequestOptions {
+	/** Abort a request the session no longer needs. */
+	signal?: AbortSignal
+	/** Instructions kept apart from the transcript data, when the platform takes a system message. */
+	system?: string
+	/** Callers that need a short answer (the live assistant) cap it here. */
+	maxTokens?: number
+}
+
 export interface AiClient {
 	/** The whole answer at once. */
-	ask(prompt: string): Promise<string>
+	ask(prompt: string, options?: AiRequestOptions): Promise<string>
 	/** The answer as it arrives; resolves with the whole text. */
-	stream(prompt: string, onToken: (text: string) => void): Promise<string>
+	stream(prompt: string, onToken: (text: string) => void, options?: AiRequestOptions): Promise<string>
 }
 
 export function outputTokens(contextTokens: number) {
@@ -110,32 +119,41 @@ async function failure(label: string, response: Response) {
 
 class Ollama implements AiClient {
 	constructor(private connection: AiConnection) {}
-	private body(prompt: string, stream: boolean) {
-		return JSON.stringify({
+	private body(prompt: string, stream: boolean, options: AiRequestOptions) {
+		const request: Record<string, unknown> = {
 			model: this.connection.model,
 			prompt,
 			stream,
-			options: { num_ctx: this.connection.contextTokens, num_predict: outputTokens(this.connection.contextTokens) },
-		})
+			options: {
+				num_ctx: this.connection.contextTokens,
+				num_predict: options.maxTokens ?? outputTokens(this.connection.contextTokens),
+			},
+		}
+		if (options.system) request.system = options.system
+		return JSON.stringify(request)
 	}
 	private headers() {
 		// Ollama checks Origin; the plugin's unsafe-headers feature lets us set it.
 		return { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' }
 	}
-	async ask(prompt: string) {
+	async ask(prompt: string, options: AiRequestOptions = {}) {
+		assertLocalConnection(this.connection)
 		const response = await fetch(`${this.connection.ollamaBaseUrl.replace(/\/+$/, '')}/api/generate`, {
 			method: 'POST',
 			headers: this.headers(),
-			body: this.body(prompt, false),
+			body: this.body(prompt, false, options),
+			signal: options.signal,
 		})
 		if (!response.ok) throw await failure('Ollama', response)
 		return (await response.json())?.response ?? ''
 	}
-	async stream(prompt: string, onToken: (text: string) => void) {
+	async stream(prompt: string, onToken: (text: string) => void, options: AiRequestOptions = {}) {
+		assertLocalConnection(this.connection)
 		const response = await fetch(`${this.connection.ollamaBaseUrl.replace(/\/+$/, '')}/api/generate`, {
 			method: 'POST',
 			headers: this.headers(),
-			body: this.body(prompt, true),
+			body: this.body(prompt, true, options),
+			signal: options.signal,
 		})
 		if (!response.ok) throw await failure('Ollama', response)
 		let text = ''
@@ -158,38 +176,42 @@ class Ollama implements AiClient {
 class OpenAICompatible implements AiClient {
 	constructor(private connection: AiConnection) {}
 	private url() {
-		return `${(this.connection.openaiBaseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')}/chat/completions`
+		return `${this.connection.openaiBaseUrl.replace(/\/+$/, '')}/chat/completions`
 	}
 	private headers() {
 		const headers: Record<string, string> = { 'Content-Type': 'application/json' }
 		if (this.connection.openaiApiKey) headers.Authorization = `Bearer ${this.connection.openaiApiKey}`
 		return headers
 	}
-	private body(prompt: string, stream: boolean) {
-		// OpenAI's newer models reject `max_tokens` and require `max_completion_tokens` (#1667), but
-		// many OpenAI-compatible servers only know `max_tokens`, so the new name goes to OpenAI alone.
-		let limitKey = 'max_tokens'
-		try {
-			// Trailing-dot and case variants are the same host; a base URL without a scheme is left
-			// to fetch, which reports it with the request context instead of a local TypeError here.
-			if (new URL(this.url()).hostname.replace(/\.$/, '') === 'api.openai.com') limitKey = 'max_completion_tokens'
-		} catch {
-			// keep `max_tokens` for a URL this code cannot parse
-		}
+	private body(prompt: string, stream: boolean, options: AiRequestOptions) {
+		// Local servers (llama.cpp, LM Studio, vLLM, Ollama's OpenAI API) use `max_tokens`.
+		const messages = [...(options.system ? [{ role: 'system', content: options.system }] : []), { role: 'user', content: prompt }]
 		return JSON.stringify({
 			model: this.connection.model,
-			[limitKey]: outputTokens(this.connection.contextTokens),
+			max_tokens: options.maxTokens ?? outputTokens(this.connection.contextTokens),
 			stream,
-			messages: [{ role: 'user', content: prompt }],
+			messages,
 		})
 	}
-	async ask(prompt: string) {
-		const response = await fetch(this.url(), { method: 'POST', headers: this.headers(), body: this.body(prompt, false) })
+	async ask(prompt: string, options: AiRequestOptions = {}) {
+		assertLocalConnection(this.connection)
+		const response = await fetch(this.url(), {
+			method: 'POST',
+			headers: this.headers(),
+			body: this.body(prompt, false, options),
+			signal: options.signal,
+		})
 		if (!response.ok) throw await failure('OpenAI', response)
 		return (await response.json()).choices?.[0]?.message?.content ?? ''
 	}
-	async stream(prompt: string, onToken: (text: string) => void) {
-		const response = await fetch(this.url(), { method: 'POST', headers: this.headers(), body: this.body(prompt, true) })
+	async stream(prompt: string, onToken: (text: string) => void, options: AiRequestOptions = {}) {
+		assertLocalConnection(this.connection)
+		const response = await fetch(this.url(), {
+			method: 'POST',
+			headers: this.headers(),
+			body: this.body(prompt, true, options),
+			signal: options.signal,
+		})
 		if (!response.ok) throw await failure('OpenAI', response)
 		let text = ''
 		await readLines(response, (line) => {
@@ -203,46 +225,7 @@ class OpenAICompatible implements AiClient {
 					onToken(piece)
 				}
 			} catch {
-				// keep-alive or partial line
-			}
-		})
-		return text
-	}
-}
-
-class Claude implements AiClient {
-	constructor(private connection: AiConnection) {}
-	private headers() {
-		return { Origin: '', Referer: '', 'X-API-Key': this.connection.claudeApiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' }
-	}
-	private body(prompt: string, stream: boolean) {
-		return JSON.stringify({
-			model: this.connection.model,
-			max_tokens: outputTokens(this.connection.contextTokens),
-			stream,
-			messages: [{ role: 'user', content: prompt }],
-		})
-	}
-	async ask(prompt: string) {
-		const response = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: this.headers(), body: this.body(prompt, false) })
-		if (!response.ok) throw await failure('Claude', response)
-		return (await response.json()).content?.[0]?.text ?? ''
-	}
-	async stream(prompt: string, onToken: (text: string) => void) {
-		const response = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: this.headers(), body: this.body(prompt, true) })
-		if (!response.ok) throw await failure('Claude', response)
-		let text = ''
-		await readLines(response, (line) => {
-			if (!line.startsWith('data:')) return
-			try {
-				const event = JSON.parse(line.slice(5).trim())
-				const piece = event?.type === 'content_block_delta' ? event.delta?.text : undefined
-				if (piece) {
-					text += piece
-					onToken(piece)
-				}
-			} catch {
-				// partial line
+				// keep-alive or a partial line
 			}
 		})
 		return text
@@ -250,9 +233,7 @@ class Claude implements AiClient {
 }
 
 export function createClient(connection: AiConnection): AiClient {
-	if (connection.platform === 'ollama') return new Ollama(connection)
-	if (connection.platform === 'openai') return new OpenAICompatible(connection)
-	return new Claude(connection)
+	return connection.platform === 'openai' ? new OpenAICompatible(connection) : new Ollama(connection)
 }
 
 /** One tiny round trip: how long it took, or the exact error, before anyone waits on a summary. */

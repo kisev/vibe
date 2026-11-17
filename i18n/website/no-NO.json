@@ -53,7 +53,7 @@
   "feature-realtime-title": "Forhåndsvisning i sanntid",
   "feature-realtime-description": "Følg transkripsjonen i sanntid, og avbryt den når som helst.",
   "feature-summarize-title": "Oppsummer med KI",
-  "feature-summarize-description": "Oppsummer transkripsjonene enkelt med Claude-API-et.",
+  "feature-summarize-description": "Summarize transcripts with a local Ollama model or an OpenAI-compatible server on your own machine.",
   "feature-ollama-title": "Ollama-integrasjon",
   "feature-ollama-description": "Kjør lokal KI-analyse og oppsummeringer i batch med Ollama.",
   "feature-audio-video-title": "Transkriber lyd og video",

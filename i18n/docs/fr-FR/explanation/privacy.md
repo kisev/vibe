@@ -1,4 +1,4 @@
-<!-- source: 2459ffcb4329 -->
+<!-- source: d6f1635be051 -->
 
 # Confidentialité et conception hors ligne
 
@@ -20,8 +20,7 @@ L’application n’envoie aucune télémétrie. **Signaler un problème** const
 | Téléchargement de modèle | L’hôte qui sert le fichier de modèle |
 | Transcription depuis un lien | L’hôte du média, et GitHub pour le binaire yt-dlp |
 | Vérification des mises à jour | Le fichier de canal du site Web |
-| Résumé IA avec Claude ou OpenAI | Le fournisseur configuré |
-| Résumé IA avec Ollama | L’URL Ollama, locale par défaut |
+| Résumés, questions et suggestions en direct | Uniquement le service d’IA local que vous avez configuré sur cette machine |
 | Transfert depuis le téléphone | Un relais chiffré de bout en bout entre le téléphone et cet ordinateur |
 
 Le moteur de transcription lui-même n’a aucun accès réseau.
@@ -33,7 +32,7 @@ Le téléphone et le bureau se connectent via iroh. Le relais transporte du traf
 ## Compromis
 
 - Les modèles locaux coûtent de l’espace disque et utilisent le CPU ou le GPU de la machine. [Choix du moteur et du GPU](/vibe/docs#engine) explique la répartition.
-- Un résumé cloud envoie le texte de la transcription au fournisseur que vous choisissez. Laissez la plateforme sur Ollama pour qu’elle reste locale.
+- Chaque fonctionnalité d’IA est purement locale : les résumés, les questions et les suggestions en direct n’acceptent qu’Ollama ou un serveur compatible OpenAI sur localhost, 127.0.0.1 ou ::1. Vibe refuse tout point de terminaison distant ; aucune transcription ne quitte donc l’appareil via l’application.
 - Les mises à jour sont vérifiées depuis des fichiers statiques sur le site Web, ce qui révèle que l’application a vérifié un canal, pas ce qu’elle a transcrit.
 
 ## Pages liées

@@ -53,7 +53,7 @@
   "feature-realtime-title": "Náhled přepisu v reálném čase",
   "feature-realtime-description": "Sledujte, jak přepis vzniká v reálném čase, s možností kdykoli jej zrušit.",
   "feature-summarize-title": "Shrnutí pomocí AI",
-  "feature-summarize-description": "Snadno shrňte své přepisy pomocí Claude API.",
+  "feature-summarize-description": "Summarize transcripts with a local Ollama model or an OpenAI-compatible server on your own machine.",
   "feature-ollama-title": "Propojení s Ollama",
   "feature-ollama-description": "Provádějte místní AI analýzy a dávková shrnutí pomocí Ollama",
   "feature-audio-video-title": "Přepis zvuku i videa",

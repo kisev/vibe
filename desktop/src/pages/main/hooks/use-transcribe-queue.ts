@@ -62,6 +62,68 @@ import {
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled'
 
+/** One per-device recording track, resolved for playback next to the mix. */
+export interface PlaybackTrack {
+	/** Path relative to the project folder, e.g. `tracks/01-USB Mic.wav`. */
+	file: string
+	/** The device name the track was captured from. */
+	name: string
+	/** Absolute path the player can hand to `convertFileSrc`. */
+	path: string
+	/** The device disappeared mid-recording, so this track ends before the others. */
+	truncated?: boolean
+	/** Which side of the call it captured, when the record carries that. */
+	role?: 'microphone' | 'system'
+}
+
+/** Join a project-relative track path onto its folder, keeping the folder's own separator. */
+function joinPath(folder: string, file: string) {
+	const separator = folder.includes('\\') && !folder.includes('/') ? '\\' : '/'
+	return `${folder.replace(/[/\\]+$/, '')}${separator}${file.replace(/^[/\\]+/, '')}`
+}
+
+/** Recompose a job's playback paths after its project folder moved, keeping the stored file names. */
+function moveTracks(tracks: PlaybackTrack[] | undefined, folder: string) {
+	return tracks?.map((track) => ({ ...track, path: joinPath(folder, track.file) }))
+}
+
+/** The project folder a record lives in — a legacy record, or a variant under `transcripts/`. */
+function projectFolderOf(recordPath: string) {
+	const folder = recordPath.replace(/[/\\]+$/, '').replace(/[/\\][^/\\]+$/, '')
+	return /(^|[/\\])transcripts$/.test(folder) ? folder.replace(/[/\\][^/\\]+$/, '') : folder
+}
+
+/**
+ * Resolve the tracks stored beside a record into absolute playback paths. A record without tracks
+ * (a newer variant of a meeting transcribed after the recording) resolves to undefined, and the
+ * queue keeps the tracks it already knows for that meeting.
+ */
+export function playbackTracks(
+	record: Pick<TranscriptRecord, 'tracks'> | null | undefined,
+	folder: string | null | undefined,
+): PlaybackTrack[] | undefined {
+	if (!record?.tracks?.length || !folder) return undefined
+	return record.tracks.map((track) => {
+		// A record may carry a role written by a build that knows the capture side.
+		const role = (track as unknown as { role?: unknown }).role
+		return {
+			file: track.file,
+			name: track.name,
+			path: joinPath(folder, track.file),
+			...(track.truncated ? { truncated: true } : {}),
+			...(role === 'microphone' || role === 'system' ? { role } : {}),
+		}
+	})
+}
+
+/**
+ * The job that already represents a meeting (or, for a record without a meeting, the saved
+ * record), so opening it again selects the live job instead of stacking an idle duplicate.
+ */
+export function findExistingJob(jobs: readonly Job[], meeting: MeetingTarget | undefined, savedPath: string) {
+	return meeting ? jobs.find((job) => job.meeting?.folder === meeting.folder) : jobs.find((job) => job.savedPath === savedPath)
+}
+
 /** One transcription input. `projectName` re-runs an existing project under the title it already has. */
 export interface EnqueueItem extends NamedPath {
 	/** Title of the project this input came from; used verbatim, without a source prefix. */
@@ -100,6 +162,8 @@ export interface Job {
 	runModelPath?: string | null
 	runLanguage?: string
 	runOptions?: Record<string, unknown>
+	/** Per-device tracks stored beside the mix, offered by the player's track selector. */
+	tracks?: PlaybackTrack[]
 	/**
 	 * A queued run of the transcript this job already shows. Completion appends its result as a
 	 * variant of the same meeting instead of overwriting the transcript in place.
@@ -201,6 +265,8 @@ export interface TranscribeQueue {
 	/** Fold one diarized slot into another that matched the same profile. */
 	mergeVoices: (jobId: string, from: number, into: number) => Promise<void>
 	cancelCurrent: () => void
+	/** Cancel one named job from the activity list, running or waiting. */
+	cancelJob: (id: string) => void
 	cancelAll: () => void
 	reset: () => void
 	/** Progress across a run of several files, null for a single file or when idle. */
@@ -353,6 +419,11 @@ export function useTranscribeQueue(): TranscribeQueue {
 	const abortCurrentRef = useRef(false)
 	const abortAllRef = useRef(false)
 	const projectOperationsRef = useRef(new Map<string, Promise<unknown>>())
+	/**
+	 * Tracks seen for a meeting, keyed by its folder. A newer variant's record need not repeat
+	 * them, so once known they stay available for the player and for later opens.
+	 */
+	const meetingTracksRef = useRef(new Map<string, PlaybackTrack[]>())
 
 	useEffect(() => {
 		preferenceRef.current = preference
@@ -392,6 +463,35 @@ export function useTranscribeQueue(): TranscribeQueue {
 		})
 		return current
 	}, [])
+
+	/** Remember a meeting's tracks so a variant record that omits them still resolves. */
+	const rememberTracks = useCallback((folder: string | undefined, tracks: PlaybackTrack[] | undefined) => {
+		if (!folder || !tracks?.length) return
+		meetingTracksRef.current.set(folder, tracks)
+	}, [])
+
+	/**
+	 * Recover the tracks of a meeting whose active variant record does not carry them: newer
+	 * variants store only the mix, while the meeting's original record holds the device tracks.
+	 */
+	const loadMeetingTracks = useCallback(
+		async (jobId: string, folder: string, variants: TranscriptVariant[] | undefined) => {
+			const known = meetingTracksRef.current.get(folder)
+			if (known) {
+				patch(jobId, { tracks: known })
+				return
+			}
+			for (const variant of variants ?? []) {
+				const record = await readMeetingVariant(folder, variant)
+				const tracks = playbackTracks(record, folder)
+				if (!tracks) continue
+				rememberTracks(folder, tracks)
+				patch(jobId, { tracks })
+				return
+			}
+		},
+		[patch, rememberTracks],
+	)
 
 	useEffect(() => {
 		const unlisteners: Promise<UnlistenFn>[] = []
@@ -493,6 +593,11 @@ export function useTranscribeQueue(): TranscribeQueue {
 						const variant = renamed.variants.find((candidate) => candidate.id === currentVariantId) ?? renamed.variants[0]
 						if (!variant) break
 						currentVariantId = variant.id
+						const movedTracks = moveTracks(jobsRef.current.find((candidate) => candidate.id === job.id)?.tracks, currentFolder)
+						if (movedTracks) {
+							meetingTracksRef.current.delete(folder)
+							meetingTracksRef.current.set(currentFolder, movedTracks)
+						}
 						patch(job.id, {
 							name: desired,
 							savedPath: await variantRecordPath(currentFolder, variant),
@@ -500,6 +605,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 							meeting: { folder: currentFolder, id: renamed.id, name: desired },
 							variants: renamed.variants,
 							activeVariantId: variant.id,
+							...(movedTracks ? { tracks: movedTracks } : {}),
 						})
 					}
 					notifyTranscriptsChanged()
@@ -888,7 +994,13 @@ export function useTranscribeQueue(): TranscribeQueue {
 		[commit],
 	)
 
-	/** Load a saved transcript as the whole session: one finished job the done view can render. */
+	/**
+	 * Load a saved transcript as the whole session: one finished job the done view can render.
+	 *
+	 * Opening a meeting that already has a job selects that job instead of adding a second one:
+	 * a running or queued transcription keeps showing its own progress, and navigating between
+	 * meetings can never leave a duplicate "idle" copy beside the work still in flight.
+	 */
 	const hydrate = useCallback(
 		(
 			record: TranscriptRecord,
@@ -897,6 +1009,58 @@ export function useTranscribeQueue(): TranscribeQueue {
 			source?: ProjectSource,
 			meeting?: { target: MeetingTarget; variants: TranscriptVariant[]; activeVariantId: string },
 		) => {
+			const folder = meeting?.target.folder ?? projectFolderOf(savedPath)
+			const tracks = playbackTracks(record, folder)
+			rememberTracks(folder, tracks)
+
+			const existing = findExistingJob(jobsRef.current, meeting?.target, savedPath)
+			if (existing) {
+				pinnedRef.current = true
+				const live = existing.status === 'running' || existing.status === 'queued'
+				if (live) {
+					// The run owns its segments, progress and model choice; only refresh what it cannot
+					// have written yet (the meeting metadata and the tracks beside the mix).
+					patch(existing.id, {
+						...(meeting ? { meeting: meeting.target, variants: meeting.variants } : {}),
+						...(tracks ? { tracks } : {}),
+					})
+				} else {
+					patch(existing.id, {
+						name: record.name,
+						// The project folder's own copy of the media, else the original path it came from.
+						path: audioPath || record.sourcePath,
+						status: 'done',
+						progress: 100,
+						segments: record.segments,
+						savedPath,
+						hydrated: true,
+						source: source ?? existing.source,
+						summary: record.summary,
+						thread: record.thread,
+						speakerNames: record.speakerNames,
+						speakerNameSources: record.speakerNameSources,
+						speakerMemory: record.speakerMemory,
+						speakerEmbeddings: record.speakerEmbeddings,
+						speakerExcerpts: record.speakerExcerpts,
+						...(meeting
+							? {
+									meeting: meeting.target,
+									variants: meeting.variants,
+									activeVariantId: meeting.activeVariantId,
+									runLanguage: record.language,
+									runModelPath: record.modelPath,
+								}
+							: {}),
+						...(tracks ? { tracks } : {}),
+					})
+				}
+				select(existing.id)
+				if (!tracks && meeting) void loadMeetingTracks(existing.id, meeting.target.folder, meeting.variants)
+				// A live run keeps its own speaker state; only an opened transcript is re-evaluated.
+				if (!live && record.speakerEmbeddings) void reapplyVoiceMemory(existing.id)
+				return existing.id
+			}
+
 			// Opening a transcript while a run is active is a read, not a cancel: the jobs this
 			// session owns, and anything still producing results, stay in the queue while the
 			// opened transcript joins them. With nothing in flight it becomes the whole session.
@@ -920,6 +1084,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 				speakerMemory: record.speakerMemory,
 				speakerEmbeddings: record.speakerEmbeddings,
 				speakerExcerpts: record.speakerExcerpts,
+				...(tracks ? { tracks } : {}),
 				...(meeting
 					? {
 							meeting: meeting.target,
@@ -933,12 +1098,13 @@ export function useTranscribeQueue(): TranscribeQueue {
 			pinnedRef.current = true
 			commit(active.length > 0 ? [...active, job] : [job])
 			select(job.id)
+			if (!tracks && meeting) void loadMeetingTracks(job.id, meeting.target.folder, meeting.variants)
 			// Re-evaluate the proposals with the current profiles and thresholds: opening a
 			// transcript is the moment a changed threshold takes effect.
 			if (record.speakerEmbeddings) void reapplyVoiceMemory(job.id)
 			return id
 		},
-		[commit, select],
+		[commit, loadMeetingTracks, patch, reapplyVoiceMemory, rememberTracks, select],
 	)
 
 	/** Swap the visible transcript for another variant of the same meeting. */
@@ -949,6 +1115,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 			if (!job?.meeting || !variant) return false
 			const record = await readMeetingVariant(job.meeting.folder, variant)
 			if (!record) return false
+			const tracks = playbackTracks(record, job.meeting.folder)
+			rememberTracks(job.meeting.folder, tracks)
 			patch(jobId, {
 				segments: record.segments,
 				savedPath: await variantRecordPath(job.meeting.folder, variant),
@@ -962,11 +1130,15 @@ export function useTranscribeQueue(): TranscribeQueue {
 				speakerExcerpts: record.speakerExcerpts,
 				runLanguage: record.language,
 				runModelPath: record.modelPath,
+				// A variant made after the recording stores only the mix; the meeting's tracks
+				// stay in the selector and are recovered from the first record when needed.
+				...(tracks ? { tracks } : {}),
 			})
+			if (!tracks && !job.tracks) void loadMeetingTracks(jobId, job.meeting.folder, job.variants)
 			if (record.speakerEmbeddings) void reapplyVoiceMemory(jobId)
 			return true
 		},
-		[patch, reapplyVoiceMemory],
+		[loadMeetingTracks, patch, reapplyVoiceMemory, rememberTracks],
 	)
 
 	/** Delete one variant; when it was the last one the meeting is gone and the job closes. */
@@ -1078,6 +1250,11 @@ export function useTranscribeQueue(): TranscribeQueue {
 					if (!renamed) return false
 					const variant = renamed.variants.find((candidate) => candidate.id === job.activeVariantId) ?? renamed.variants[0]
 					if (!variant) return false
+					const movedTracks = moveTracks(jobsRef.current.find((candidate) => candidate.id === jobId)?.tracks, renamed.folder)
+					if (movedTracks) {
+						meetingTracksRef.current.delete(job.meeting.folder)
+						meetingTracksRef.current.set(renamed.folder, movedTracks)
+					}
 					patch(jobId, {
 						name: renamed.name,
 						savedPath: await variantRecordPath(renamed.folder, variant),
@@ -1085,6 +1262,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 						meeting: { folder: renamed.folder, id: renamed.id, name: renamed.name },
 						variants: renamed.variants,
 						activeVariantId: variant.id,
+						...(movedTracks ? { tracks: movedTracks } : {}),
 					})
 					notifyTranscriptsChanged()
 					return true
@@ -1306,6 +1484,20 @@ export function useTranscribeQueue(): TranscribeQueue {
 		emit('abort_transcribe')
 	}, [])
 
+	/** Cancel one entry of the activity list: a running job aborts, a waiting one leaves the queue. */
+	const cancelJob = useCallback(
+		(jobId: string) => {
+			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+			if (!job) return
+			if (job.status === 'running') {
+				if (activeIdRef.current === jobId) cancelCurrent()
+				return
+			}
+			if (job.status === 'queued') patch(jobId, { status: 'cancelled', progress: 0 })
+		},
+		[cancelCurrent, patch],
+	)
+
 	const cancelAll = useCallback(() => {
 		abortAllRef.current = true
 		abortCurrentRef.current = true
@@ -1352,6 +1544,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 		rememberVoice,
 		mergeVoices,
 		cancelCurrent,
+		cancelJob,
 		cancelAll,
 		reset,
 		batch,

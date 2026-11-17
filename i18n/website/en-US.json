@@ -69,7 +69,7 @@
   "feature-realtime-title": "Real-time Transcription Preview",
   "feature-realtime-description": "Watch your transcription happen in real-time, with the option to cancel at any moment.",
   "feature-summarize-title": "Summarize With AI",
-  "feature-summarize-description": "Summarize transcripts with Claude, any OpenAI-compatible endpoint, or a local Ollama model.",
+  "feature-summarize-description": "Summarize transcripts with a local Ollama model or an OpenAI-compatible server on your own machine.",
   "feature-ollama-title": "Ollama Integration",
   "feature-ollama-description": "Do local AI analysis and batch summaries with Ollama",
   "feature-audio-video-title": "Transcribe audio / video",

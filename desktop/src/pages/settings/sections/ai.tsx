@@ -1,18 +1,15 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
+import { useEffect, useState } from 'react'
 import { Check, ChevronRight, Copy, ExternalLink } from 'lucide-react'
-import { siClaude, siOllama } from 'simple-icons'
+import { siOllama } from 'simple-icons'
 import { OPENAI_PATH } from '~/components/brand-glyph'
 import { m } from '~/paraglide/messages.js'
-import { ReactComponent as LinkIcon } from '~/icons/link.svg'
-import * as config from '~/lib/config'
-import { defaultAssistantModel, defaultModel, assistantSetupIssue, type AssistantProviderKind, type AiPlatform, type AiSettings } from '~/lib/ai'
-import { isLocalEndpoint } from '~/lib/assistant-providers'
+import { assistantSetupIssue, defaultModel, isLocalEndpoint, type AiPlatform, type AiSettings, type AssistantSetupIssue } from '~/lib/ai'
 import NumberField from '~/components/number-field'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import { Spinner } from '~/components/ui/spinner'
 import { Switch } from '~/components/ui/switch'
-import { Textarea } from '~/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
 import { ActionRow, IconAction, SettingsGroup, SettingsNote, SettingsRow, rowControlClass, type SettingsViewModel } from './shared'
 
@@ -29,9 +26,8 @@ function LabelWithLink({ label, tooltip, onClick }: { label: string; tooltip: st
 	)
 }
 
-/** Brand marks for the providers, so the picker reads at a glance. */
+/** Brand marks for the local providers, so the picker reads at a glance. */
 const platformIcons: Record<AiPlatform, { path: string; title: string }> = {
-	claude: { path: siClaude.path, title: siClaude.title },
 	ollama: { path: siOllama.path, title: siOllama.title },
 	openai: { path: OPENAI_PATH, title: 'OpenAI' },
 }
@@ -45,6 +41,42 @@ function PlatformOption({ platform }: { platform: AiPlatform }) {
 			</svg>
 			<span className="capitalize">{platform === 'openai' ? 'OpenAI Compatible' : platform}</span>
 		</span>
+	)
+}
+
+/**
+ * A base URL that only commits when its host is loopback. The draft stays visible so the person
+ * can correct a typo, while a remote address is refused and explained instead of being saved.
+ */
+function LocalEndpointRow({
+	label,
+	description,
+	value,
+	placeholder,
+	onCommit,
+}: {
+	label: string
+	description: string
+	value: string
+	placeholder?: string
+	onCommit: (value: string) => void
+}) {
+	const [draft, setDraft] = useState(value)
+	useEffect(() => setDraft(value), [value])
+	const local = isLocalEndpoint(draft)
+	return (
+		<SettingsRow label={label} description={local ? description : <span className="text-destructive">{m.localEndpointRequired()}</span>}>
+			<Input
+				value={draft}
+				onChange={(event) => {
+					const next = event.target.value
+					setDraft(next)
+					if (isLocalEndpoint(next)) onCommit(next)
+				}}
+				placeholder={placeholder}
+				className={`w-64 ${rowControlClass}`}
+			/>
+		</SettingsRow>
 	)
 }
 
@@ -63,142 +95,28 @@ export function presetLabel(preset: string) {
 	return labels[preset]?.() ?? m.presetCustom()
 }
 
+function issueLabel(issue: AssistantSetupIssue) {
+	if (issue === 'model') return m.assistantIssueModel()
+	if (issue === 'baseUrl') return m.assistantIssueBaseUrl()
+	return ''
+}
+
 /**
- * The live assistant's own provider. It is deliberately separate from the summary connection:
- * a meeting runs every few seconds, so a small local endpoint is a sensible choice even when
- * summaries use a larger remote model.
+ * The live assistant's behaviour. Its provider, endpoint and model are the shared AI connection
+ * above, so changing the local model changes summaries, questions and hints together.
  */
 function AssistantSettingsGroup({ vm }: { vm: SettingsViewModel }) {
 	const { ai, setAi } = vm.preference
 	const settings = ai.assistant
 	const set = (patch: Partial<AiSettings['assistant']>) => setAi({ ...ai, assistant: { ...settings, ...patch } })
-	const issue = assistantSetupIssue(settings)
+	const issue = assistantSetupIssue(ai.connection)
 	const test = vm.assistantTest
-	const local = settings.provider === 'openai' && isLocalEndpoint(settings.openaiBaseUrl)
-
-	const issueLabel =
-		issue === 'model'
-			? m.assistantIssueModel()
-			: issue === 'claudeKey'
-				? m.assistantIssueClaudeKey()
-				: issue === 'baseUrl'
-					? m.assistantIssueBaseUrl()
-					: m.assistantIssueCliCommand()
 
 	return (
 		<SettingsGroup title={m.assistantSettingsTitle()} description={m.assistantSettingsInfo()}>
-			<SettingsRow label={m.assistantEnable()} description={m.assistantSettingsInfo()}>
+			<SettingsRow label={m.assistantEnable()} description={m.assistantUsesConnection()}>
 				<Switch checked={settings.enabled} onCheckedChange={(enabled) => set({ enabled })} />
 			</SettingsRow>
-
-			<SettingsRow label={m.assistantProvider()} description={local ? m.assistantLocalOnly() : m.assistantRemoteEndpoint()}>
-				<Select
-					value={settings.provider}
-					onValueChange={(provider: AssistantProviderKind) => set({ provider, model: defaultAssistantModel(provider) })}>
-					<SelectTrigger className={`w-52 ${rowControlClass}`}>
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="claude">{m.assistantProviderClaude()}</SelectItem>
-						<SelectItem value="openai">{m.assistantProviderOpenAI()}</SelectItem>
-						<SelectItem value="cli">{m.assistantProviderCli()}</SelectItem>
-					</SelectContent>
-				</Select>
-			</SettingsRow>
-
-			{settings.provider === 'claude' && (
-				<>
-					<SettingsRow label={m.assistantClaudeApiKey()} description={m.infoLlmApiKey()}>
-						<Input
-							value={settings.claudeApiKey}
-							onChange={(e) => set({ claudeApiKey: e.target.value })}
-							placeholder={m.pasteApiKey()}
-							type="password"
-							className={`w-64 ${rowControlClass}`}
-						/>
-					</SettingsRow>
-					<SettingsRow label={m.assistantModel()} description={m.infoLlmModel()}>
-						<Input
-							value={settings.model}
-							onChange={(e) => set({ model: e.target.value })}
-							placeholder={defaultAssistantModel('claude')}
-							className={`w-64 ${rowControlClass}`}
-						/>
-					</SettingsRow>
-				</>
-			)}
-
-			{settings.provider === 'openai' && (
-				<>
-					<SettingsRow label={m.assistantBaseUrl()} description={m.assistantBaseUrlInfo()}>
-						<Input
-							value={settings.openaiBaseUrl}
-							onChange={(e) => set({ openaiBaseUrl: e.target.value })}
-							placeholder="http://localhost:11434/v1"
-							className={`w-64 ${rowControlClass}`}
-						/>
-					</SettingsRow>
-					<SettingsRow label={m.assistantApiKey()} description={m.infoApiKey()}>
-						<Input
-							value={settings.openaiApiKey}
-							onChange={(e) => set({ openaiApiKey: e.target.value })}
-							placeholder={m.optionalLocalServerKey()}
-							type="password"
-							className={`w-64 ${rowControlClass}`}
-						/>
-					</SettingsRow>
-					<SettingsRow label={m.assistantModel()} description={m.infoLlmModel()}>
-						<Input
-							value={settings.model}
-							onChange={(e) => set({ model: e.target.value })}
-							placeholder={defaultAssistantModel('openai')}
-							className={`w-64 ${rowControlClass}`}
-						/>
-					</SettingsRow>
-				</>
-			)}
-
-			{settings.provider === 'cli' && (
-				<>
-					<SettingsRow label={m.assistantCommand()} description={m.assistantCommandInfo()}>
-						<Input
-							value={settings.cliCommand}
-							onChange={(e) => set({ cliCommand: e.target.value })}
-							placeholder="claude"
-							className={`w-64 ${rowControlClass}`}
-						/>
-					</SettingsRow>
-					<SettingsRow label={m.assistantArgs()} description={m.assistantArgsInfo()}>
-						<Textarea
-							value={settings.cliArgs.join('\n')}
-							onChange={(e) =>
-								set({
-									cliArgs: e.target.value
-										.split('\n')
-										.map((arg) => arg.trim())
-										.filter(Boolean),
-								})
-							}
-							spellCheck={false}
-							placeholder={'-p'}
-							className="min-h-[70px] w-64 resize-y rounded-lg bg-muted/40 font-mono text-[12px]"
-						/>
-					</SettingsRow>
-					<SettingsRow label={m.assistantCliLocal()} description={m.assistantCliLocalInfo()}>
-						<Switch checked={settings.cliLocal} onCheckedChange={(cliLocal) => set({ cliLocal })} />
-					</SettingsRow>
-					<SettingsRow label={m.assistantTimeout()} description={m.assistantTimeoutInfo()}>
-						<NumberField
-							aria-label={m.assistantTimeout()}
-							value={settings.cliTimeoutSeconds}
-							min={1}
-							max={300}
-							step={1}
-							onChange={(cliTimeoutSeconds) => set({ cliTimeoutSeconds })}
-						/>
-					</SettingsRow>
-				</>
-			)}
 
 			<SettingsRow label={m.assistantMaxRequests()} description={m.assistantMaxRequestsInfo()}>
 				<NumberField
@@ -211,9 +129,20 @@ function AssistantSettingsGroup({ vm }: { vm: SettingsViewModel }) {
 				/>
 			</SettingsRow>
 
+			<SettingsRow label={m.assistantTimeout()} description={m.assistantTimeoutInfo()}>
+				<NumberField
+					aria-label={m.assistantTimeout()}
+					value={settings.timeoutSeconds}
+					min={1}
+					max={300}
+					step={1}
+					onChange={(timeoutSeconds) => set({ timeoutSeconds })}
+				/>
+			</SettingsRow>
+
 			{issue && (
 				<SettingsNote>
-					<span className="text-destructive">{m.assistantSetupNeeded({ field: issueLabel })}</span>
+					<span className="text-destructive">{m.assistantSetupNeeded({ field: issueLabel(issue) })}</span>
 				</SettingsNote>
 			)}
 
@@ -250,19 +179,26 @@ function AssistantSettingsGroup({ vm }: { vm: SettingsViewModel }) {
 }
 
 /**
- * AI in settings: the connection once, then one row per task. Each task has its own switch and
- * its own prompt page, so tuning summaries never changes what dictation does to a sentence.
+ * AI in settings: the local connection once, then one row per task. Each task has its own switch
+ * and its own prompt page, so tuning summaries never changes what dictation does to a sentence.
  */
 export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenPrompt: (task: AiTaskId) => void }) {
 	const { ai, setAi } = vm.preference
 	const { connection, tasks } = ai
-	const setConnection = (patch: Partial<AiSettings['connection']>) => setAi({ ...ai, connection: { ...connection, ...patch } })
+	// Any edit of the connection acknowledges the migration notice; a refused remote URL never lands.
+	const setConnection = (patch: Partial<AiSettings['connection']>) => setAi({ ...ai, connection: { ...connection, ...patch }, notice: null })
 	const setTask = <T extends AiTaskId>(task: T, patch: Partial<AiSettings['tasks'][T]>) =>
 		setAi({ ...ai, tasks: { ...tasks, [task]: { ...tasks[task], ...patch } } })
 	const test = vm.aiTest
 
 	return (
 		<div className="space-y-6">
+			{ai.notice === 'remote-provider-removed' && (
+				<SettingsNote>
+					<span className="text-destructive">{m.aiProviderRemoved()}</span>
+				</SettingsNote>
+			)}
+
 			<SettingsGroup title={m.aiTasks()}>
 				<SettingsRow label={m.aiSummaryTask()} description={presetLabel(tasks.summary.preset)}>
 					<Button variant="outline" size="sm" className="rounded-lg" onClick={() => onOpenPrompt('summary')}>
@@ -290,7 +226,7 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							{(['claude', 'ollama', 'openai'] as const).map((name) => (
+							{(['ollama', 'openai'] as const).map((name) => (
 								<SelectItem key={name} value={name}>
 									<PlatformOption platform={name} />
 								</SelectItem>
@@ -299,47 +235,14 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 					</Select>
 				</SettingsRow>
 
-				{connection.platform === 'claude' && (
-					<>
-						<SettingsRow
-							label={<LabelWithLink label={m.llmApiKey()} tooltip={m.findHere()} onClick={() => openUrl(config.llmApiKeyUrl)} />}
-							description={m.infoLlmApiKey()}>
-							<Input
-								value={connection.claudeApiKey}
-								onChange={(e) => setConnection({ claudeApiKey: e.target.value })}
-								placeholder={m.pasteApiKey()}
-								type="password"
-								className={`w-64 ${rowControlClass}`}
-							/>
-						</SettingsRow>
-						<SettingsRow
-							label={
-								<LabelWithLink
-									label={m.llmModel()}
-									tooltip={m.findHere()}
-									onClick={() => openUrl('https://docs.anthropic.com/en/docs/about-claude/models')}
-								/>
-							}
-							description={m.infoLlmModel()}>
-							<Input
-								value={connection.model}
-								onChange={(e) => setConnection({ model: e.target.value })}
-								placeholder={defaultModel('claude')}
-								className={`w-64 ${rowControlClass}`}
-							/>
-						</SettingsRow>
-					</>
-				)}
-
 				{connection.platform === 'ollama' && (
 					<>
-						<SettingsRow label={m.ollamaBaseUrl()} description={m.infoOllamaBaseUrl()}>
-							<Input
-								value={connection.ollamaBaseUrl}
-								onChange={(e) => setConnection({ ollamaBaseUrl: e.target.value })}
-								className={`w-64 ${rowControlClass}`}
-							/>
-						</SettingsRow>
+						<LocalEndpointRow
+							label={m.ollamaBaseUrl()}
+							description={m.infoOllamaBaseUrl()}
+							value={connection.ollamaBaseUrl}
+							onCommit={(ollamaBaseUrl) => setConnection({ ollamaBaseUrl })}
+						/>
 						<SettingsRow
 							label={
 								<LabelWithLink
@@ -361,14 +264,13 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 
 				{connection.platform === 'openai' && (
 					<>
-						<SettingsRow label={m.baseUrl()} description={m.infoBaseUrl()}>
-							<Input
-								value={connection.openaiBaseUrl}
-								onChange={(e) => setConnection({ openaiBaseUrl: e.target.value })}
-								placeholder="https://api.openai.com/v1"
-								className={`w-64 ${rowControlClass}`}
-							/>
-						</SettingsRow>
+						<LocalEndpointRow
+							label={m.baseUrl()}
+							description={m.infoBaseUrl()}
+							value={connection.openaiBaseUrl}
+							placeholder="http://localhost:11434/v1"
+							onCommit={(openaiBaseUrl) => setConnection({ openaiBaseUrl })}
+						/>
 						<SettingsRow label={m.apiKey()} description={m.infoApiKey()}>
 							<Input
 								value={connection.openaiApiKey}
@@ -402,6 +304,9 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 				<SettingsNote>
 					<span className="italic">{m.contextSizeRuleOfThumb()}</span>
 				</SettingsNote>
+				<SettingsNote>
+					<span className="italic">{m.aiLocalOnlyInfo()}</span>
+				</SettingsNote>
 
 				<SettingsRow
 					label={m.aiTestConnection()}
@@ -434,13 +339,6 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 			</SettingsGroup>
 
 			<AssistantSettingsGroup vm={vm} />
-
-			{connection.platform === 'claude' && (
-				<SettingsGroup title={m.settingsUsageAndBilling()}>
-					<ActionRow label={m.setMonthlySpendLimit()} icon={<LinkIcon className="h-4 w-4" />} onClick={() => openUrl(config.llmLimitsUrl)} />
-					<ActionRow label={m.llmCurrentCost()} icon={<LinkIcon className="h-4 w-4" />} onClick={() => openUrl(config.llmCostUrl)} />
-				</SettingsGroup>
-			)}
 		</div>
 	)
 }

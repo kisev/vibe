@@ -53,7 +53,7 @@
   "feature-realtime-title": "실시간 전사 미리보기",
   "feature-realtime-description": "전사가 진행되는 과정을 실시간으로 확인하고, 언제든지 취소할 수 있습니다.",
   "feature-summarize-title": "AI로 요약",
-  "feature-summarize-description": "Claude API로 전사 내용을 손쉽게 요약하세요.",
+  "feature-summarize-description": "Summarize transcripts with a local Ollama model or an OpenAI-compatible server on your own machine.",
   "feature-ollama-title": "Ollama 연동",
   "feature-ollama-description": "Ollama로 로컬 AI 분석과 일괄 요약을 수행하세요.",
   "feature-audio-video-title": "오디오·비디오 전사",

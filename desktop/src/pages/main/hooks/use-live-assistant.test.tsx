@@ -5,16 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Assistant = {
 	enabled: boolean
-	provider: 'claude' | 'openai' | 'cli'
-	model: string
-	claudeApiKey: string
-	openaiBaseUrl: string
-	openaiApiKey: string
-	cliCommand: string
-	cliArgs: string[]
-	cliLocal: boolean
-	cliTimeoutSeconds: number
 	maxRequests: number
+	timeoutSeconds: number
 }
 
 const mocks = vi.hoisted(() => ({
@@ -23,23 +15,23 @@ const mocks = vi.hoisted(() => ({
 	unlisten: vi.fn(),
 	assistant: {
 		enabled: false,
-		provider: 'claude',
-		model: '',
-		claudeApiKey: '',
+		maxRequests: 120,
+		timeoutSeconds: 30,
+	} as Assistant,
+	connection: {
+		platform: 'openai' as const,
+		model: 'local',
+		contextTokens: 65_536,
+		ollamaBaseUrl: 'http://localhost:11434',
 		openaiBaseUrl: 'http://localhost:11434/v1',
 		openaiApiKey: '',
-		cliCommand: 'claude',
-		cliArgs: ['-p'],
-		cliLocal: false,
-		cliTimeoutSeconds: 30,
-		maxRequests: 120,
-	} as Assistant,
+	},
 }))
 
 vi.mock('@tauri-apps/plugin-http', () => ({ fetch: (...args: unknown[]) => mocks.fetch(...args) }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: (...args: unknown[]) => mocks.listen(...args) }))
 vi.mock('~/providers/preference', () => ({
-	usePreferenceProvider: () => ({ ai: { assistant: mocks.assistant } }),
+	usePreferenceProvider: () => ({ ai: { connection: mocks.connection, assistant: mocks.assistant } }),
 }))
 
 import { useLiveAssistant } from './use-live-assistant'
@@ -47,7 +39,7 @@ import { useLiveAssistant } from './use-live-assistant'
 function Probe({ active, sessionKey }: { active: boolean; sessionKey: string | null }) {
 	const live = useLiveAssistant(active, sessionKey)
 	return (
-		<div data-testid="status" data-remote={String(live.remote)}>
+		<div data-testid="status">
 			{live.state.status}:{live.state.hint?.topic ?? ''}
 		</div>
 	)
@@ -56,13 +48,8 @@ function Probe({ active, sessionKey }: { active: boolean; sessionKey: string | n
 let onSegment: ((event: { payload: { start: number; stop: number; text: string } }) => void) | null = null
 
 beforeEach(() => {
-	mocks.assistant = {
-		...mocks.assistant,
-		enabled: true,
-		provider: 'openai',
-		model: 'local',
-		openaiBaseUrl: 'http://localhost:11434/v1',
-	}
+	mocks.assistant = { ...mocks.assistant, enabled: true }
+	mocks.connection = { ...mocks.connection, model: 'local', openaiBaseUrl: 'http://localhost:11434/v1' }
 	mocks.fetch.mockResolvedValue({ ok: true, json: async () => ({ choices: [{ message: { content: 'TOPIC: the budget\nREPLY: ask about the cap' } }] }) })
 	onSegment = null
 	mocks.listen.mockImplementation((_event: string, handler: typeof onSegment) => {
@@ -88,7 +75,7 @@ describe('the live-assistant hook', () => {
 			}),
 		)
 		await waitFor(() => expect(screen.getByTestId('status').textContent).toContain('ready:the budget'))
-		expect(screen.getByTestId('status').dataset.remote).toBe('false')
+		expect(mocks.fetch.mock.calls[0][0]).toBe('http://localhost:11434/v1/chat/completions')
 	})
 
 	it('subscribes again for a new recording session and unsubscribes the old one', async () => {
@@ -101,6 +88,14 @@ describe('the live-assistant hook', () => {
 
 	it('does not subscribe or request anything when the assistant is off', async () => {
 		mocks.assistant = { ...mocks.assistant, enabled: false }
+		render(<Probe active sessionKey="job:1" />)
+		await waitFor(() => expect(screen.getByTestId('status').textContent).toContain('idle'))
+		expect(mocks.listen).not.toHaveBeenCalled()
+		expect(mocks.fetch).not.toHaveBeenCalled()
+	})
+
+	it('stays idle when the shared connection is remote', async () => {
+		mocks.connection = { ...mocks.connection, openaiBaseUrl: 'https://api.openai.com/v1' }
 		render(<Probe active sessionKey="job:1" />)
 		await waitFor(() => expect(screen.getByTestId('status').textContent).toContain('idle'))
 		expect(mocks.listen).not.toHaveBeenCalled()

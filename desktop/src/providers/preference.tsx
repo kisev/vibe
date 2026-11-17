@@ -11,10 +11,11 @@ import { ModifyState } from '~/lib/types'
 import { supportedLanguages } from '~/lib/i18n'
 import { getLocale, getTextDirection, setLocale } from '~/paraglide/runtime.js'
 import { m } from '~/paraglide/messages.js'
-import { DEFAULT_AI, migrateLegacy, normalizeAiSettings, type AiSettings } from '~/lib/ai'
+import { DEFAULT_AI, aiSettingsNeedMigration, migrateLegacy, normalizeAiSettings, type AiSettings } from '~/lib/ai'
 import { readConfig } from '~/lib/config-store'
 import { message } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
+import { toast } from 'sonner'
 import { resolveModelLanguage, type ModelMetadata } from '~/lib/model'
 
 /** Which build of the engine's CPU backend to run; `auto` lets CPUID decide. */
@@ -247,10 +248,26 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	// Older builds wrote `ai` without the assistant block; fill it in once here so every reader
 	// sees a complete object and a persisted edit still starts from the file's real values.
 	const ai = useMemo(() => normalizeAiSettings(storedAi), [storedAi])
+	const aiMigrationDone = useRef(false)
 	useEffect(() => {
-		// Once, at boot: writes the migrated shape so the file carries it from now on.
-		if (readConfig(CONFIG_KEYS.ai, null) === null && readConfig(CONFIG_KEYS.legacyLlmConfig, null) !== null) setAi(ai)
+		// Once, at boot: write the migrated shape back, so a removed provider's fields do not
+		// survive in the file and a remote endpoint cannot be restored by an older build.
+		if (aiMigrationDone.current) return
+		aiMigrationDone.current = true
+		const stored = readConfig<unknown>(CONFIG_KEYS.ai, null)
+		if (stored === null) {
+			if (readConfig(CONFIG_KEYS.legacyLlmConfig, null) !== null) setAi(ai)
+			return
+		}
+		if (aiSettingsNeedMigration(stored)) setAi(ai)
 	}, [ai, setAi])
+	// A migrated remote provider is off, but the person still needs to know why it stopped working.
+	const aiNoticeShown = useRef(false)
+	useEffect(() => {
+		if (aiNoticeShown.current || ai.notice !== 'remote-provider-removed') return
+		aiNoticeShown.current = true
+		toast.warning(m.aiProviderRemoved(), { position: 'bottom-center', duration: 8000 })
+	}, [ai.notice])
 	const [ytDlpVersion, setYtDlpVersion] = usePersisted<string | null>(CONFIG_KEYS.ytDlpVersion, null)
 	const [shouldCheckYtDlpVersion, setShouldCheckYtDlpVersion] = usePersisted<boolean>(CONFIG_KEYS.shouldCheckYtDlpVersion, true)
 	const [ytDlpLastUpdateCheck, setYtDlpLastUpdateCheck] = usePersisted<number>(CONFIG_KEYS.ytDlpLastUpdateCheck, 0)
@@ -268,18 +285,12 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	const [diarizeEnabled, setDiarizeEnabled] = usePersisted<boolean>(CONFIG_KEYS.diarizeEnabled, true)
 	// The default entry publishes the same Q8_0 file the app used before this became a choice,
 	// so an existing install keeps its downloaded model without a migration write.
-	const [diarizationModelId, setDiarizationModelId] = usePersisted<string>(
-		CONFIG_KEYS.diarizationModelId,
-		config.defaultDiarizationModelId,
-	)
+	const [diarizationModelId, setDiarizationModelId] = usePersisted<string>(CONFIG_KEYS.diarizationModelId, config.defaultDiarizationModelId)
 	const [stableTimestampsEnabled, setStableTimestampsEnabled] = usePersisted<boolean>(CONFIG_KEYS.stableTimestampsEnabled, false)
 	// Voice memory follows the same rule as diarization: on by default, but the
 	// model has to be on disk before a request carries it.
 	const [voiceMemoryEnabled, setVoiceMemoryEnabled] = usePersisted<boolean>(CONFIG_KEYS.voiceMemoryEnabled, true)
-	const [embeddingModelId, setEmbeddingModelId] = usePersisted<string>(
-		CONFIG_KEYS.embeddingModelId,
-		config.defaultEmbeddingModelId,
-	)
+	const [embeddingModelId, setEmbeddingModelId] = usePersisted<string>(CONFIG_KEYS.embeddingModelId, config.defaultEmbeddingModelId)
 	const [autoNameAt, setAutoNameAt] = usePersisted<number>(CONFIG_KEYS.autoNameAt, config.defaultAutoNameAt)
 	const [askAt, setAskAt] = usePersisted<number>(CONFIG_KEYS.askAt, config.defaultAskAt)
 	// Once per session: the diarization model changed format with the unified

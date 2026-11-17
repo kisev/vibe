@@ -1,4 +1,4 @@
-<!-- source: 4cb308f56fcf -->
+<!-- source: 6419e77ece31 -->
 
 # Paramètres et configuration
 
@@ -25,7 +25,7 @@ Le répertoire conserve son identifiant amont, donc son nom est inchangé depuis
 | Réglages | Options Whisper, traitement audio, mémoire du modèle et délai de déchargement |
 | Enregistrement | Navigateur de réunion, détection des réunions, transcription automatique, raccourci d’enregistrement, autorisations sous macOS |
 | Dictée | Raccourci de dictée et mode d’activation |
-| Assistant IA | Résumés et tâches de dictée, connexion à la plateforme |
+| Assistant IA | Résumés, questions, tâches de dictée et suggestions en direct ; une seule connexion à une plateforme locale |
 | Téléphone | Transfert depuis le téléphone, association, appareils associés |
 | Agents | API locale, compétence d’agent, fichier de configuration |
 | Avancé | Journaux, diagnostics et contrôles de développeur |

@@ -1,4 +1,4 @@
-<!-- source: 2459ffcb4329 -->
+<!-- source: d6f1635be051 -->
 
 # Personvern og offline-design
 
@@ -20,8 +20,7 @@ Appen sender ingen telemetri. **Rapporter feil** bygger en forhåndsutfylt feilr
 | Modellnedlasting | Verten som betjener modellfilen |
 | Transkriber fra en lenke | Medieverten, og GitHub for yt-dlp-binæren |
 | Oppdateringssjekk | Nettstedets kanalfil |
-| KI-sammendrag med Claude eller OpenAI | Den konfigurerte leverandøren |
-| KI-sammendrag med Ollama | Ollama-URL-en, lokal som standard |
+| Sammendrag, spørsmål og sanntidstips | Bare den lokale KI-tjenesten du konfigurerte på denne maskinen |
 | Telefonoverlevering | Et ende-til-ende-kryptert relé mellom telefonen og denne datamaskinen |
 
 Selve transkripsjonsmotoren har ingen nettverksvei.
@@ -33,7 +32,7 @@ Telefonen og skrivebordsappen kobles sammen gjennom iroh. Reléet frakter ende-t
 ## Avveininger
 
 - Lokale modeller koster diskplass og bruker maskinens CPU eller GPU. [Motor- og GPU-valg](/vibe/docs#engine) forklarer delingen.
-- Et sammendrag i skyen sender transkripsjonsteksten til leverandøren du velger. La plattformen stå på Ollama for å holde det lokalt.
+- Hver KI-funksjon er bare lokal: sammendrag, spørsmål og sanntidstips godtar bare Ollama eller en OpenAI-kompatibel server på localhost, 127.0.0.1 eller ::1. Vibe avviser et eksternt endepunkt, så en transkripsjon forlater ikke enheten gjennom appen.
 - Oppdateringer sjekkes fra statiske filer på nettstedet, noe som avslører at appen sjekket en kanal, ikke hva den transkriberte.
 
 ## Relaterte sider

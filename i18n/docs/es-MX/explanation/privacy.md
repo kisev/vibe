@@ -1,4 +1,4 @@
-<!-- source: 2459ffcb4329 -->
+<!-- source: d6f1635be051 -->
 
 # Privacidad y diseño sin conexión
 
@@ -20,8 +20,7 @@ La aplicación no envía telemetría. **Reportar Problema** prepara un informe r
 | Descarga de modelos | El host que sirve el archivo del modelo |
 | Transcripción desde un enlace | El host del contenido multimedia y GitHub para el binario de yt-dlp |
 | Comprobación de actualizaciones | El archivo de canal del sitio web |
-| Resumen con IA con Claude u OpenAI | El proveedor configurado |
-| Resumen con IA con Ollama | La URL de Ollama, local por defecto |
+| Resúmenes, preguntas y sugerencias en directo | Solo el servicio de IA local que configuraste en esta máquina |
 | Transferencia desde el celular | Un servidor de retransmisión cifrado de extremo a extremo entre el celular y esta computadora |
 
 El motor de transcripción en sí no tiene ruta de red.
@@ -33,7 +32,7 @@ El celular y el escritorio se conectan mediante iroh. El servidor de retransmisi
 ## Contrapartidas
 
 - Los modelos locales ocupan espacio en disco y usan la CPU o la GPU de la máquina. [Motor y opciones de GPU](/vibe/docs#engine) explica la separación.
-- Un resumen en la nube envía el texto de la transcripción al proveedor que elijas. Deja la plataforma en Ollama para mantenerlo local.
+- Todas las funciones de IA son solo locales: los resúmenes, las preguntas y las sugerencias en directo aceptan únicamente Ollama o un servidor compatible con OpenAI en localhost, 127.0.0.1 o ::1. Vibe rechaza un endpoint remoto, así que una transcripción no sale del dispositivo a través de la aplicación.
 - Las actualizaciones se comprueban desde archivos estáticos en el sitio web, lo que revela que la aplicación consultó un canal, no lo que transcribió.
 
 ## Páginas relacionadas

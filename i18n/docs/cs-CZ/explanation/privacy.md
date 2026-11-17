@@ -1,4 +1,4 @@
-<!-- source: 2459ffcb4329 -->
+<!-- source: d6f1635be051 -->
 
 # Soukromí a offline návrh
 
@@ -20,8 +20,7 @@ Aplikace neposílá žádnou telemetrii. **Nahlásit problém** sestaví předvy
 | Stahování modelu | Hostitel, který poskytuje soubor modelu |
 | Přepis z odkazu | Hostitel média a GitHub kvůli binárce yt-dlp |
 | Kontrola aktualizací | Soubor kanálu na webu |
-| Shrnutí pomocí AI s Claude nebo OpenAI | Nastavený poskytovatel |
-| Shrnutí pomocí AI s Ollama | URL Ollama, ve výchozím nastavení lokální |
+| Shrnutí, dotazy a živé nápovědy | Pouze lokální služba AI, kterou jste nastavili na tomto počítači |
 | Předání z telefonu | End-to-end šifrovaný předávací server mezi telefonem a tímto počítačem |
 
 Samotné jádro přepisu nemá síťovou cestu.
@@ -33,7 +32,7 @@ Telefon a počítač se propojují přes iroh. Předávací server přenáší e
 ## Kompromisy
 
 - Lokální modely zabírají místo na disku a využívají CPU nebo GPU počítače. [Volba jádra a GPU](/vibe/docs#engine) vysvětluje rozdělení.
-- Shrnutí v cloudu posílá text přepisu zvolenému poskytovateli. Ponechte platformu na Ollama, aby zůstal lokálně.
+- Každá funkce AI je jen lokální: shrnutí, dotazy a živé nápovědy přijímají pouze Ollama nebo server kompatibilní s OpenAI na localhostu, 127.0.0.1 nebo ::1. Vibe odmítá vzdálený koncový bod, takže přes aplikaci neopustí zařízení žádný přepis.
 - Aktualizace se kontrolují ze statických souborů na webu, což prozradí, že aplikace zkontrolovala kanál, nikoli co přepsala.
 
 ## Související stránky

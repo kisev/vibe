@@ -1,6 +1,6 @@
 ## Privacy Policy
 
-_Last updated: 2026-11-12_
+_Last updated: 2026-11-17_
 
 **Vibe** is a local-first transcription app. It does not collect telemetry or analytics, and it does not transmit your data on its own.
 
@@ -16,6 +16,8 @@ ______________________________________________________________________
 
 Audio, video, transcripts, settings, log files, and diagnostics reports stay on your device. They leave only when you choose to share them, for example by copying a file or attaching it to a report.
 
+AI features are local-only. Summaries, questions and live hints connect only to Ollama or an OpenAI-compatible server on this machine (localhost, 127.0.0.1 or ::1); **Vibe** refuses any other endpoint, so a transcript does not leave the device through the app.
+
 Logs and diagnostics are local artefacts. **Vibe** never uploads them automatically.
 
 ______________________________________________________________________
@@ -27,7 +29,7 @@ ______________________________________________________________________
 - downloading models
 - checking for updates
 - opening a page or link you chose
-- calling an AI provider you configured for summaries or other optional features
+- calling the local AI service you configured for summaries, questions or live hints
 
 Each request goes only to the service that feature needs. **Vibe** adds no tracking of its own.
 

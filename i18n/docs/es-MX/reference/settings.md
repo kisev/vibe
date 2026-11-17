@@ -1,4 +1,4 @@
-<!-- source: 4cb308f56fcf -->
+<!-- source: 6419e77ece31 -->
 
 # Configuración y ajustes
 
@@ -25,7 +25,7 @@ El directorio conserva su identificador de origen, así que el nombre no cambió
 | Ajuste fino | Opciones de Whisper, procesamiento de audio, memoria del modelo y tiempo de espera antes de descargarlo |
 | Grabación | Navegador de reuniones, detección de reuniones, transcripción automática, atajo de grabación, permisos en macOS |
 | Dictado | Atajo de dictado y modo de activación |
-| Asistente de IA | Tareas de resúmenes y dictado, conexión con la plataforma |
+| Asistente de IA | Resúmenes, preguntas, tareas de dictado y sugerencias en directo; una conexión local con la plataforma |
 | Celular | Transferencia desde el celular, vinculación, dispositivos vinculados |
 | Agentes | API local, habilidad de agente, archivo de configuración |
 | Avanzado | Registros, diagnóstico y controles para desarrolladores |

@@ -1,4 +1,4 @@
-<!-- source: 4cb308f56fcf -->
+<!-- source: 6419e77ece31 -->
 
 # Configurações e arquivo de configuração
 
@@ -25,7 +25,7 @@ O diretório mantém seu identificador upstream, então o nome não mudou em rel
 | Ajustes finos | Opções do Whisper, processamento de áudio, memória do modelo e tempo limite para descarregar |
 | Gravação | Navegador de reuniões, detecção de reuniões, transcrição automática, atalho de gravação, permissões no macOS |
 | Ditado | Atalho de ditado e modo de ativação |
-| IA | Resumos e tarefas de ditado, conexão da plataforma |
+| IA | Resumos, perguntas, tarefas de ditado e dicas ao vivo; uma conexão de plataforma local |
 | Celular | Gravação pelo celular, pareamento, dispositivos pareados |
 | Agentes | API local, habilidade de agente, arquivo de configuração |
 | Avançado | Registros, diagnósticos e controles de desenvolvedor |

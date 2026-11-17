@@ -19,7 +19,7 @@ The team reviewed the quarter and agreed to move the launch to **Thursday** so t
 `
 
 export function isFakeAiUrl(url: string) {
-	return /\/api\/generate$|\/chat\/completions$|api\.anthropic\.com\/v1\/messages$/.test(url)
+	return /\/api\/generate$|\/chat\/completions$/.test(url)
 }
 
 /** The streamed body, one wire line per word, in the format the platform speaks. */
@@ -54,10 +54,5 @@ export function fakeAiChunks(url: string, request: string | null): Uint8Array[] 
 			encoder.encode('data: [DONE]\n\n'),
 		]
 	}
-	if (!stream) return [encoder.encode(JSON.stringify({ content: [{ text }] }))]
-	return [
-		encoder.encode(`event: message_start\ndata: ${JSON.stringify({ type: 'message_start' })}\n\n`),
-		...words.map((word) => encoder.encode(`data: ${JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: word } })}\n\n`)),
-		encoder.encode(`data: ${JSON.stringify({ type: 'message_stop' })}\n\n`),
-	]
+	return [encoder.encode(JSON.stringify({ response: text, done: true }))]
 }

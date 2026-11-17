@@ -11,7 +11,7 @@ import { pathToNamedPath } from '~/lib/fs'
 import { cleanupPartialDownloads, listInstalledModels, type InstalledModel } from '~/lib/model'
 import { autoProjectName } from '~/lib/project-name'
 import { ensureMeeting } from '~/lib/meeting-store'
-import { notifyTranscriptsChanged, saveTranscript, TRANSCRIPT_VERSION, type TranscriptRecord } from '~/lib/transcripts-store'
+import { notifyTranscriptsChanged, readTranscript, saveTranscript, TRANSCRIPT_VERSION, type TranscriptRecord } from '~/lib/transcripts-store'
 import type { NamedPath, ProjectSource } from '~/lib/types'
 import { useConfirmExit } from '~/lib/use-confirm-exit'
 import { RECORDING_STATE_EVENT, type RecordingStatePayload } from '~/lib/meeting-browser'
@@ -296,15 +296,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				return
 			}
 
-			const record: TranscriptRecord = {
-				version: TRANSCRIPT_VERSION,
-				name,
-				sourcePath: saved.mediaPath,
-				createdAt: createdAt.toISOString(),
-				language: current.modelOptions.lang,
-				modelPath: current.modelPath,
-				segments: [],
-			}
+			const record: TranscriptRecord =
+				(await readTranscript(saved.recordPath)) ??
+				({
+					version: TRANSCRIPT_VERSION,
+					name,
+					sourcePath: saved.mediaPath,
+					createdAt: createdAt.toISOString(),
+					language: current.modelOptions.lang,
+					modelPath: current.modelPath,
+					segments: [],
+				} satisfies TranscriptRecord)
 			// The recording is the meeting's first variant, so the right pane can re-run and compare it.
 			const meeting = await ensureMeeting(saved.meetingFolder)
 			const jobId = hydrate(
