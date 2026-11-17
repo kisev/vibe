@@ -1,0 +1,49 @@
+{
+  "advisories": {
+    "1001": {
+      "module_name": "example",
+      "severity": "moderate",
+      "vulnerable_versions": "<2.0.0",
+      "patched_versions": ">=2.0.0",
+      "title": "Moderate with a fix",
+      "findings": [
+        {
+          "version": "1.2.3"
+        }
+      ]
+    },
+    "1002": {
+      "module_name": "unfixed",
+      "severity": "high",
+      "vulnerable_versions": "*",
+      "patched_versions": "<0.0.0",
+      "title": "High without a fix",
+      "findings": [
+        {
+          "version": "0.1.0"
+        }
+      ]
+    },
+    "1003": {
+      "module_name": "low",
+      "severity": "low",
+      "vulnerable_versions": "<1.0.1",
+      "patched_versions": ">=1.0.1",
+      "title": "Low with a fix",
+      "findings": [
+        {
+          "version": "1.0.0"
+        }
+      ]
+    }
+  },
+  "metadata": {
+    "vulnerabilities": {
+      "info": 0,
+      "low": 1,
+      "moderate": 1,
+      "high": 1,
+      "critical": 0
+    }
+  }
+}

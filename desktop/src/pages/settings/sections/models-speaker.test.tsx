@@ -5,42 +5,55 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '~/components/ui/tooltip'
 import { m } from '~/paraglide/messages.js'
-import * as config from '~/lib/config'
-import { SpeakerSeparationModelGroup } from './models-speaker'
 
-const mocks = vi.hoisted(() => ({
-	invoke: vi.fn(),
-	isUsable: vi.fn(),
-	downloadModel: vi.fn(),
-	openPath: vi.fn(),
-}))
+const mocks = vi.hoisted(() => {
+	const setDiarizationModelId = vi.fn()
+	const setEmbeddingModelId = vi.fn()
+	return {
+		invoke: vi.fn(),
+		isUsable: vi.fn(),
+		downloadModel: vi.fn(),
+		deleteModelFile: vi.fn(),
+		openPath: vi.fn(),
+		setDiarizationModelId,
+		setEmbeddingModelId,
+		preference: {
+			diarizeEnabled: true,
+			diarizationModelId: 'nemotron-3-diarization',
+			embeddingModelId: 'nvidia-titanet-large',
+			setDiarizationModelId,
+			setEmbeddingModelId,
+		},
+	}
+})
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
 vi.mock('@tauri-apps/api/path', () => ({ join: async (dir: string, name: string) => `${dir}/${name}` }))
 vi.mock('~/lib/model', () => ({
 	isModelFileUsable: mocks.isUsable,
 	downloadModel: mocks.downloadModel,
-	getModelDisplayName: (filename: string) =>
-		filename === config.diarizeModelFilename
-			? 'Nemotron-3-Diarization Q8_0'
-			: filename
-					.replace(/\.[^.]+$/, '')
-					.replace(/[-_]+/g, ' ')
-					.replace(/\b\w/g, (letter: string) => letter.toUpperCase()),
+	deleteModelFile: mocks.deleteModelFile,
+	getModelDisplayName: (filename: string) => filename,
 }))
-vi.mock('~/lib/catalog', () => ({ sizeMb: (bytes: number) => Math.round(bytes / 1_000_000) }))
+vi.mock('~/lib/downloads', () => ({
+	downloadSnapshot: () => ({ count: 0, latest: null }),
+	subscribeDownloads: () => () => {},
+}))
 vi.mock('~/lib/app', () => ({ openPath: mocks.openPath }))
-vi.mock('~/providers/preference', () => ({ usePreferenceProvider: () => ({ diarizeEnabled: false }) }))
+vi.mock('~/providers/preference', () => ({ usePreferenceProvider: () => mocks.preference }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
-// The model name the component renders from the bundled filename.
-const speakerModelName = 'Nemotron-3-Diarization Q8_0'
-// The published size, labelled in whole MB as the catalog labels its files.
-const speakerModelSize = `${Math.round((config.diarizeModelIntegrity.size ?? 0) / 1_000_000)} MB`
+import { ModelsDiarizationSection } from './models-speaker'
+
+const nemotron = 'NVIDIA Nemotron-3-Diarization Q8_0'
+const sortformer = 'Streaming Sortformer 4-Speaker v2.1'
+const nemotronFile = 'nemotron-3-diarization-Q8_0.gguf'
+const sortformerFile = 'diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf'
 
 beforeEach(() => {
 	mocks.invoke.mockResolvedValue('C:/models')
-	mocks.isUsable.mockResolvedValue(true)
+	mocks.preference.diarizationModelId = 'nemotron-3-diarization'
+	mocks.preference.embeddingModelId = 'nvidia-titanet-large'
 })
 
 afterEach(() => {
@@ -50,71 +63,64 @@ afterEach(() => {
 	}
 })
 
-function renderGroup() {
+function renderSection() {
 	return render(
 		<TooltipProvider>
-			<SpeakerSeparationModelGroup />
+			<ModelsDiarizationSection />
 		</TooltipProvider>,
 	)
 }
 
-describe('speaker separation model group', () => {
-	it('names the bundled model, shows its size and reveals it installed', async () => {
-		const user = userEvent.setup()
-		renderGroup()
+describe('diarization section', () => {
+	it('lists only diarization models and marks the active one', async () => {
+		mocks.isUsable.mockResolvedValue(true)
+		renderSection()
 
-		expect(await screen.findByText(m.catalogInstalled())).toBeTruthy()
-		expect(screen.getByText(speakerModelName)).toBeTruthy()
-		expect(screen.getByText(new RegExp(`· ${speakerModelSize}$`))).toBeTruthy()
-		expect(mocks.invoke).toHaveBeenCalledWith('get_models_folder')
-		expect(mocks.isUsable).toHaveBeenCalledWith(`C:/models/${config.diarizeModelFilename}`)
-		expect(screen.queryByRole('button', { name: m.downloadModel() })).toBeNull()
-
-		await user.click(screen.getByRole('button', { name: m.showInFolder() }))
-		expect(mocks.openPath).toHaveBeenCalledWith({ name: speakerModelName, path: `C:/models/${config.diarizeModelFilename}` })
+		expect(await screen.findByText(nemotron)).toBeTruthy()
+		expect(screen.getByText(sortformer)).toBeTruthy()
+		expect(screen.getByText(m.catalogActive())).toBeTruthy()
+		// Role filtering: no speech-to-text or embedding entries leak in.
+		expect(screen.queryByText('Parakeet Unified English 0.6B')).toBeNull()
+		expect(screen.queryByText('NVIDIA TitaNet-Large (speaker embedding)')).toBeNull()
 	})
 
-	it('offers the download when the model is missing and flips to installed', async () => {
-		// Missing on the first check; the file is usable once the download has finished.
-		mocks.isUsable.mockResolvedValueOnce(false).mockResolvedValue(true)
-		mocks.downloadModel.mockResolvedValue(`C:/models/${config.diarizeModelFilename}`)
+	it('selects another installed diarization model from its row', async () => {
+		// Nemotron is selected but not installed; Sortformer is installed and selectable.
+		mocks.isUsable.mockImplementation(async (path: string) => path.endsWith(sortformerFile))
 		const user = userEvent.setup()
-		renderGroup()
+		renderSection()
 
-		await user.click(await screen.findByRole('button', { name: m.downloadModel() }))
-
-		expect(mocks.downloadModel).toHaveBeenCalledWith(
-			{ url: config.diarizeModelUrl, ...config.diarizeModelIntegrity },
-			{ displayName: config.diarizeModelFilename },
-		)
-		expect(await screen.findByText(m.catalogInstalled())).toBeTruthy()
+		await user.click(await screen.findByRole('button', { name: m.catalogUse() }))
+		expect(mocks.setDiarizationModelId).toHaveBeenCalledWith('diar_streaming_sortformer_4spk-v2.1')
 	})
 
-	it('stays on the download button when the download fails', async () => {
+	it('keeps a missing selected file marked and offers its download', async () => {
 		mocks.isUsable.mockResolvedValue(false)
-		mocks.downloadModel.mockRejectedValue(new Error('offline'))
+		mocks.downloadModel.mockResolvedValue(`C:/models/${nemotronFile}`)
 		const user = userEvent.setup()
-		renderGroup()
+		renderSection()
 
-		await user.click(await screen.findByRole('button', { name: m.downloadModel() }))
+		expect(await screen.findByText(m.catalogActive())).toBeTruthy()
+		expect(screen.queryByRole('button', { name: m.catalogUse() })).toBeNull()
 
-		expect(await screen.findByRole('button', { name: m.downloadModel() })).toBeTruthy()
-		expect(screen.queryByText(m.catalogInstalled())).toBeNull()
+		// The active row sorts first, so the first download is the selected Nemotron file.
+		await user.click(screen.getAllByRole('button', { name: m.downloadModel() })[0]!)
+		expect(mocks.downloadModel).toHaveBeenCalledWith(
+			{
+				url: 'https://huggingface.co/vibe-app/nemotron-3-diarization-gguf/resolve/d14499eb418d31d9a6d02f585705d4787f42243d/nemotron-3-diarization-Q8_0.gguf',
+				size: 108_541_632,
+				sha256: 'a25f026847d765c8661fd5095c73a0e5f20d310dcb8249c654e3828592a2fc73',
+			},
+			{ displayName: nemotronFile },
+		)
 	})
 
-	it('keeps the download working when the folder check itself failed', async () => {
-		// A refused check has no path; the download resolves its own destination, so the offered
-		// action must still run instead of being a dead button.
-		mocks.isUsable.mockRejectedValue(new Error('refused'))
-		mocks.downloadModel.mockResolvedValue(`C:/models/${config.diarizeModelFilename}`)
+	it('reveals an installed model in the models folder', async () => {
+		mocks.isUsable.mockImplementation(async (path: string) => path.endsWith(nemotronFile))
 		const user = userEvent.setup()
-		renderGroup()
+		renderSection()
 
-		await user.click(await screen.findByRole('button', { name: m.downloadModel() }))
-
-		expect(mocks.downloadModel).toHaveBeenCalledWith(
-			{ url: config.diarizeModelUrl, ...config.diarizeModelIntegrity },
-			{ displayName: config.diarizeModelFilename },
-		)
+		await user.click(await screen.findByRole('button', { name: m.showInFolder() }))
+		expect(mocks.openPath).toHaveBeenCalledWith({ name: nemotronFile, path: `C:/models/${nemotronFile}` })
 	})
 })

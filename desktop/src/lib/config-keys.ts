@@ -34,6 +34,9 @@ export const CONFIG_KEYS = {
 	advancedOptions: 'transcription.advancedOptions',
 	recentLanguages: 'transcription.recentLanguages',
 	diarizeEnabled: 'transcription.recognizeSpeakers',
+	/** Catalog id of the active diarization model. The default is the Nemotron entry, whose
+	 * Q8_0 file is the fixed `diarizeModelFilename` older builds always used. */
+	diarizationModelId: 'transcription.diarizationModelId',
 	// Speaker memory: local voice profiles matched on every diarized transcript.
 	voiceMemoryEnabled: 'speakers.voiceMemoryEnabled',
 	embeddingModelId: 'speakers.embeddingModelId',
@@ -56,11 +59,16 @@ export const CONFIG_KEYS = {
 	/** Selections by stable device name, plus the user's hidden-device lists per direction. */
 	inputDeviceName: 'recording.inputDeviceName',
 	outputDeviceName: 'recording.outputDeviceName',
+	/** Multi-device selections: the current shape, migrated from the single-name keys above. */
+	inputDeviceNames: 'recording.inputDeviceNames',
+	outputDeviceNames: 'recording.outputDeviceNames',
 	hiddenInputDevices: 'recording.hiddenInputDevices',
 	hiddenOutputDevices: 'recording.hiddenOutputDevices',
 	recordingShortcutEnabled: 'recording.shortcutEnabled',
 	recordingShortcut: 'recording.shortcut',
 	meetingDetectionEnabled: 'recording.meetingDetectionEnabled',
+	/** Seconds a supported app must keep the microphone before the prompt appears; 10 by default. */
+	meetingPromptDelaySeconds: 'recording.meetingPromptDelaySeconds',
 	/** Minutes of uninterrupted silence before Vibe brings itself forward; 5 by default. */
 	longSilenceMinutes: 'recording.longSilenceMinutes',
 	autoTranscribeAfterRecording: 'recording.autoTranscribeAfterRecording',

@@ -16,6 +16,24 @@ use tokio::sync::Mutex;
 
 use super::{ui::set_progress_bar, CommandError};
 
+/// Runs its closure when it leaves scope, success or early return alike. The abort listener uses
+/// it so a transcription never leaves a global handler behind.
+struct UnlistenOnDrop(Option<Box<dyn FnOnce() + Send>>);
+
+impl UnlistenOnDrop {
+    fn new(unlisten: impl FnOnce() + Send + 'static) -> Self {
+        Self(Some(Box::new(unlisten)))
+    }
+}
+
+impl Drop for UnlistenOnDrop {
+    fn drop(&mut self) {
+        if let Some(unlisten) = self.0.take() {
+            unlisten();
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct FfmpegOptions {
     pub normalize_loudness: bool,
@@ -327,13 +345,10 @@ pub async fn transcribe(
 
     // The listener is removed on every way out of this command (`?` included); leaving it
     // registered would pile up one global handler per transcription, each holding an `AppHandle`.
-    struct UnlistenOnDrop(tauri::AppHandle, tauri::EventId);
-    impl Drop for UnlistenOnDrop {
-        fn drop(&mut self) {
-            self.0.unlisten(self.1);
-        }
-    }
-    let _unlisten = UnlistenOnDrop(app_handle.clone(), listener_id);
+    let unlisten_handle = app_handle.clone();
+    let _unlisten = UnlistenOnDrop::new(move || {
+        unlisten_handle.unlisten(listener_id);
+    });
 
     // Without a model the preprocessing pass below would run for the length of the recording
     // and then fail: check first, taking the lock only for the look-up.
@@ -501,6 +516,34 @@ fn speaker_map<T>(map: Option<BTreeMap<String, T>>) -> Option<BTreeMap<u16, T>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_abort_listener_is_removed_exactly_once() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        {
+            let _guard = UnlistenOnDrop::new({
+                let calls = calls.clone();
+                move || {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                }
+            });
+            assert_eq!(calls.load(Ordering::SeqCst), 0);
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn the_abort_listener_is_removed_on_an_early_return() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        fn early(calls: Arc<std::sync::atomic::AtomicUsize>) -> Result<()> {
+            let _guard = UnlistenOnDrop::new(move || {
+                calls.fetch_add(1, Ordering::SeqCst);
+            });
+            eyre::bail!("return before the work starts")
+        }
+        assert!(early(calls.clone()).is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn normalization_alone_mirrors_the_field_placeholder() {

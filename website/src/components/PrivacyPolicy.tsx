@@ -1,3 +1,4 @@
+import { productionBase } from '~/lib/siteBase'
 import { Dialog, DialogContent } from '~/components/ui/dialog'
 import { m } from '~/paraglide/messages.js'
 
@@ -6,8 +7,8 @@ interface PrivacyPolicyProps {
 	onOpenChange: (open: boolean) => void
 }
 
-/** The PDF ships in every build, so it loads from the base the build was made for. */
-const privacyPolicyURL = `${import.meta.env.BASE_URL}privacy_policy.pdf`
+/** The PDF ships in the one build, so it loads from the release site's base. */
+const privacyPolicyURL = `${productionBase}privacy_policy.pdf`
 
 export default function PrivacyPolicy({ open, onOpenChange }: PrivacyPolicyProps) {
 	return (

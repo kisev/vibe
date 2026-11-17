@@ -7,7 +7,8 @@ import { describeAutoExport } from './auto-export'
 import LanguageInput from '~/components/language-input'
 import { Button } from '~/components/ui/button'
 import { Switch } from '~/components/ui/switch'
-import { deleteAllTranscripts, listTranscripts, notifyTranscriptsChanged, TRANSCRIPTS_CHANGED_EVENT } from '~/lib/transcripts-store'
+import { deleteAllMeetings, listMeetings } from '~/lib/meeting-store'
+import { notifyTranscriptsChanged, TRANSCRIPTS_CHANGED_EVENT } from '~/lib/transcripts-store'
 import { ActionRow, SettingsGroup, SettingsRow, type SettingsViewModel } from './shared'
 
 /** Bulk cleanup for the projects folder: one row, one confirmation, everything Vibe saved goes. */
@@ -16,7 +17,7 @@ function DeleteAllProjectsRow({ projectsPath }: { projectsPath: string | null })
 	const [deleting, setDeleting] = useState(false)
 
 	const refresh = useCallback(() => {
-		void listTranscripts(projectsPath).then((entries) => setCount(entries.length))
+		void listMeetings(projectsPath).then((entries) => setCount(entries.length))
 	}, [projectsPath])
 
 	useEffect(() => {
@@ -32,7 +33,7 @@ function DeleteAllProjectsRow({ projectsPath }: { projectsPath: string | null })
 		if (!confirmed) return
 		setDeleting(true)
 		try {
-			const { deleted, failed } = await deleteAllTranscripts(projectsPath)
+			const { deleted, failed } = await deleteAllMeetings(projectsPath)
 			// The sidebar in the main window is listening — it drops the rows as soon as this fires.
 			notifyTranscriptsChanged()
 			refresh()

@@ -1,0 +1,53 @@
+{
+  "vulnerabilities": {
+    "found": true,
+    "count": 3,
+    "list": [
+      {
+        "advisory": {
+          "id": "RUSTSEC-FIXTURE-0001",
+          "package": "example",
+          "title": "Medium with a fix",
+          "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N"
+        },
+        "versions": {
+          "patched": [">=2.0.0"]
+        },
+        "package": {
+          "name": "example",
+          "version": "1.2.3"
+        }
+      },
+      {
+        "advisory": {
+          "id": "RUSTSEC-FIXTURE-0002",
+          "package": "unfixed",
+          "title": "High without a fix",
+          "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "versions": {
+          "patched": []
+        },
+        "package": {
+          "name": "unfixed",
+          "version": "0.1.0"
+        }
+      },
+      {
+        "advisory": {
+          "id": "RUSTSEC-FIXTURE-0003",
+          "package": "low",
+          "title": "Low with a fix",
+          "cvss": "CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:U/C:N/I:N/A:L"
+        },
+        "versions": {
+          "patched": [">=1.0.1"]
+        },
+        "package": {
+          "name": "low",
+          "version": "1.0.0"
+        }
+      }
+    ]
+  }
+}

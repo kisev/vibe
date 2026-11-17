@@ -3,22 +3,11 @@
 # the current release, point the dev channel at the newest complete dev build,
 # publish the roadmap, copy the repository docs in, and run the Vite build.
 #
-#     scripts/website_build.sh [prod|dev]
+#     scripts/website_build.sh
 #
-# prod (the default) builds the release site into website/dist at /vibe/ with
-# path routing. dev builds the preview into website/dist-dev at /vibe/dev/ with
-# hash routing, so every dev route stays inside its own base: GitHub Pages has
-# one root 404.html, which path routes under a subdirectory cannot use.
+# One build goes into website/dist at /vibe/. The dev channel is not rebuilt:
+# the site's Development page links the files on the `dev` branch on GitHub.
 set -euo pipefail
-
-VARIANT="${1:-prod}"
-case "$VARIANT" in
-prod | dev) ;;
-*)
-    echo "unknown variant: $VARIANT (expected prod or dev)" >&2
-    exit 2
-    ;;
-esac
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT/website"
@@ -38,10 +27,4 @@ uv run ../scripts/roadmap.py
 rm -rf public/docs
 cp -R ../docs public/docs
 
-if [ "$VARIANT" = "dev" ]; then
-    export VITE_SITE_BASE=/vibe/dev/
-    export VITE_SITE_ROUTER=hash
-    pnpm build:dev
-else
-    pnpm build
-fi
+pnpm build

@@ -1,5 +1,9 @@
-# cargo-deny for the server workspace. Run via `task server:deny`. The desktop
-# tree stays locked to upstream pins and is not denied yet; see the change notes.
+# cargo-deny configuration shared by every Cargo workspace. The server keeps
+# `multiple-versions = "deny"`; `task security:deny` runs the desktop, `handoff/
+# wasm` and `handoff/probe` workspaces with `-A duplicate`, because their
+# upstream-pinned trees legitimately carry several versions of a crate.
+# Advisories are cargo-audit's job (`task security:deps`); this file gates
+# licenses, bans and sources.
 [graph]
 targets = [
   { triple = "x86_64-unknown-linux-gnu" },
@@ -25,6 +29,11 @@ allow = [
   "CDLA-Permissive-2.0",
   "MPL-2.0",
   "CC0-1.0",
+  # Reached through the desktop tree now that this config also gates the root
+  # workspace; all three are permissive and appear only in third-party crates.
+  "BSL-1.0",
+  "OpenSSL",
+  "bzip2-1.0.6",
 ]
 confidence-threshold = 0.93
 

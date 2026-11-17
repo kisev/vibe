@@ -2,6 +2,7 @@
 // page webview cannot exist in a browser tab, so this keeps the session record, the allowlist
 // and the blocked registry observable instead of pretending to load a page.
 import { emitMockEvent } from '../event-bus'
+import { DOCUMENTS_FOLDER } from '../state'
 import type { CommandHandlerMap } from '../types'
 
 /** Mirrors the Rust event: the full blocked list, emitted whenever a new host is refused. */
@@ -28,6 +29,21 @@ interface MockSession {
 	index: number
 }
 const sessions = new Map<number, MockSession>()
+
+/** Mirrors the Rust event: one capture's start, stop or failure, filtered by session. */
+const VIDEO_RECORDING_STATE_EVENT = 'video-recording-state'
+const videoSessions = new Map<number, { startedAt: number; path: string }>()
+
+function videoState(session: number) {
+	const capture = videoSessions.get(session)
+	return {
+		session,
+		recording: Boolean(capture),
+		startedAt: capture?.startedAt ?? null,
+		path: capture?.path ?? null,
+		error: null,
+	}
+}
 
 /** The bare lowercase host of a URL, or '' when it does not parse. */
 function hostOf(url: string): string {
@@ -270,5 +286,32 @@ export const meetingHandlers: CommandHandlerMap = {
 
 	meeting_browser_confirm_close: (args) => {
 		sessions.delete(Number(args.session))
+	},
+
+	// --- Video capture ---------------------------------------------------------
+
+	video_capture_status: () => ({ supported: true, backend: 'mock', reason: null }),
+
+	video_recording_state: (args) => videoState(Number(args.session)),
+
+	start_video_recording: (args) => {
+		const session = Number(args.session)
+		if (!sessions.has(session)) throw `[mock-meeting] unknown session ${String(args.session)}`
+		if (!videoSessions.has(session)) {
+			videoSessions.set(session, {
+				startedAt: Date.now(),
+				path: `${DOCUMENTS_FOLDER}/Vibe/Video ${session}.mp4`,
+			})
+		}
+		// Rust reports the new state to every chrome; the mock does the same.
+		emitMockEvent(VIDEO_RECORDING_STATE_EVENT, videoState(session))
+		return videoState(session)
+	},
+
+	stop_video_recording: (args) => {
+		const session = Number(args.session)
+		videoSessions.delete(session)
+		emitMockEvent(VIDEO_RECORDING_STATE_EVENT, videoState(session))
+		return videoState(session)
 	},
 }

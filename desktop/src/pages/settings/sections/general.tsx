@@ -1,6 +1,6 @@
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { Moon, Sun } from 'lucide-react'
+import { Moon, Sun, FileArchive } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
@@ -8,6 +8,8 @@ import { ReactComponent as GithubIcon } from '~/icons/github.svg'
 import { ReactComponent as LinkIcon } from '~/icons/link.svg'
 import * as config from '~/lib/config'
 import { DisplayLanguageInput } from '~/components/display-language-input'
+import { DebugBundleDialog } from '~/components/debug-bundle-dialog'
+import { ReportPreview } from '~/components/report-preview'
 import { Switch } from '~/components/ui/switch'
 import { SettingsGroup, SettingsRow, type SettingsViewModel } from './shared'
 import { UpdateControls } from './updater-controls'
@@ -116,6 +118,7 @@ export function GeneralSection({ vm }: { vm: SettingsViewModel }) {
 					{[
 						{ label: m.projectLink(), icon: LinkIcon, action: () => openUrl(config.aboutURL) },
 						{ label: m.reportIssue(), icon: GithubIcon, action: vm.reportIssue },
+						{ label: m.debugBundle(), icon: FileArchive, action: vm.showBundleContents },
 					].map(({ label, icon: Icon, action }) => (
 						<button
 							key={label}
@@ -128,6 +131,14 @@ export function GeneralSection({ vm }: { vm: SettingsViewModel }) {
 					))}
 				</div>
 			</section>
+
+			<ReportPreview report={vm.issueReport} onClose={vm.closeIssueReport} />
+			<DebugBundleDialog
+				contents={vm.bundleContents}
+				creating={vm.creatingBundle}
+				onClose={vm.closeBundle}
+				onCreate={vm.createBundle}
+			/>
 		</div>
 	)
 }

@@ -1,10 +1,12 @@
 import { AnimatePresence, motion } from 'framer-motion'
+import { invoke } from '@tauri-apps/api/core'
 import { FolderOpen, Globe, Link2, Mic, Plus, Square, Upload, X } from 'lucide-react'
 import { siFacebook, siInstagram, siTiktok, siX, siYoutube } from 'simple-icons'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import AudioDeviceInput from '~/components/audio-device-input'
 import RecordingIndicator from '~/components/recording-feedback'
+import { RecordingDeviceLevels } from '~/components/recording-device-levels'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import { Spinner } from '~/components/ui/spinner'
@@ -37,23 +39,70 @@ function Segment({ active, label, onClick, children }: { active?: boolean; label
 	)
 }
 
+function formatBytes(bytes: number): string {
+	if (bytes < 1024) return `${bytes} B`
+	const units = ['KB', 'MB', 'GB']
+	let value = bytes / 1024
+	let unit = 0
+	while (value >= 1024 && unit < units.length - 1) {
+		value /= 1024
+		unit += 1
+	}
+	return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`
+}
+
 function RecordPanel() {
 	const { recording, preference } = useSession()
+	/** Expected size of an hour of recording, resolved by opening each selected device's format. */
+	const [diskUse, setDiskUse] = useState<number | null>(null)
 
 	useEffect(() => {
 		// The recording hook loads audio devices for this tab only.
 		preference.setHomeTab('record')
 	}, [])
 
+	const selectedNames = recording.selectedDevices.map((device) => device.name)
+	const selectedKey = selectedNames.join('\u0000')
+	// The estimate probes the devices as they are this render; the ref keeps that set available to
+	// the effect without re-running it on every unrelated render (the array is rebuilt each time).
+	const selectedForEstimate = useRef(recording.selectedDevices)
+	selectedForEstimate.current = recording.selectedDevices
+	useEffect(() => {
+		if (recording.isRecording || selectedForEstimate.current.length === 0) {
+			setDiskUse(null)
+			return
+		}
+		let cancelled = false
+		void invoke<number>('estimate_recording_disk_use', { devices: selectedForEstimate.current, seconds: 3600 })
+			.then((bytes) => {
+				if (!cancelled) setDiskUse(bytes)
+			})
+			.catch((error) => {
+				// The estimate is a courtesy; a probe failure must not disturb the recording screen.
+				console.error('estimate_recording_disk_use failed:', error)
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [recording.isRecording, selectedKey])
+
 	if (recording.isRecording) {
+		// A run adopted from another surface may not know its devices; fall back to the configured
+		// set only when this hook actually opened it.
+		const activeNames =
+			recording.recordingDevices.length > 0 ? recording.recordingDevices.map((device) => device.name) : selectedNames
+		const inputNames = recording.inputDevices.map((device) => device.name)
+		const outputNames = recording.outputDevices.map((device) => device.name)
 		return (
 			<div className="flex w-full flex-col items-center gap-4 py-2.5">
 				<RecordingIndicator
 					startedAt={recording.startedAt}
-					microphoneName={recording.inputDevice?.name ?? m.noRecord()}
-					systemName={recording.outputDevice?.name ?? m.noRecord()}
-					sources={[...(recording.inputDevice ? (['microphone'] as const) : []), ...(recording.outputDevice ? (['system'] as const) : [])]}
+					microphoneName={inputNames.length ? inputNames.join(', ') : m.noRecord()}
+					systemName={outputNames.length ? outputNames.join(', ') : m.noRecord()}
+					sources={[...(inputNames.length ? (['microphone'] as const) : []), ...(outputNames.length ? (['system'] as const) : [])]}
 				/>
+				<RecordingDeviceLevels active names={activeNames} />
+				<p className="text-[12px] text-muted-foreground">{m.recordingTrackCount({ count: String(activeNames.length) })}</p>
 				<Button onClick={() => recording.stopRecord()} className="h-10 w-full rounded-xl">
 					<Square className="h-3.5 w-3.5 fill-current" />
 					{m.stopRecording()}
@@ -64,19 +113,19 @@ function RecordPanel() {
 
 	return (
 		// Device labels become eyebrows and the triggers drop to h-10 so the panel stays a compact
-		// tool row instead of a form. Restyled from here to keep AudioDeviceInput's API untouched.
+		// tool row instead of a form.
 		<div
 			className={cn(
-				'flex w-full flex-col gap-5 py-2.5',
+				'flex w-full flex-col gap-4 py-2.5',
 				'[&_label]:text-[11px] [&_label]:font-medium [&_label]:tracking-[0.08em] [&_label]:text-muted-foreground [&_label]:uppercase',
 			)}>
-			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 [&>div]:space-y-1.5 [&_button]:h-10 [&_button]:rounded-xl">
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				<AudioDeviceInput
 					type="input"
 					devices={recording.devices}
-					device={recording.inputDevice}
-					setDevice={recording.setInputDevice}
-					unavailableName={recording.inputUnavailableName}
+					selected={recording.inputDevices}
+					onChange={recording.setInputDevices}
+					unavailableNames={recording.inputUnavailableNames}
 					hiddenNames={recording.hiddenInputDevices}
 					onHide={recording.hideInputDevice}
 					onRestore={recording.restoreInputDevice}
@@ -85,23 +134,31 @@ function RecordPanel() {
 				<AudioDeviceInput
 					type="output"
 					devices={recording.devices}
-					device={recording.outputDevice}
-					setDevice={recording.setOutputDevice}
-					unavailableName={recording.outputUnavailableName}
+					selected={recording.outputDevices}
+					onChange={recording.setOutputDevices}
+					unavailableNames={recording.outputUnavailableNames}
 					hiddenNames={recording.hiddenOutputDevices}
 					onHide={recording.hideOutputDevice}
 					onRestore={recording.restoreOutputDevice}
 					onOpen={() => void recording.refreshDevices()}
 				/>
 			</div>
+			{selectedNames.length > 0 && (
+				<div className="space-y-2 rounded-xl border border-border/60 bg-background/40 p-3">
+					<RecordingDeviceLevels active={false} names={selectedNames} />
+					<div className="flex items-baseline justify-between gap-3 text-[12px] text-muted-foreground">
+						<span>{m.recordingTrackCount({ count: String(selectedNames.length) })}</span>
+						{diskUse !== null && <span>{m.estimatedDiskUse({ size: formatBytes(diskUse) })}</span>}
+					</div>
+				</div>
+			)}
 			<Button
 				onClick={() => recording.startRecord()}
 				disabled={
 					!preference.modelPath ||
-					(!recording.inputDevice &&
-						!recording.outputDevice &&
-						!recording.inputUnavailableName &&
-						!recording.outputUnavailableName)
+					(recording.selectedDevices.length === 0 &&
+						recording.inputUnavailableNames.length === 0 &&
+						recording.outputUnavailableNames.length === 0)
 				}
 				className="h-10 w-full rounded-xl disabled:opacity-40">
 				<Mic className="h-4 w-4" />

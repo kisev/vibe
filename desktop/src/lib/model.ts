@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import * as pathExt from '@tauri-apps/api/path'
 import * as fsExt from '@tauri-apps/plugin-fs'
-import { matchInstalled } from './catalog'
+import { catalogRoleOf, matchInstalled } from './catalog'
 import { beginDownload, downloadName, endDownload } from './downloads'
 import { diarizeModelFilename, embeddingModelFilename, legacyDiarizationFilenames, segmentModelFilename, vadModelFilename, type ModelDownload, type ModelIntegrity } from './config'
 import { lsFiles } from './fs'
@@ -145,7 +145,11 @@ export async function cleanupPartialDownloads(folder?: string): Promise<string[]
 const AUXILIARY_MODEL_FILENAMES = [vadModelFilename, diarizeModelFilename, ...legacyDiarizationFilenames, embeddingModelFilename, segmentModelFilename]
 
 export function isAuxiliaryModelFile(filename: string) {
-	return AUXILIARY_MODEL_FILENAMES.some((auxiliary) => auxiliary.toLowerCase() === filename.toLowerCase())
+	if (AUXILIARY_MODEL_FILENAMES.some((auxiliary) => auxiliary.toLowerCase() === filename.toLowerCase())) return true
+	// Diarization and embedding entries live in the catalog but are never transcription
+	// models: keep them out of the installed-model list whichever of their files is on disk.
+	const role = catalogRoleOf(filename)
+	return role !== undefined && role !== 'asr'
 }
 
 /** Every transcription model in the folder, with truncated or corrupt ones flagged rather than hidden. */

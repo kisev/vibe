@@ -1,0 +1,28 @@
+{
+  "dependencies": [
+    {
+      "name": "example",
+      "version": "1.2.3",
+      "vulns": [
+        {
+          "id": "GHSA-fixture-0001",
+          "fix_versions": ["2.0.0"],
+          "aliases": ["CVE-FIXTURE-0001"],
+          "description": "A fixable advisory"
+        }
+      ]
+    },
+    {
+      "name": "unfixed",
+      "version": "0.1.0",
+      "vulns": [
+        {
+          "id": "GHSA-fixture-0002",
+          "fix_versions": [],
+          "aliases": [],
+          "description": "No fix has been published"
+        }
+      ]
+    }
+  ]
+}

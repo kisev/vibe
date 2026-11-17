@@ -39,7 +39,7 @@ export default function MeetingBrowserRecordGate() {
 	}
 
 	function capturedSources(state: ReturnType<typeof useRecording>): ('microphone' | 'system')[] {
-		return [...(state.inputDevice ? (['microphone'] as const) : []), ...(state.outputDevice ? (['system'] as const) : [])]
+		return [...(state.inputDevices.length > 0 ? (['microphone'] as const) : []), ...(state.outputDevices.length > 0 ? (['system'] as const) : [])]
 	}
 
 	/**
@@ -47,9 +47,16 @@ export default function MeetingBrowserRecordGate() {
 	 * for one started in the main window the fields stay absent so the chrome keeps the shared
 	 * config rather than being told "no device" by a hook that never saw the run.
 	 */
-	function recordedDevices(state: ReturnType<typeof useRecording>): Pick<RecordingStatePayload, 'inputName' | 'outputName'> {
+	function recordedDevices(state: ReturnType<typeof useRecording>): Pick<RecordingStatePayload, 'inputName' | 'outputName' | 'inputNames' | 'outputNames'> {
 		if (!state.isRecording) return {}
-		return { inputName: state.inputDevice?.name ?? null, outputName: state.outputDevice?.name ?? null }
+		const inputNames = state.inputDevices.map((device) => device.name)
+		const outputNames = state.outputDevices.map((device) => device.name)
+		return {
+			inputName: inputNames[0] ?? null,
+			outputName: outputNames[0] ?? null,
+			inputNames,
+			outputNames,
+		}
 	}
 
 	/**

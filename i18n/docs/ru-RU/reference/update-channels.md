@@ -1,4 +1,4 @@
-<!-- source: 63b7a2f2736b -->
+<!-- source: 6c92c3161f29 -->
 
 # Каналы обновлений
 
@@ -6,7 +6,7 @@
 
 | Канал | Файл |
 | --- | --- |
-| Релиз | `https://kisev.github.io/vibe/updater/stable.json` |
+| Release | `https://kisev.github.io/vibe/updater/stable.json` |
 | Beta | `https://kisev.github.io/vibe/updater/beta.json` |
 | Dev | `https://kisev.github.io/vibe/updater/dev.json` |
 
@@ -16,7 +16,7 @@
 
 | Канал | Тег | Ветка | Версия | Что это |
 | --- | --- | --- | --- | --- |
-| Релиз | `vX.Y.Z` | `main` | `X.Y.Z` | Стабильная ветка |
+| Release | `vX.Y.Z` | `main` | `X.Y.Z` | Стабильная ветка |
 | Beta | `vX.Y.Z-rc.<n>` | `main` | `X.Y.Z-rc.<n>` | Кандидат в следующую стабильную версию, публикуемый как предварительный выпуск GitHub |
 | Dev | `dev.<n>` | `dev` | `<config>-dev.<n>.<sha>` | Подвижная сборка ветки `dev` |
 
@@ -24,7 +24,7 @@
 
 ## Откуда берутся манифесты
 
-- **Релиз и beta**: средство обновления Tauri в релизной сборке создаёт `latest.json`. `scripts/channel.py <version> --channel <stable|beta>` скачивает его с `https://github.com/kisev/vibe/releases/download/v<version>/latest.json`, проверяет версию и записывает `website/public/updater/<channel>.json`. Закоммитьте файл в `main`; развёртывание сайта опубликует его.
+- **Release и beta**: средство обновления Tauri в релизной сборке создаёт `latest.json`. `scripts/channel.py <version> --channel <stable|beta>` скачивает его с `https://github.com/kisev/vibe/releases/download/v<version>/latest.json`, проверяет версию и записывает `website/public/updater/<channel>.json`. Закоммитьте файл в `main`; развёртывание сайта опубликует его.
 - **Dev**: `.github/workflows/dev-build.yml` публикует предварительный выпуск с артефактами обновления и `latest.json`. `scripts/dev_manifest.py` читает новейший полный dev-выпуск и записывает `website/public/updater/dev.json`; свежая dev-сборка запускает развёртывание сайта. Если новейший выпуск неполон или вызов API завершается ошибкой, предыдущий `dev.json` остаётся.
 
 `channel.py` отказывается перемещать канал назад и понимает порядок `-rc.<n>`.
@@ -39,8 +39,8 @@
 ## Границы
 
 - Обновление идёт только вперёд. Плохая сборка исправляется выпуском более новой.
-- Установка релиза или beta, выбравшая Dev, видит «Обновлений нет»: каждая dev-сборка ниже уже установленной версии. Переход на ветку dev требует одной ручной установки dev-сборки; после этого канал Dev обновляет её дальше.
-- Установка Beta переходит на финальный релиз переключением на Релиз, где `X.Y.Z` выше своих кандидатов.
+- Установка Release или beta, выбравшая Dev, видит «Обновлений нет»: каждая dev-сборка ниже уже установленной версии. Переход на ветку dev требует одной ручной установки dev-сборки; после этого канал Dev обновляет её дальше.
+- Установка Beta переходит на финальный релиз переключением на Release, где `X.Y.Z` выше своих кандидатов.
 - Приложения, собранные до появления файлов каналов (линейка 3.x от upstream), по-прежнему читают тот выпуск GitHub, который помечен как «latest». Именно `gh release edit --latest` доставляется им, и запускается он последним.
 
-См. [Публикация релиза](../how-to/publish-a-release.md) и [Создание dev-сборки](../how-to/cut-a-dev-build.md) для процедур, а [объяснение](../explanation/update-channels.md) — о том, почему ветки и суффиксы устроены именно так.
+См. [Публикация релиза](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) и [Создание dev-сборки](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md) для процедур, а [объяснение](../explanation/update-channels-design.md) — о том, почему ветки и суффиксы устроены именно так.

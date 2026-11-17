@@ -173,6 +173,34 @@
       }
     },
     {
+      "id": "nemotron-3-diarization",
+      "name": "NVIDIA Nemotron-3-Diarization Q8_0",
+      "description": "NVIDIA's speaker-diarization model for meetings: up to 8 speakers, including overlapping speech. The default diarization model.",
+      "repository": "vibe-app/nemotron-3-diarization-gguf",
+      "revision": "d14499eb418d31d9a6d02f585705d4787f42243d",
+      "license": "other",
+      "family": "nemotron_diarize",
+      "parameters": "99.2M",
+      "languages": [],
+      "capabilities": {
+        "streaming": false,
+        "translate": false,
+        "languageDetection": false,
+        "timestamps": false
+      },
+      "quant": "Q8_0",
+      "role": "diarize",
+      "curated": false,
+      "minEngine": "0.2.4",
+      "files": {
+        "Q8_0": {
+          "filename": "nemotron-3-diarization-Q8_0.gguf",
+          "size": 108541632,
+          "sha256": "a25f026847d765c8661fd5095c73a0e5f20d310dcb8249c654e3828592a2fc73"
+        }
+      }
+    },
+    {
       "id": "nvidia-titanet-large",
       "name": "NVIDIA TitaNet-Large (speaker embedding)",
       "description": "Local voice-print embeddings for speaker memory: 192-dimensional vectors over 16 kHz audio, validated on Russian and English",

@@ -47,3 +47,17 @@ If a device disappears while recording, its track SHALL end, the other devices S
 
 - **WHEN** one input device disconnects
 - **THEN** its track stops with a warning and the remaining devices complete the recording
+
+### Requirement: A running recording stays reachable
+
+While a recording runs the app SHALL keep it reachable from every main-window view: transcribing an existing recording, opening a transcript or changing the panel SHALL NOT end the recording, and the person SHALL be able to return to the recording status with its elapsed time and stop control.
+
+#### Scenario: Transcribing an existing recording while recording
+
+- **WHEN** the person starts a transcription of an existing file while a new recording is running
+- **THEN** the transcription runs and the recording continues, with its status still reachable
+
+#### Scenario: Returning to the recording
+
+- **WHEN** the person leaves the recording status view and comes back
+- **THEN** the view shows the same running recording with its elapsed time and a working stop control

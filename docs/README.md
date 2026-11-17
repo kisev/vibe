@@ -23,6 +23,9 @@ Repository documentation is organized by [Diátaxis](https://diataxis.fr/): ever
 | [Add a translation](how-to/add-a-translation.md) | Add a locale and keep desktop, website, changelog, and docs catalogs complete |
 | [Troubleshoot a crash](how-to/troubleshoot-a-crash.md) | Collect logs and diagnostics for a bug report |
 | [Use the meeting browser](how-to/use-the-meeting-browser.md) | Open a call in Vibe, record it, and manage the allowlist |
+| [Let Vibe offer to record a call](how-to/detect-a-meeting.md) | Notice a desktop call and tune when the offer appears |
+| [Record a meeting from several devices](how-to/record-a-meeting.md) | Capture multiple microphones and loopbacks, and understand the per-device tracks |
+| [Work with meeting variants](how-to/work-with-meeting-variants.md) | Re-run, switch, compare, and delete transcriptions of one meeting |
 | [Sync upstream](how-to/sync-upstream.md) | Fetch upstream branches and tags without colliding with the fork's history |
 | [Cut a dev build](how-to/cut-a-dev-build.md) | Tag `dev.<n>` on the `dev` branch and publish the dev release |
 | [Publish a release](how-to/publish-a-release.md) | Cut a release candidate, promote a stable release, and point a channel at it |

@@ -10,6 +10,7 @@ Recording picks exactly one input and one output device. In practice a meeting i
 - Each recording keeps a mixed track for transcription and one track per device for review, in the project folder.
 - The pickers become multi-select, and the recording screen shows which devices are active, with a level per device, before and during the recording.
 - A device that disappears mid-recording ends its own track and leaves the others running, with a visible warning.
+- A running recording stays reachable while the person transcribes an existing recording or moves around the app; its status is never lost and returning to it restores the elapsed time and the stop control.
 - The mixed track feeds transcription exactly as today; the per-device tracks are kept for the person and for later re-processing.
 
 ## Capabilities

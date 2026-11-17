@@ -4,17 +4,15 @@ import NumberField from '~/components/number-field'
 import { Switch } from '~/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
 import { IconAction, SettingsGroup, SettingsRow, rowControlClass, type SettingsViewModel } from './shared'
-import { ModelsCatalogSection } from './models-catalog'
+import { ModelsAsrSection } from './models-catalog'
 import { ModelsComparisonSection } from './models-comparison'
-import { SpeakerEmbeddingModelGroup, SpeakerSeparationModelGroup } from './models-speaker'
+import { ModelsDiarizationSection, ModelsVoiceProfilesSection } from './models-speaker'
 import { getModelDisplayName } from '~/lib/model'
 
 /**
- * The models settings: hardware knobs and corrupt-file recovery, the auxiliary
- * speaker-separation model, then the comparison lab, then the catalog section
- * that carries everything about choosing, installing and selecting models
- * (installed entries included, highlighted and sorted first). The catalog ends
- * the page — it is the long list, and nothing should sit below it.
+ * The models settings: hardware knobs and corrupt-file recovery above three
+ * role sections — speech to text, diarization, and voice profiles — each with
+ * its own compact catalog and active selection, then the comparison lab.
  */
 export function ModelsSection({ vm }: { vm: SettingsViewModel }) {
 	return (
@@ -73,10 +71,11 @@ export function ModelsSection({ vm }: { vm: SettingsViewModel }) {
 				</SettingsGroup>
 			)}
 
-			<SpeakerSeparationModelGroup />
-			<SpeakerEmbeddingModelGroup />
+			<ModelsAsrSection vm={vm} />
+			<ModelsDiarizationSection />
+			<ModelsVoiceProfilesSection />
+			<p className="px-1 text-xs text-muted-foreground">{m.modelsChoiceGlobal()}</p>
 			<ModelsComparisonSection vm={vm} />
-			<ModelsCatalogSection vm={vm} />
 		</div>
 	)
 }

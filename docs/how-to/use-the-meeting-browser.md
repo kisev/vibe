@@ -18,11 +18,24 @@ Clicking an https link in Chrome, Edge, or Firefox still opens that browser. Vib
 1. Press **Record this call** in the window's chrome before or during the call.
 1. Stop from the chrome or from the main window.
 
-Recording is manual; a meeting window never starts recording on its own. The recorder captures the configured microphone and, when enabled, the system-audio loopback, so both sides of the call are recorded.
+Recording is manual; a meeting window never starts recording on its own. The recorder captures every configured microphone and, when enabled, every system-audio loopback, so both sides of the call are recorded. See [Record a meeting from several devices](record-a-meeting.md) for combining devices and for the tracks a recording keeps.
 
-The microphone and speaker pickers in the chrome change the same devices the main window uses, so a call can be routed without leaving it. While a recording runs they are disabled and name the devices it is capturing; a source the run does not capture reads **None**.
+The microphone and speaker pickers in the chrome change the same devices the main window uses, so a call can be routed without leaving it. Choosing a device adds it to the captured set and choosing it again removes it. While a recording runs they are disabled and name the devices it is capturing; a source the run does not capture reads **None**.
 
 Closing the window while recording asks whether to stop or keep recording in the background.
+
+## Record the window as video
+
+The bar's **Video** action captures the content window's picture, so a shared slide deck or a demo survives the call alongside the voices. It can run with the audio recorder or on its own.
+
+1. Press **Video** in the chrome before or during the call.
+1. Press **Stop video**, stop the audio recording, or close the window to finish the file.
+
+The MP4 is written locally in the projects folder (the same place meetings are saved) and nothing leaves the device. Capture uses the platform's own compositor — `gdigrab` on Windows, X11 `x11grab` on Linux, `avfoundation` on macOS — so no page code or browser permission is involved.
+
+If the platform offers no capture backend, the action is disabled and explains why: Wayland sessions do not expose window capture to ffmpeg, and a missing ffmpeg install disables video on every platform. A capture that fails reports the backend's error in the bar instead of writing an empty file. On macOS, `avfoundation` records the display and crops it to the window, so a window moved to a second display may need the display's coordinates rather than a window ID.
+
+The transcription path is untouched: video is an extra file beside the meeting, not a second audio source.
 
 ## Allow the sites you use
 

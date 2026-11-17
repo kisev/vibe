@@ -151,17 +151,40 @@ export function mergeCatalogs(handy: CatalogData, vibe: { schema: number; models
 export const CATALOG: CatalogData = mergeCatalogs(handyFile as unknown as CatalogData, vibeFile as unknown as { schema: number; models: CatalogModel[] })
 
 /**
- * ASR entries for the settings catalog — only what the bundled engine can load.
- * The catalog is a chooser of models that work here, not an archive: legacy
- * `.bin` containers and families ahead of the engine are filtered out (they
- * stay in the data; the docs generator and tests see the same filter).
+ * Entries of one role the bundled engine can load. The catalog is a chooser of
+ * models that work here, not an archive: legacy `.bin` containers and families
+ * ahead of the engine are filtered out (they stay in the data; the docs
+ * generator and tests see the same filter).
  */
-export function asrCatalog(catalog: CatalogData = CATALOG): CatalogModel[] {
+export function roleCatalog(role: CatalogModel['role'], catalog: CatalogData = CATALOG): CatalogModel[] {
 	return catalog.models.filter((model) => {
-		if (model.role !== 'asr') return false
+		if (model.role !== role) return false
 		if (!engineAtLeast(model.minEngine)) return false
 		return Object.values(model.files).every((file) => file.filename.endsWith('.gguf'))
 	})
+}
+
+/** ASR entries for the speech-to-text section of the models page. */
+export function asrCatalog(catalog: CatalogData = CATALOG): CatalogModel[] {
+	return roleCatalog('asr', catalog)
+}
+
+/** Diarization entries for the speaker-turns section of the models page. */
+export function diarizeCatalog(catalog: CatalogData = CATALOG): CatalogModel[] {
+	return roleCatalog('diarize', catalog)
+}
+
+/** Embedding entries behind voice profiles. */
+export function embeddingCatalog(catalog: CatalogData = CATALOG): CatalogModel[] {
+	return roleCatalog('embedding', catalog)
+}
+
+/** The role of the catalog entry that publishes a file name, if any. */
+export function catalogRoleOf(filename: string, catalog: CatalogData = CATALOG): CatalogModel['role'] | undefined {
+	for (const model of catalog.models) {
+		if (Object.values(model.files).some((file) => file.filename === filename)) return model.role
+	}
+	return undefined
 }
 
 /** The catalog entry an installed model file matches, by file name. */

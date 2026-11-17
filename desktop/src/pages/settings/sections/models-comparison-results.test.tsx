@@ -126,6 +126,19 @@ describe('comparison results', () => {
 		expect(within(beta).getByText('hello there')).toBeTruthy()
 	})
 
+	it('states beside the time whether the run included a model load', () => {
+		renderResults([
+			run('Alpha', { residency: 'loaded' }),
+			run('Beta', { residency: 'resident' }),
+			run('Gamma'),
+		])
+
+		expect(within(screen.getByRole('region', { name: 'Alpha' })).getByText(m.compareTimingLoaded())).toBeTruthy()
+		expect(within(screen.getByRole('region', { name: 'Beta' })).getByText(m.compareTimingResident())).toBeTruthy()
+		// No answer at all is its own state, not an implied load or skip.
+		expect(within(screen.getByRole('region', { name: 'Gamma' })).getByText(m.compareTimingUnknown())).toBeTruthy()
+	})
+
 	it('keeps every transcript in its own scroll region under a header that reserves the close control', () => {
 		renderResults([run('Alpha', { segments: [{ start: 0, stop: 1, text: 'hello world' }] })])
 

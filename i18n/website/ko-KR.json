@@ -122,6 +122,20 @@
   "roadmap-note": "이 변경 사항은 계획된 것으로 아직 출시되지 않았습니다. 목록은 저장소의 아카이브되지 않은 OpenSpec 제안에서 생성됩니다.",
   "roadmap-empty": "아직 기록된 예정 변경 사항이 없습니다.",
   "roadmap-load-failed": "로드맵을 불러오지 못했습니다.",
-  "dev-preview-banner": "개발 미리보기 — dev 브랜치에서 빌드되었습니다.",
-  "dev-preview-link": "릴리스 사이트 열기"
+  "development": "Development",
+  "development-changelog-description": "The notes for the next release, written as changes land on the branch.",
+  "development-changelog-title": "Unreleased changelog",
+  "development-commits-description": "What landed on the branch most recently.",
+  "development-commits-title": "Recent commits",
+  "development-description": "What the dev branch holds right now. These links open GitHub, so they show the branch's current content without a site deploy.",
+  "development-eyebrow": "Development channel",
+  "development-manifest-description": "The dev channel's updater manifest, generated from the newest complete dev build.",
+  "development-manifest-title": "Dev updater manifest",
+  "development-note": "Nothing here is built or deployed by this site. A change pushed to dev is visible as soon as it lands.",
+  "development-openspec-description": "The active proposals behind the roadmap, in the repository.",
+  "development-openspec-title": "OpenSpec changes",
+  "license": "License",
+  "menu": "Menu",
+  "navigation": "Navigation",
+  "contact": "Contact"
 }

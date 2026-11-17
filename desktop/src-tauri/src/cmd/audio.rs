@@ -1,22 +1,18 @@
+use crate::cmd::audio_capture::{build_input_stream, wav_spec_from_config, StreamHandle, WavWriterHandle};
+use crate::cmd::audio_levels::{level_device_for, LevelMeter};
 use crate::ffmpeg::get_vibe_temp_folder;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Device, FromSample, Sample, SizedSample, Stream, SupportedStreamConfig};
+use cpal::{Device, SupportedStreamConfig};
 use eyre::{eyre, Context, ContextCompat, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::fs::File;
-use std::io::BufWriter;
-use std::ops::Mul;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 use tauri::{AppHandle, Emitter, Listener};
 
 use crate::error::{CommandResult, LogError};
 use crate::ffmpeg::{get_local_time, random_string};
-
-type WavWriterHandle = Arc<Mutex<Option<hound::WavWriter<BufWriter<File>>>>>;
 
 /// How many recordings are active. A count, not a flag: `start_record` reserves a slot and its
 /// stop closure releases it, and an older closure cannot clear the count of a newer recording.
@@ -37,13 +33,38 @@ pub fn recording_active() -> bool {
     RECORDING_SESSIONS.load(Ordering::Acquire) > 0
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioDevice {
     pub is_default: bool,
     pub is_input: bool,
+    /// Whether this device can be captured. Inputs always can; an output only through a
+    /// monitor/loopback source, which some platforms and some outputs do not expose.
+    pub supports_loopback: bool,
     pub id: String,
     pub name: String,
+}
+
+#[cfg(windows)]
+fn outputs_support_loopback(_device: &Device, _is_default_output: bool) -> bool {
+    // WASAPI opens a render device as an input stream with AUDCLNT_STREAMFLAGS_LOOPBACK.
+    true
+}
+
+#[cfg(target_os = "macos")]
+fn outputs_support_loopback(_device: &Device, is_default_output: bool) -> bool {
+    // cpal's CoreAudio loopback path builds its aggregate around the default output device only.
+    is_default_output
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn outputs_support_loopback(device: &Device, _is_default_output: bool) -> bool {
+    // ALSA/PulseAudio expose a monitor source only when the sink provides one. Probing the input
+    // side keeps the promise in the picker honest instead of recording silence.
+    device
+        .supported_input_configs()
+        .map(|mut configs| configs.next().is_some())
+        .unwrap_or(false)
 }
 
 #[tauri::command]
@@ -68,10 +89,12 @@ pub fn get_audio_devices() -> CommandResult<Vec<AudioDevice>> {
         let name = device.description()?.to_string();
         let is_default_in = default_in.as_ref().is_ok_and(|d| d == &name);
         let is_default_out = default_out.as_ref().is_ok_and(|d| d == &name);
+        let is_input = device.supports_input();
 
         let audio_device = AudioDevice {
             is_default: is_default_in || is_default_out,
-            is_input: device.supports_input(),
+            is_input,
+            supports_loopback: is_input || outputs_support_loopback(&device, is_default_out),
             id: device_index.to_string(),
             name,
         };
@@ -81,124 +104,115 @@ pub fn get_audio_devices() -> CommandResult<Vec<AudioDevice>> {
     Ok(audio_devices)
 }
 
-struct StreamHandle(Stream);
-unsafe impl Send for StreamHandle {}
-unsafe impl Sync for StreamHandle {}
-
-/// At most ~10 `record_level` events per second per source reach the webview.
-const LEVEL_EMIT_INTERVAL_MS: u64 = 100;
-/// Peak is taken from every Nth sample — plenty for a meter, and keeps the callback cheap.
-const LEVEL_SAMPLE_STRIDE: usize = 4;
-
-/// Which captured source a level belongs to. Input devices are the microphone, output devices
-/// (loopback) are the system audio; the UI keeps one meter per tag.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RecordLevelDevice {
-    Microphone,
-    System,
+/// One selected device that could not be opened, reported before the recording starts.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingDeviceFailure {
+    pub id: String,
+    pub name: String,
+    pub reason: String,
 }
 
-/// Payload of the app-wide `record_level` event: that source's own peak, ~10 times per second.
-#[derive(Clone, Copy, Debug, Serialize)]
-pub struct RecordLevelPayload {
-    pub device: RecordLevelDevice,
-    pub level: f32,
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ValidateRecordingDevicesResponse {
+    pub failed: Vec<RecordingDeviceFailure>,
 }
 
-fn level_device_for(is_input: bool) -> RecordLevelDevice {
-    if is_input {
-        RecordLevelDevice::Microphone
+/// Open every selected device and report the ones that fail, so the recording screen can name
+/// and exclude them instead of starting a run that silently misses a voice.
+#[tauri::command]
+pub fn validate_recording_devices(devices: Vec<AudioDevice>) -> CommandResult<ValidateRecordingDevicesResponse> {
+    let host = cpal::default_host();
+    let mut failed = Vec::new();
+    for device in devices {
+        if let Err(error) = open_device(&host, &device) {
+            failed.push(RecordingDeviceFailure {
+                id: device.id,
+                name: device.name,
+                reason: format!("{error:#}"),
+            });
+        }
+    }
+    Ok(ValidateRecordingDevicesResponse { failed })
+}
+
+/// Bytes a recording of `seconds` would occupy: every track at its native format plus one mix of
+/// the largest track's size. The estimate is shown before the run, so a full disk is noticed early.
+#[tauri::command]
+pub fn estimate_recording_disk_use(devices: Vec<AudioDevice>, seconds: u64) -> CommandResult<u64> {
+    let host = cpal::default_host();
+    let mut tracks_bytes = 0u64;
+    let mut largest_track = 0u64;
+    for device in devices.iter() {
+        let Ok((_, config)) = open_device(&host, device) else {
+            continue;
+        };
+        let bytes = seconds
+            .saturating_mul(config.sample_rate() as u64)
+            .saturating_mul(config.channels() as u64)
+            .saturating_mul(config.sample_format().sample_size() as u64);
+        tracks_bytes = tracks_bytes.saturating_add(bytes);
+        largest_track = largest_track.max(bytes);
+    }
+    Ok(tracks_bytes.saturating_add(largest_track))
+}
+
+/// Resolve a selected device to cpal's device by its stable name, falling back to the enumeration
+/// index the frontend captured. Names survive a replug that renumbers every id.
+fn find_device(host: &cpal::Host, audio_device: &AudioDevice) -> Result<Device> {
+    if let Ok(devices) = host.devices() {
+        for device in devices {
+            let matches = device
+                .description()
+                .map(|description| description.to_string() == audio_device.name)
+                .unwrap_or(false);
+            if matches {
+                return Ok(device);
+            }
+        }
+    }
+    let device_id: usize = audio_device.id.parse().context("Failed to parse device ID")?;
+    host.devices()?.nth(device_id).context("Failed to get device by ID")
+}
+
+/// Resolve a selected device to cpal's device and its native stream config.
+fn open_device(host: &cpal::Host, audio_device: &AudioDevice) -> Result<(Device, SupportedStreamConfig)> {
+    let device = find_device(host, audio_device)?;
+    if audio_device.is_input {
+        let config = device.default_input_config().context("Failed to get default input config")?;
+        Ok((device, config))
     } else {
-        RecordLevelDevice::System
+        get_output_device_and_config(host, audio_device, device)
     }
 }
 
-/// One per capture stream, so each source keeps its own peak and throttle clock (no max across
-/// devices). Events are emitted app-wide, not to `main`, so the browser chrome can read them too.
-///
-/// Everything here is atomic and allocation-free at sample rate: the audio callback only does a
-/// few relaxed loads/stores, and once per 100ms also performs the (non-blocking) `emit`.
-struct LevelMeter {
-    app_handle: AppHandle,
-    device: RecordLevelDevice,
-    started_at: Instant,
-    /// Max level seen since the last emit, stored as `f32::to_bits` (monotonic for +0.0..=1.0).
-    peak_bits: AtomicU32,
-    last_emit_ms: AtomicU64,
+/// A track that is still being written. The writer is shared with the stream callback and is
+/// finalized either by the stop path or, for a lost device, by the stream's error callback.
+struct LiveTrack {
+    name: String,
+    path: PathBuf,
+    writer: WavWriterHandle,
+    samples: Arc<AtomicU64>,
+    truncated: Arc<AtomicBool>,
+    stream: Option<StreamHandle>,
 }
 
-impl LevelMeter {
-    fn new(app_handle: AppHandle, device: RecordLevelDevice) -> Self {
-        Self {
-            app_handle,
-            device,
-            started_at: Instant::now(),
-            peak_bits: AtomicU32::new(0),
-            last_emit_ms: AtomicU64::new(0),
-        }
-    }
-
-    /// Accumulate one buffer's peak and emit if the throttle window elapsed.
-    fn push(&self, peak: f32) {
-        self.peak_bits.fetch_max(peak.to_bits(), Ordering::Relaxed);
-
-        let now_ms = self.started_at.elapsed().as_millis() as u64;
-        let last_ms = self.last_emit_ms.load(Ordering::Relaxed);
-        if now_ms.saturating_sub(last_ms) < LEVEL_EMIT_INTERVAL_MS {
-            return;
-        }
-        // A meter belongs to one stream, but keep the CAS so a re-entrant callback can never
-        // double-emit a window.
-        if self
-            .last_emit_ms
-            .compare_exchange(last_ms, now_ms, Ordering::Relaxed, Ordering::Relaxed)
-            .is_err()
-        {
-            return;
-        }
-        let level = f32::from_bits(self.peak_bits.swap(0, Ordering::Relaxed)).clamp(0.0, 1.0);
-        self.app_handle
-            .emit(
-                "record_level",
-                RecordLevelPayload {
-                    device: self.device,
-                    level,
-                },
-            )
-            .ok();
-    }
+/// A finalized per-device track, ready to be mixed and published.
+struct CapturedTrack {
+    name: String,
+    path: PathBuf,
+    samples: u64,
+    truncated: bool,
 }
 
-/// Peak magnitude of a buffer, normalized to 0..1.
-fn buffer_peak<T>(input: &[T]) -> f32
-where
-    T: Sample,
-    f32: FromSample<T>,
-{
-    let mut peak = 0.0f32;
-    for &sample in input.iter().step_by(LEVEL_SAMPLE_STRIDE) {
-        let value = f32::from_sample(sample).abs();
-        if value > peak {
-            peak = value;
-        }
-    }
-    peak.min(1.0)
-}
-
-fn best_raw_capture(wav_paths: &[(PathBuf, u32)]) -> Option<PathBuf> {
-    wav_paths
+/// The capture with the most samples, used as the mix fallback when ffmpeg fails.
+fn best_captured_index(tracks: &[CapturedTrack]) -> Option<usize> {
+    tracks
         .iter()
-        .max_by_key(|(_, samples)| *samples)
-        .map(|(path, _)| path.clone())
-}
-
-fn remove_recording_intermediates(paths: impl IntoIterator<Item = PathBuf>, keep: &PathBuf) {
-    for path in paths {
-        if path != *keep && path.exists() {
-            std::fs::remove_file(path).map_err(|e| eyre!("{e:?}")).log_error();
-        }
-    }
+        .enumerate()
+        .max_by_key(|(_, track)| track.samples)
+        .map(|(index, _)| index)
 }
 
 #[tauri::command]
@@ -218,99 +232,194 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
     }
     let host = cpal::default_host();
 
-    let mut wav_paths: Vec<(PathBuf, u32)> = Vec::new();
-    let mut stream_handles = Vec::new();
-    let mut stream_writers = Vec::new();
+    let mut live_tracks: Vec<LiveTrack> = Vec::new();
+    let mut failed_devices: Vec<String> = Vec::new();
 
-    for device in devices {
-        tracing::debug!("Recording from device: {}", device.name);
-        tracing::debug!("Device ID: {}", device.id);
+    for (index, audio_device) in devices.iter().enumerate() {
+        tracing::debug!("Recording from device: {} (id {})", audio_device.name, audio_device.id);
 
-        let is_input = device.is_input;
-        let level_device = level_device_for(is_input);
-        let (device, config) = if is_input {
-            let device_id: usize = device.id.parse().context("Failed to parse device ID")?;
-            let dev = host.devices()?.nth(device_id).context("Failed to get device by ID")?;
-            let config = dev.default_input_config().context("Failed to get default input config")?;
-            (dev, config)
-        } else {
-            get_output_device_and_config(&host, &device)?
+        let (device, config) = match open_device(&host, audio_device) {
+            Ok(opened) => opened,
+            Err(error) => {
+                tracing::error!("Could not open '{}': {error:#}", audio_device.name);
+                failed_devices.push(audio_device.name.clone());
+                continue;
+            }
         };
         let spec = wav_spec_from_config(&config);
 
-        let path = get_vibe_temp_folder().join(format!("{}.wav", random_string(10)));
-        tracing::debug!("WAV file path: {:?}", path);
-        wav_paths.push((path.clone(), 0));
+        // One file per device, at its native rate and channel count. The prefix keeps two devices
+        // with the same friendly name apart; the folder move happens in the project save.
+        let stem = crate::cmd::files::sanitize_filename_stem(&audio_device.name);
+        let stem = if stem.is_empty() {
+            format!("device-{}", index + 1)
+        } else {
+            format!("{}-{stem}", index + 1)
+        };
+        let path = crate::cmd::files::available_path(&get_vibe_temp_folder(), &stem, "wav");
+        tracing::debug!("Track file path: {:?}", path);
 
-        let writer = hound::WavWriter::create(path.clone(), spec)?;
-        let writer = Arc::new(Mutex::new(Some(writer)));
-        stream_writers.push(writer.clone());
-        let writer_2 = writer.clone();
+        let writer = match hound::WavWriter::create(path.clone(), spec) {
+            Ok(writer) => Arc::new(Mutex::new(Some(writer))),
+            Err(error) => {
+                tracing::error!("Could not create a track for '{}': {error:#}", audio_device.name);
+                failed_devices.push(audio_device.name.clone());
+                continue;
+            }
+        };
+        let samples = Arc::new(AtomicU64::new(0));
+        let truncated = Arc::new(AtomicBool::new(false));
 
         // One meter per stream: each source emits its own peak under its own throttle clock.
-        let meter = Arc::new(LevelMeter::new(app_handle.clone(), level_device));
-        let stream = build_input_stream(&device, config, writer_2, meter)?;
-        stream.play()?;
+        let meter = Arc::new(LevelMeter::new(
+            app_handle.clone(),
+            level_device_for(audio_device.is_input),
+            audio_device.name.clone(),
+        ));
+
+        // A lost device ends only its own track. The error callback sets the truncated flag,
+        // finalizes the writer (the stop path then finds None) and names the device for the UI;
+        // every other stream keeps running.
+        let lost_writer = writer.clone();
+        let lost_truncated = truncated.clone();
+        let lost_name = audio_device.name.clone();
+        let lost_app = app_handle.clone();
+        let stream = build_input_stream(&device, config, writer.clone(), meter, samples.clone(), move |error| {
+            tracing::error!("Device '{}' stopped delivering audio: {error}", lost_name);
+            lost_truncated.store(true, Ordering::Release);
+            if let Ok(mut guard) = lost_writer.try_lock() {
+                if let Some(writer) = guard.take() {
+                    if let Err(error) = writer.finalize() {
+                        tracing::error!("Could not finalize the track of '{}': {error}", lost_name);
+                    }
+                }
+            }
+            lost_app
+                .emit("record_device_lost", json!({ "name": lost_name }))
+                .map_err(|error| eyre!("{error:?}"))
+                .log_error();
+        });
+
+        let stream = match stream {
+            Ok(stream) => stream,
+            Err(error) => {
+                tracing::error!("Could not build a stream for '{}': {error:#}", audio_device.name);
+                if let Ok(mut guard) = writer.lock() {
+                    if let Some(writer) = guard.take() {
+                        writer.finalize().ok();
+                    }
+                }
+                std::fs::remove_file(&path).ok();
+                failed_devices.push(audio_device.name.clone());
+                continue;
+            }
+        };
+        if let Err(error) = stream.play() {
+            tracing::error!("Could not start the stream for '{}': {error:#}", audio_device.name);
+            if let Ok(mut guard) = writer.lock() {
+                if let Some(writer) = guard.take() {
+                    writer.finalize().ok();
+                }
+            }
+            std::fs::remove_file(&path).ok();
+            failed_devices.push(audio_device.name.clone());
+            continue;
+        }
         tracing::debug!("Stream started playing");
 
-        let stream_handle = Arc::new(Mutex::new(Some(StreamHandle(stream))));
-        stream_handles.push(stream_handle.clone());
-        tracing::debug!("Stream handle created");
+        live_tracks.push(LiveTrack {
+            name: audio_device.name.clone(),
+            path,
+            writer,
+            samples,
+            truncated,
+            stream: Some(StreamHandle(stream)),
+        });
+    }
+
+    if live_tracks.is_empty() {
+        return Err(eyre!("No selected audio device could be opened").into());
     }
     let app_handle_clone = app_handle.clone();
     let stop = std::sync::Mutex::new(Some(move || {
         // The reserved slot is released only when the stop closure finishes (or unwinds).
         let _recording_slot = recording_slot;
-        for (i, stream_handle) in stream_handles.iter().enumerate() {
-            let stream_handle = stream_handle.lock().map_err(|e| eyre!("{:?}", e)).log_error();
-            if let Some(mut stream_handle) = stream_handle {
-                let stream = stream_handle.take();
-                let writer = stream_writers[i].clone();
-                if let Some(stream) = stream {
-                    tracing::debug!("Pausing stream");
-                    stream.0.pause().map_err(|e| eyre!("{:?}", e)).log_error();
-                    tracing::debug!("Finalizing writer");
-                    let writer = writer.lock().expect("lock").take().expect("writer");
-                    let written = writer.len();
-                    wav_paths[i] = (wav_paths[i].0.clone(), written);
-                    writer.finalize().map_err(|e| eyre!("{:?}", e)).log_error();
+
+        let mut captured: Vec<CapturedTrack> = Vec::new();
+        let mut warnings: Vec<String> = Vec::new();
+        for live in live_tracks {
+            if let Some(stream) = live.stream {
+                tracing::debug!("Pausing stream for '{}'", live.name);
+                stream.0.pause().map_err(|error| eyre!("{error:?}")).log_error();
+                drop(stream);
+            }
+            tracing::debug!("Finalizing writer for '{}'", live.name);
+            if let Ok(mut guard) = live.writer.lock() {
+                if let Some(writer) = guard.take() {
+                    if let Err(error) = writer.finalize() {
+                        tracing::error!("Could not finalize the track of '{}': {error}", live.name);
+                    }
                 }
             }
+            let samples = live.samples.load(Ordering::Acquire);
+            let truncated = live.truncated.load(Ordering::Acquire);
+            if samples == 0 {
+                // A stream that delivered nothing is not a track; an empty WAV is not worth keeping.
+                std::fs::remove_file(&live.path).ok();
+                continue;
+            }
+            if truncated {
+                warnings.push(format!("'{}' disconnected; its track ends early", live.name));
+            }
+            captured.push(CapturedTrack {
+                name: live.name,
+                path: live.path,
+                samples,
+                truncated,
+            });
+        }
+        for failed in failed_devices {
+            warnings.push(format!("'{failed}' could not be opened and was left out"));
         }
 
-        let Some(best_raw) = best_raw_capture(&wav_paths) else {
-            tracing::error!("Recording stopped without any capture files");
+        let Some(best_index) = best_captured_index(&captured) else {
+            tracing::error!("Recording stopped without any captured audio");
             app_handle_clone
                 .emit(
                     "record_error",
                     json!({"message": "Recording stopped without any captured audio"}),
                 )
-                .map_err(|e| eyre!("{e:?}"))
+                .map_err(|error| eyre!("{error:?}"))
                 .log_error();
             crate::meeting_prompt::recording_stopped(&app_handle_clone);
             return;
         };
+        let best_raw = captured[best_index].path.clone();
 
-        let (dst, mut warning) = if wav_paths.len() > 1 && wav_paths[0].1 > 0 && wav_paths[1].1 > 0 {
+        // The captured order is the selected order, and the frontend sends inputs before outputs,
+        // so the first track is the first successfully opened input: the master clock. Every other
+        // track is resampled against it by ffmpeg (aresample async) before the sum.
+        let (dst, mut mix_warning) = if captured.len() > 1 {
+            let paths: Vec<PathBuf> = captured.iter().map(|track| track.path.clone()).collect();
             let dst = get_vibe_temp_folder().join(format!("{}.wav", random_string(10)));
-            tracing::debug!("Merging WAV files");
-            match crate::ffmpeg::merge_wav_files(wav_paths[0].0.clone(), wav_paths[1].0.clone(), dst.clone()) {
+            tracing::debug!("Mixing {} tracks", paths.len());
+            match crate::ffmpeg::mix_wav_files(&paths, dst.clone()) {
                 Ok(()) if dst.is_file() => (dst, None),
                 Ok(()) => {
                     std::fs::remove_file(&dst).ok();
-                    let message = "Audio merge produced no output; preserving the best raw capture".to_string();
+                    let message = "Audio mix produced no output; preserving the first track".to_string();
                     tracing::error!("{message}");
-                    (best_raw, Some(message))
+                    (best_raw.clone(), Some(message))
                 }
                 Err(error) => {
                     std::fs::remove_file(&dst).ok();
-                    let message = format!("Audio merge failed; preserving the best raw capture: {error:#}");
+                    let message = format!("Audio mix failed; preserving the first track: {error:#}");
                     tracing::error!("{message}");
-                    (best_raw, Some(message))
+                    (best_raw.clone(), Some(message))
                 }
             }
         } else {
-            (best_raw, None)
+            (best_raw.clone(), None)
         };
 
         tracing::debug!("Emitting record_finish event");
@@ -331,22 +440,57 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
                 };
                 let message = format!("Audio normalization failed; preserving the unnormalized capture: {detail}");
                 tracing::error!("{message}");
-                warning = Some(match warning {
+                mix_warning = Some(match mix_warning {
                     Some(previous) => format!("{previous}; {message}"),
                     None => message,
                 });
 
                 let recovery = crate::cmd::files::available_path(&temp_dir, &recording_stem, "wav");
-                if dst != recovery && std::fs::rename(&dst, &recovery).is_ok() {
-                    recovery
+                // With one device `dst` is the per-device track itself: copy it, never move it, or
+                // the track list would point at a file the recovery pass took away.
+                if dst != recovery {
+                    let dst_is_track = captured.iter().any(|track| track.path == dst);
+                    if dst_is_track {
+                        if std::fs::copy(&dst, &recovery).is_ok() {
+                            recovery
+                        } else {
+                            dst.clone()
+                        }
+                    } else if std::fs::rename(&dst, &recovery).is_ok() {
+                        recovery
+                    } else {
+                        dst.clone()
+                    }
                 } else {
                     dst.clone()
                 }
             }
         };
 
-        let intermediates = wav_paths.into_iter().map(|(path, _)| path).chain(std::iter::once(dst));
-        remove_recording_intermediates(intermediates, &output);
+        // The per-device tracks stay: they are the lossless evidence the mix was built from. Only
+        // the mix intermediate is removed once the final audio exists.
+        if captured.len() > 1 && dst != output && dst != best_raw {
+            std::fs::remove_file(&dst).map_err(|error| eyre!("{error:?}")).log_error();
+        }
+        if let Some(message) = mix_warning {
+            warnings.push(message);
+        }
+        let warning = if warnings.is_empty() {
+            None
+        } else {
+            Some(warnings.join("; "))
+        };
+        let tracks: Vec<_> = captured
+            .iter()
+            .map(|track| {
+                json!({
+                    "path": track.path.to_string_lossy(),
+                    "name": track.name,
+                    "truncated": track.truncated,
+                })
+            })
+            .collect();
+
         app_handle_clone
             .emit(
                 "record_finish",
@@ -354,9 +498,10 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
                     "path": output.to_string_lossy(),
                     "name": output.file_name().map(|n| n.to_str().unwrap_or_default()).unwrap_or_default(),
                     "warning": warning,
+                    "tracks": tracks,
                 }),
             )
-            .map_err(|e| eyre!("{e:?}"))
+            .map_err(|error| eyre!("{error:?}"))
             .log_error();
         crate::meeting_prompt::recording_stopped(&app_handle_clone);
     }));
@@ -379,7 +524,11 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
 }
 
 #[allow(unused_variables)]
-fn get_output_device_and_config(host: &cpal::Host, audio_device: &AudioDevice) -> Result<(Device, SupportedStreamConfig)> {
+fn get_output_device_and_config(
+    host: &cpal::Host,
+    audio_device: &AudioDevice,
+    device: Device,
+) -> Result<(Device, SupportedStreamConfig)> {
     // On macOS, use the default output device directly — cpal's loopback support
     // requires this path to build an input stream from an output device.
     #[cfg(target_os = "macos")]
@@ -390,6 +539,10 @@ fn get_output_device_and_config(host: &cpal::Host, audio_device: &AudioDevice) -
             eyre::bail!("System audio recording permission is required to record system audio; grant it in System Settings → Privacy & Security → Screen & System Audio Recording");
         }
         let device = host.default_output_device().context("Failed to get default output device")?;
+        let default_name = device.description().map(|description| description.to_string()).ok();
+        if default_name.as_deref() != Some(audio_device.name.as_str()) {
+            eyre::bail!("Only the default output device can be captured on macOS");
+        }
         let config = device
             .default_output_config()
             .context("Failed to get default output config")?;
@@ -398,8 +551,6 @@ fn get_output_device_and_config(host: &cpal::Host, audio_device: &AudioDevice) -
 
     #[cfg(not(target_os = "macos"))]
     {
-        let device_id: usize = audio_device.id.parse().context("Failed to parse device ID")?;
-        let device = host.devices()?.nth(device_id).context("Failed to get device by ID")?;
         let config = device
             .default_output_config()
             .context("Failed to get default output config")?;
@@ -407,118 +558,24 @@ fn get_output_device_and_config(host: &cpal::Host, audio_device: &AudioDevice) -
     }
 }
 
-fn build_input_stream_typed<T>(
-    device: &Device,
-    config: SupportedStreamConfig,
-    writer: WavWriterHandle,
-    meter: Arc<LevelMeter>,
-) -> Result<Stream>
-where
-    T: SizedSample + hound::Sample + FromSample<T> + Mul<Output = T> + Copy,
-    f32: FromSample<T>,
-{
-    let stream = device.build_input_stream(
-        config.into(),
-        move |data: &[T], _: &_| {
-            meter.push(buffer_peak(data));
-            write_input_data::<T, T>(data, &writer)
-        },
-        |err| tracing::error!("An error occurred on stream: {}", err),
-        None,
-    )?;
-    Ok(stream)
-}
-
-fn build_input_stream(
-    device: &Device,
-    config: SupportedStreamConfig,
-    writer: WavWriterHandle,
-    meter: Arc<LevelMeter>,
-) -> Result<Stream> {
-    match config.sample_format() {
-        cpal::SampleFormat::I8 => build_input_stream_typed::<i8>(device, config, writer, meter),
-        cpal::SampleFormat::I16 => build_input_stream_typed::<i16>(device, config, writer, meter),
-        cpal::SampleFormat::I32 => build_input_stream_typed::<i32>(device, config, writer, meter),
-        cpal::SampleFormat::F32 => build_input_stream_typed::<f32>(device, config, writer, meter),
-        sample_format => Err(eyre!("Unsupported sample format '{}'", sample_format)),
-    }
-}
-
-fn sample_format(format: cpal::SampleFormat) -> hound::SampleFormat {
-    if format.is_float() {
-        hound::SampleFormat::Float
-    } else {
-        hound::SampleFormat::Int
-    }
-}
-
-fn wav_spec_from_config(config: &cpal::SupportedStreamConfig) -> hound::WavSpec {
-    hound::WavSpec {
-        channels: config.channels() as _,
-        sample_rate: config.sample_rate(),
-        bits_per_sample: (config.sample_format().sample_size() * 8) as _,
-        sample_format: sample_format(config.sample_format()),
-    }
-}
-
-fn write_input_data<T, U>(input: &[T], writer: &WavWriterHandle)
-where
-    T: Sample,
-    U: Sample + hound::Sample + FromSample<T> + Mul<Output = U> + Copy,
-{
-    if let Ok(mut guard) = writer.try_lock() {
-        if let Some(writer) = guard.as_mut() {
-            for &sample in input.iter() {
-                let sample: U = U::from_sample(sample);
-                writer.write_sample(sample).ok();
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{best_raw_capture, buffer_peak, level_device_for, RecordLevelDevice, RecordLevelPayload};
-    use serde_json::json;
+    use super::{best_captured_index, CapturedTrack};
     use std::path::PathBuf;
 
-    #[test]
-    fn recovery_prefers_the_capture_with_the_most_samples() {
-        let captures = vec![(PathBuf::from("short.wav"), 12), (PathBuf::from("long.wav"), 42)];
-        assert_eq!(best_raw_capture(&captures), Some(PathBuf::from("long.wav")));
-        assert_eq!(best_raw_capture(&[]), None);
+    fn track(name: &str, samples: u64) -> CapturedTrack {
+        CapturedTrack {
+            name: name.to_string(),
+            path: PathBuf::from(format!("{name}.wav")),
+            samples,
+            truncated: false,
+        }
     }
 
     #[test]
-    fn input_devices_tag_as_microphone_and_outputs_as_system() {
-        assert_eq!(level_device_for(true), RecordLevelDevice::Microphone);
-        assert_eq!(level_device_for(false), RecordLevelDevice::System);
-    }
-
-    #[test]
-    fn level_payload_serializes_with_its_device_tag() {
-        let mic = RecordLevelPayload {
-            device: RecordLevelDevice::Microphone,
-            level: 0.25,
-        };
-        assert_eq!(
-            serde_json::to_value(mic).expect("serialize"),
-            json!({"device": "microphone", "level": 0.25})
-        );
-
-        let system = RecordLevelPayload {
-            device: RecordLevelDevice::System,
-            level: 0.0,
-        };
-        assert_eq!(
-            serde_json::to_value(system).expect("serialize"),
-            json!({"device": "system", "level": 0.0})
-        );
-    }
-
-    #[test]
-    fn silence_yields_a_zero_peak_and_loudness_is_clamped() {
-        assert_eq!(buffer_peak::<f32>(&[0.0; 8]), 0.0);
-        assert_eq!(buffer_peak::<f32>(&[2.0, -1.0]), 1.0);
+    fn the_mix_fallback_prefers_the_track_with_the_most_samples() {
+        let tracks = vec![track("short", 12), track("long", 42)];
+        assert_eq!(best_captured_index(&tracks), Some(1));
+        assert_eq!(best_captured_index(&[]), None);
     }
 }

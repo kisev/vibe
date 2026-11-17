@@ -25,8 +25,8 @@ interface RecordingShortcutContextValue {
 	isShortcutRecording: boolean
 	/** Epoch ms the shortcut-started recording began; null when idle. */
 	shortcutStartedAt: number | null
-	/** The devices the shortcut-started run records; null for a source it does not capture. */
-	shortcutDevices: { input: string | null; output: string | null } | null
+	/** The devices the shortcut-started run records; empty for a source it does not capture. */
+	shortcutDevices: { input: string[]; output: string[] } | null
 }
 
 const RecordingShortcutContext = createContext<RecordingShortcutContextValue | null>(null)
@@ -49,7 +49,7 @@ export function RecordingShortcutProvider({ children }: { children: ReactNode })
 	const [capturing, setCapturing] = useState(false)
 	const [isShortcutRecording, setIsShortcutRecording] = useState(false)
 	const [shortcutStartedAt, setShortcutStartedAt] = useState<number | null>(null)
-	const [shortcutDevices, setShortcutDevices] = useState<{ input: string | null; output: string | null } | null>(null)
+	const [shortcutDevices, setShortcutDevices] = useState<{ input: string[]; output: string[] } | null>(null)
 	const recordingRef = useRef(false)
 	const normalRecordingActiveRef = useRef(false)
 	const startingRef = useRef(false)
@@ -72,18 +72,16 @@ export function RecordingShortcutProvider({ children }: { children: ReactNode })
 		try {
 			const devices = await invoke<AudioDevice[]>('get_audio_devices')
 			const input = resolveConfiguredSelection(devices, 'input')
-			const microphone = input.device
-			// The output follows the same pin policy as the main window: a user who picked "None"
+			const microphone = input.devices
+			// The outputs follow the same pin policy as the main window: a user who picked "None"
 			// does not want a shortcut capturing their system audio either.
-			const systemAudio = resolveConfiguredSelection(devices, 'output').device
-			if (options.microphone && !microphone) {
+			const systemAudio = resolveConfiguredSelection(devices, 'output').devices
+			if (options.microphone && microphone.length === 0) {
 				throw new Error(input.savedName ? m.pinnedDeviceMissing({ name: input.savedName }) : m.noDefaultMicrophone())
 			}
-			if (options.systemAudio && !systemAudio) throw new Error(m.systemAudioPermissionInfo())
+			if (options.systemAudio && systemAudio.length === 0) throw new Error(m.systemAudioPermissionInfo())
 			if (options.systemAudio && !(await ensureSystemAudioPermission())) return false
-			const selectedDevices = [options.microphone ? microphone : null, options.systemAudio ? systemAudio : null].filter(
-				(device): device is AudioDevice => device != null,
-			)
+			const selectedDevices = [...(options.microphone ? microphone : []), ...(options.systemAudio ? systemAudio : [])]
 			if (selectedDevices.length === 0) throw new Error(m.noDefaultMicrophone())
 			await invoke('start_record', { devices: selectedDevices, recordingName: null })
 			recordingRef.current = true
@@ -93,8 +91,8 @@ export function RecordingShortcutProvider({ children }: { children: ReactNode })
 			// The chrome mirrors the run: it needs the devices this shortcut actually opened,
 			// which need not match the config (system audio is optional here).
 			setShortcutDevices({
-				input: options.microphone ? (microphone?.name ?? null) : null,
-				output: options.systemAudio ? (systemAudio?.name ?? null) : null,
+				input: options.microphone ? microphone.map((device) => device.name) : [],
+				output: options.systemAudio ? systemAudio.map((device) => device.name) : [],
 			})
 			return true
 		} catch (error) {

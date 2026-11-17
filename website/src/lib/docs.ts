@@ -20,7 +20,9 @@ export type Category = (typeof categories)[number]
 
 /**
  * Every page the site shows, in reading order within its category. The slug is
- * the deep-link anchor (`/docs#slug`), so it is unique across all categories.
+ * the deep-link anchor (`/docs#slug`), so it is unique across all categories;
+ * `file` names the Markdown file when it must differ from the anchor (two
+ * Diátaxis pages may share a filename, but not an anchor).
  */
 export const pageOrder = [
 	{ category: 'tutorials', slug: 'install' },
@@ -37,6 +39,7 @@ export const pageOrder = [
 	{ category: 'reference', slug: 'cli' },
 	{ category: 'reference', slug: 'settings' },
 	{ category: 'reference', slug: 'update-channels' },
+	{ category: 'reference', slug: 'meeting-browser-reference', file: 'meeting-browser' },
 	{ category: 'explanation', slug: 'privacy' },
 	{ category: 'explanation', slug: 'engine' },
 	{ category: 'explanation', slug: 'meeting-browser' },
@@ -64,7 +67,7 @@ function pageKey(category: Category, slug: Slug) {
 }
 
 function findPage(category: string | undefined, slug: string | undefined) {
-	return pageOrder.find((page) => page.category === category && page.slug === slug)
+	return pageOrder.find((page) => page.category === category && ('file' in page ? page.file : page.slug) === slug)
 }
 
 function titleOf(markdown: string, fallback: string) {

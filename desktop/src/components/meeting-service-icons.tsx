@@ -1,3 +1,4 @@
+import { Radio, Send, Video, type LucideIcon } from 'lucide-react'
 import { ReactComponent as GoogleMeetMark } from '~/icons/google-meet.svg'
 import { ReactComponent as MicrosoftTeamsMark } from '~/icons/microsoft-teams.svg'
 import { ReactComponent as ZoomMark } from '~/icons/zoom.svg'
@@ -17,6 +18,16 @@ export function MicrosoftTeamsIcon({ className }: IconProps) {
 	return <MicrosoftTeamsMark aria-hidden="true" className={className} />
 }
 
+/**
+ * Services without a vendored brand mark. They are still shown so the settings list is complete;
+ * the glyph is a generic lucide sign of the same kind of app, never a fake logo.
+ */
+const serviceGlyphs: { name: string; Icon: LucideIcon }[] = [
+	{ name: 'Telegram', Icon: Send },
+	{ name: 'Telemost', Icon: Video },
+	{ name: 'Microsoft Stream', Icon: Radio },
+]
+
 export function MeetingServiceIcons({ className, label }: IconProps & { label?: string }) {
 	return (
 		<div className={cn('flex flex-wrap items-center gap-2', className)} aria-label={label}>
@@ -24,6 +35,7 @@ export function MeetingServiceIcons({ className, label }: IconProps & { label?: 
 				{ name: 'Google Meet', Icon: GoogleMeetIcon },
 				{ name: 'Zoom', Icon: ZoomIcon },
 				{ name: 'Microsoft Teams', Icon: MicrosoftTeamsIcon },
+				...serviceGlyphs,
 			].map(({ name, Icon }) => (
 				<span
 					key={name}

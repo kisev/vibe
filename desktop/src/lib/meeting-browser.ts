@@ -2,9 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { message } from '@tauri-apps/plugin-dialog'
 import { m } from '~/paraglide/messages.js'
 import type { AudioDevice } from './audio'
-import { CONFIG_KEYS } from './config-keys'
-import { writeConfig } from './config-store'
-import { resolveConfiguredSelection } from './device-selection'
+import { resolveConfiguredSelection, writeConfiguredDeviceNames } from './device-selection'
 
 /** The Rust-side session record, mirrored for the frontend. */
 export interface BrowserSessionInfo {
@@ -160,17 +158,20 @@ export async function handOffMeetingLaunchArg(raw: string): Promise<boolean> {
 /** Everything a chrome-only picker needs: the device snapshot and the configured selection. */
 export interface RecordingDeviceState {
 	devices: AudioDevice[]
+	/** Every selected input/output; the first of each is kept for compact labels. */
+	inputs: AudioDevice[]
+	outputs: AudioDevice[]
 	input: AudioDevice | null
 	output: AudioDevice | null
-	inputUnavailableName: string | null
-	outputUnavailableName: string | null
+	inputUnavailableNames: string[]
+	outputUnavailableNames: string[]
 	hiddenInputDevices: string[]
 	hiddenOutputDevices: string[]
 }
 
 /**
  * Resolve the configured recording devices exactly like the main recording path: stable device
- * names, the system default when nothing is pinned, and a pinned-but-absent name flagged rather
+ * names, the system default when nothing is pinned, and pinned-but-absent names flagged rather
  * than silently replaced.
  */
 export async function readRecordingDeviceState(): Promise<RecordingDeviceState> {
@@ -179,22 +180,24 @@ export async function readRecordingDeviceState(): Promise<RecordingDeviceState> 
 	const output = resolveConfiguredSelection(devices, 'output')
 	return {
 		devices,
-		input: input.device,
-		output: output.device,
-		inputUnavailableName: input.unavailableName,
-		outputUnavailableName: output.unavailableName,
+		inputs: input.devices,
+		outputs: output.devices,
+		input: input.devices[0] ?? null,
+		output: output.devices[0] ?? null,
+		inputUnavailableNames: input.unavailableNames,
+		outputUnavailableNames: output.unavailableNames,
 		hiddenInputDevices: input.hiddenNames,
 		hiddenOutputDevices: output.hiddenNames,
 	}
 }
 
 /**
- * Persist a picker choice under the same keys and convention the main window uses: an empty name
- * is an explicit "no device", `null` (nothing chosen) writes the same explicit "none". The system
- * default is never written, so `resolveSelection` keeps reading the saved name as a pin.
+ * Persist a picker choice under the same keys and convention the main window uses: an empty list
+ * is an explicit "no device". The system default is never written, so resolution keeps reading a
+ * saved name as a pin.
  */
-export function writeRecordingDeviceSelection(type: 'input' | 'output', name: string | null): void {
-	writeConfig(type === 'input' ? CONFIG_KEYS.inputDeviceName : CONFIG_KEYS.outputDeviceName, name ?? '')
+export function writeRecordingDeviceSelection(type: 'input' | 'output', names: string[]): void {
+	writeConfiguredDeviceNames(type, names)
 }
 
 /** What the main window reports about the recording it owns, for the chrome to mirror. */
@@ -203,6 +206,42 @@ export const RECORDING_STATE_EVENT = 'meeting-browser-recording-state'
 export const RECORDING_TOGGLE_EVENT = 'meeting-browser-recording-toggle'
 /** Ask the main window to repeat its state, for a chrome that mounts while recording. */
 export const RECORDING_STATE_REQUEST_EVENT = 'meeting-browser-recording-state-request'
+
+/** Whether this platform can capture the content window, and the reason when it cannot. */
+export interface VideoCaptureStatus {
+	supported: boolean
+	backend: string | null
+	reason: string | null
+}
+
+/** One session's video capture, mirrored from Rust. */
+export interface VideoRecordingState {
+	session: number
+	recording: boolean
+	/** Epoch ms when the capture began, or null when idle. */
+	startedAt: number | null
+	/** The MP4 being written, present while recording and after a successful stop. */
+	path: string | null
+	/** A failure to show in the bar instead of a recording state. */
+	error: string | null
+}
+
+/** Emitted whenever a capture starts, stops or fails; the chrome filters by session. */
+export const VIDEO_RECORDING_STATE_EVENT = 'video-recording-state'
+
+export const getVideoCaptureStatus = () => invoke<VideoCaptureStatus>('video_capture_status')
+
+export const getVideoRecordingState = (session: number) => invoke<VideoRecordingState>('video_recording_state', { session })
+
+/** Capture the session's content window locally; nothing leaves the device. */
+export const startVideoRecording = (session: number, options: { projectsPath?: string | null; recordingName?: string | null } = {}) =>
+	invoke<VideoRecordingState>('start_video_recording', {
+		session,
+		projectsPath: options.projectsPath ?? null,
+		recordingName: options.recordingName ?? null,
+	})
+
+export const stopVideoRecording = (session: number) => invoke<VideoRecordingState>('stop_video_recording', { session })
 
 export interface RecordingStatePayload {
 	recording: boolean
@@ -217,4 +256,7 @@ export interface RecordingStatePayload {
 	 */
 	inputName?: string | null
 	outputName?: string | null
+	/** Every captured input/output of this run, for a multi-device selection. */
+	inputNames?: string[] | null
+	outputNames?: string[] | null
 }

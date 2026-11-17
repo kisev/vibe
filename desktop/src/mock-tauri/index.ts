@@ -17,6 +17,9 @@ const extraHandlers = {
 	// ever reaches `stop_api_server_process`.
 	update_download: () => undefined,
 	update_install: () => undefined,
+	// The live assistant's CLI adapter, so the browser mock never waits on a real executable.
+	run_assistant_cli: () => 'TOPIC: Mock conversation\nREPLY: Ask about the next step.',
+	cancel_assistant_cli: () => undefined,
 }
 
 // Entry point for browser mock mode. Must run before any app module is imported

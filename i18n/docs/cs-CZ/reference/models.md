@@ -1,8 +1,18 @@
-<!-- source: 0397a625828c -->
+<!-- source: e576a0eaf975 -->
 
 # Modely
 
 Vibe spouští modely GGUF prostřednictvím přibaleného jádra transcribe.cpp. Vyberte jeden z katalogu v **Nastavení → Modely**, nebo vložte přímý odkaz ke stažení z této stránky do nastavení. [Import vlastního modelu](/vibe/docs#use-a-custom-model) se věnuje URL a lokálním souborům.
+
+## Role modelů
+
+Stránka modelů má jednu sekci pro každou roli, každou s vlastním katalogem a jedním aktivním modelem:
+
+- **Řeč na text** — model pro přepis výše. Převádí zvuk na text a je jedinou rolí, kterou používá každá nahrávka.
+- **Diarizace (rozlišení mluvčích)** — určuje, kdo kdy mluvil. NVIDIA Nemotron-3-Diarization Q8_0 zvládá až 8 mluvčích a je výchozí; Streaming Sortformer 4-Speaker v2.1 Q8_0 je alternativa, užitečná na schůzce, kde se Nemotron zhroutí do jediného hlasu. Vybraný model přidává ke každému diarizovanému přepisu štítky mluvčích.
+- **Hlasové profily** — NVIDIA TitaNet-Large mění každý diarizovaný hlas na lokální embedding, takže mluvčího lze jednou pojmenovat a v pozdějších nahrávkách jej rozpoznat. Embedding nikdy neopustí zařízení.
+
+Každá role má právě jeden aktivní model a jeho změna se použije při příštím přepisu bez restartu. Volba je globální pro aplikaci, ne pro jednotlivé nahrávky: každé nové spuštění používá vybrané modely pro řeč na text a diarizaci a paměť hlasů používá vybraný model embeddingu.
 
 ## Dlouhé nahrávky
 

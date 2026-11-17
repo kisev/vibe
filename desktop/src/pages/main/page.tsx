@@ -2,9 +2,11 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import Layout, { SIDEBAR_STORAGE_KEY, TOGGLE_SIDEBAR_EVENT } from '~/components/layout'
+import AssistantDock from './components/assistant-panel'
 import IdleHero from './components/idle-hero'
 import PlayerBar from './components/player-bar'
 import RecentsSidebar from './components/recents-sidebar'
+import RecordingBanner from './components/recording-banner'
 import SessionView from './components/session-view'
 import { SessionProvider, useSession } from './session'
 
@@ -38,15 +40,20 @@ function useSidebarVisible() {
 	return visible
 }
 
-function MainContent() {
-	const { mode, dragging } = useSession()
+export function MainContent() {
+	const { mode, dragging, recording, recordingView } = useSession()
+	// The recorder lives in the provider above this switch. A running recording gets its own pane
+	// on request, and the banner keeps it reachable from every other pane.
+	const showRecording = recordingView && recording.isRecording
+	const showIdle = !showRecording && mode === 'idle'
 
 	return (
 		<div className="relative flex h-full min-h-0 w-full min-w-0 flex-col">
+			<RecordingBanner />
 			<AnimatePresence mode="wait" initial={false}>
-				{mode === 'idle' ? (
+				{showIdle || showRecording ? (
 					<motion.div
-						key="idle"
+						key={showRecording ? 'recording' : 'idle'}
 						exit={{ opacity: 0, y: -8 }}
 						transition={{ duration: 0.15, ease: 'easeOut' }}
 						className="flex min-h-0 flex-1 flex-col">
@@ -62,6 +69,9 @@ function MainContent() {
 					</motion.div>
 				)}
 			</AnimatePresence>
+
+			{/* A reader of the live transcript, not part of the recording path: it never blocks the panes. */}
+			<AssistantDock />
 
 			{/* Dropping onto a running session appends to the queue — say so. */}
 			<AnimatePresence>

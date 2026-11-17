@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
 use std::sync::Mutex;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_store::StoreExt;
@@ -30,10 +30,15 @@ tauri_nspanel::tauri_panel! {
 
 const WINDOW_LABEL: &str = "meeting-prompt";
 const ENABLED_KEY: &str = "recording.meetingDetectionEnabled";
+const DELAY_KEY: &str = "recording.meetingPromptDelaySeconds";
 const EVENT_NAME: &str = "meeting-prompt-state";
 const WIDTH: f64 = 304.0;
 const HEIGHT: f64 = 152.0;
 const MARGIN: f64 = 20.0;
+/// A call that starts with a sound check must not pull a window forward. The prompt appears only
+/// after this many seconds of the same service holding the microphone; the person can tune it.
+const DEFAULT_PROMPT_DELAY_SECS: u64 = 10;
+const MAX_PROMPT_DELAY_SECS: u64 = 120;
 #[cfg(target_os = "macos")]
 const TOP_MARGIN: f64 = 48.0;
 #[cfg(not(target_os = "macos"))]
@@ -51,6 +56,30 @@ pub struct MeetingPromptPayload {
     pub source: Source,
 }
 
+/// What the detector last observed, for the settings diagnostics.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingObservation {
+    pub recording: bool,
+    pub source: Option<Source>,
+    pub approximate: bool,
+    /// Epoch milliseconds, so the renderer formats it in the person's own locale.
+    pub at_ms: u64,
+}
+
+/// Everything the settings need to answer "is detection running, and what did it last see?".
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingDetectionStatus {
+    pub enabled: bool,
+    pub running: bool,
+    /// True where the OS cannot name the process that holds the microphone.
+    pub approximate: bool,
+    pub platform: String,
+    pub last_observation: Option<MeetingObservation>,
+    pub prompt_delay_seconds: u64,
+}
+
 #[derive(Default)]
 struct PromptLogic {
     detected: Option<Source>,
@@ -59,39 +88,129 @@ struct PromptLogic {
     own_recordings: u32,
     /// Last observation, replayed when the in-app session state changes.
     last_state: Option<MeetingState>,
+    last_observation: Option<MeetingObservation>,
+    /// When the current onset was first seen and for which service. The pause is part of the
+    /// state machine, not a UI timer, so a re-detected call does not restart it and a false start
+    /// cancels it outright.
+    pending_since: Option<Instant>,
+    pending_source: Option<Source>,
+    /// The last computed suppression verdict, so a tick does not promote a prompt while Vibe is
+    /// recording or already hosts the call.
+    suppressed: bool,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 impl PromptLogic {
+    #[cfg(test)]
     fn detection(&mut self, state: MeetingState) -> bool {
         self.detection_with(state, IN_APP_SESSION.load(Ordering::SeqCst))
     }
 
     /// [`Self::detection`] with the in-app flag passed in, so the suppression rule is testable
-    /// without writing the process-wide state other tests in this module run against.
+    /// without writing the process-wide state other tests in this module run against. A zero pause
+    /// keeps the historical immediate behaviour for tests.
+    #[cfg(test)]
     fn detection_with(&mut self, state: MeetingState, in_app: bool) -> bool {
+        self.detection_at(&state, in_app, Instant::now(), Duration::ZERO)
+    }
+
+    /// Fold one detector observation in, applying the configurable pause before the prompt is
+    /// allowed to show. Returns whether the visible prompt changed.
+    fn detection_at(&mut self, state: &MeetingState, in_app: bool, now: Instant, delay: Duration) -> bool {
         let before = self.current.clone();
         self.last_state = Some(state.clone());
+        // Keep the last *meeting* observation rather than the last poll: after the call ends, the
+        // useful diagnostic is "saw Zoom at 14:03", not "at 14:40 nothing was using the mic".
+        if state.recording {
+            self.last_observation = Some(MeetingObservation {
+                recording: state.recording,
+                source: state.source,
+                approximate: state.approximate,
+                at_ms: now_ms(),
+            });
+        }
         if !state.recording {
             self.detected = None;
             self.current = None;
             self.dismissed = false;
-        } else {
-            self.detected = state.source;
-            if self.own_recordings > 0 {
-                self.dismissed = true;
+            self.pending_since = None;
+            self.pending_source = None;
+            self.suppressed = false;
+            return before != self.current;
+        }
+
+        self.detected = state.source;
+        if self.own_recordings > 0 {
+            self.dismissed = true;
+        }
+        self.suppressed = self.dismissed || self.own_recordings > 0 || in_app;
+        if self.suppressed {
+            // Hiding the offer is immediate. A dismissal or Vibe's own recording also cancels the
+            // pause; an in-app browser window does not — when it closes, a call that has already
+            // outlived the pause can show its offer again without waiting another full pause.
+            self.current = None;
+            if self.dismissed || self.own_recordings > 0 {
+                self.pending_since = None;
+                self.pending_source = None;
             }
-            self.current = self
-                .detected
-                .filter(|_| !self.dismissed && self.own_recordings == 0 && !in_app)
-                .map(|source| MeetingPromptPayload { source });
+            return before != self.current;
+        }
+
+        let Some(source) = state.source else {
+            self.current = None;
+            self.pending_since = None;
+            self.pending_source = None;
+            return before != self.current;
+        };
+        // Already offering this service: re-detection must not stack a second offer.
+        if self.current.as_ref().is_some_and(|payload| payload.source == source) {
+            return false;
+        }
+        // The same onset keeps its original clock; a different service restarts the pause.
+        if self.pending_source != Some(source) {
+            self.pending_source = Some(source);
+            self.pending_since = Some(now);
+        }
+        let Some(since) = self.pending_since else {
+            return before != self.current;
+        };
+        if now.saturating_duration_since(since) >= delay {
+            self.current = Some(MeetingPromptPayload { source });
+            self.pending_since = None;
+            self.pending_source = None;
         }
         before != self.current
+    }
+
+    /// Promote a pending offer whose pause has elapsed without a new detector observation.
+    fn tick(&mut self, now: Instant, delay: Duration) -> bool {
+        if self.current.is_some() || self.suppressed {
+            return false;
+        }
+        let (Some(source), Some(since)) = (self.detected, self.pending_since) else {
+            return false;
+        };
+        if self.pending_source != Some(source) || now.saturating_duration_since(since) < delay {
+            return false;
+        }
+        self.current = Some(MeetingPromptPayload { source });
+        self.pending_since = None;
+        self.pending_source = None;
+        true
     }
 
     fn dismiss(&mut self) -> bool {
         if self.detected.is_some() {
             self.dismissed = true;
         }
+        self.pending_since = None;
+        self.pending_source = None;
         self.current.take().is_some()
     }
 
@@ -100,6 +219,9 @@ impl PromptLogic {
         if self.detected.is_some() {
             self.dismissed = true;
         }
+        self.suppressed = true;
+        self.pending_since = None;
+        self.pending_source = None;
         self.current.take().is_some()
     }
 
@@ -113,6 +235,9 @@ impl PromptLogic {
         self.detected = None;
         self.current = None;
         self.dismissed = false;
+        self.pending_since = None;
+        self.pending_source = None;
+        self.suppressed = false;
     }
 }
 
@@ -157,6 +282,21 @@ fn is_enabled(app: &tauri::AppHandle) -> bool {
         .and_then(|store| store.get(ENABLED_KEY))
         .and_then(|value| value.as_bool())
         .unwrap_or(false)
+}
+
+/// The configured pause, clamped to the range Settings offers. A missing or malformed value falls
+/// back to ten seconds instead of failing detection.
+fn prompt_delay_seconds(app: &tauri::AppHandle) -> u64 {
+    app.store(STORE_FILENAME)
+        .ok()
+        .and_then(|store| store.get(DELAY_KEY))
+        .and_then(|value| value.as_u64())
+        .unwrap_or(DEFAULT_PROMPT_DELAY_SECS)
+        .min(MAX_PROMPT_DELAY_SECS)
+}
+
+fn prompt_delay(app: &tauri::AppHandle) -> Duration {
+    Duration::from_secs(prompt_delay_seconds(app))
 }
 
 fn create_window(app: &tauri::AppHandle) -> Result<WebviewWindow, String> {
@@ -276,8 +416,32 @@ fn show_state(app: &tauri::AppHandle, state: MeetingPromptPayload) -> Result<(),
     window.emit(EVENT_NAME, state).map_err(|error| error.to_string())
 }
 
-fn apply_detection(app: &tauri::AppHandle, state: MeetingState) {
-    tracing::debug!(recording = state.recording, source = ?state.source, "meeting detector state changed");
+fn apply_detection(app: &tauri::AppHandle, state: MeetingState, delay: Duration) {
+    tracing::debug!(
+        recording = state.recording,
+        source = ?state.source,
+        approximate = state.approximate,
+        "meeting detector state changed"
+    );
+    let Some(runtime) = app.try_state::<MeetingPromptRuntime>() else {
+        return;
+    };
+    let in_app = IN_APP_SESSION.load(Ordering::SeqCst);
+    let next = {
+        let Ok(mut inner) = runtime.inner.lock() else {
+            return;
+        };
+        if !inner.logic.detection_at(&state, in_app, Instant::now(), delay) {
+            return;
+        }
+        inner.logic.current.clone()
+    };
+    present_prompt(app, next);
+}
+
+/// Promote a pending offer once its pause has elapsed, even if the detector has no new state to
+/// report (a call that simply keeps the microphone).
+fn apply_tick(app: &tauri::AppHandle, delay: Duration) {
     let Some(runtime) = app.try_state::<MeetingPromptRuntime>() else {
         return;
     };
@@ -285,11 +449,16 @@ fn apply_detection(app: &tauri::AppHandle, state: MeetingState) {
         let Ok(mut inner) = runtime.inner.lock() else {
             return;
         };
-        if !inner.logic.detection(state) {
+        if !inner.logic.tick(Instant::now(), delay) {
             return;
         }
         inner.logic.current.clone()
     };
+    tracing::debug!("meeting prompt pause elapsed");
+    present_prompt(app, next);
+}
+
+fn present_prompt(app: &tauri::AppHandle, next: Option<MeetingPromptPayload>) {
     match next {
         Some(state) => {
             if let Err(error) = show_state(app, state) {
@@ -306,6 +475,7 @@ fn reevaluate(app: &tauri::AppHandle) {
     let Some(runtime) = app.try_state::<MeetingPromptRuntime>() else {
         return;
     };
+    let delay = prompt_delay(app);
     let next = {
         let Ok(mut inner) = runtime.inner.lock() else {
             return;
@@ -313,19 +483,14 @@ fn reevaluate(app: &tauri::AppHandle) {
         let Some(state) = inner.logic.last_state.clone() else {
             return;
         };
-        if !inner.logic.detection(state) {
+        let in_app = IN_APP_SESSION.load(Ordering::SeqCst);
+        let changed = inner.logic.detection_at(&state, in_app, Instant::now(), delay) || inner.logic.tick(Instant::now(), delay);
+        if !changed {
             return;
         }
         inner.logic.current.clone()
     };
-    match next {
-        Some(state) => {
-            if let Err(error) = show_state(app, state) {
-                tracing::error!("could not show meeting prompt: {error}");
-            }
-        }
-        None => hide_window(app),
-    }
+    present_prompt(app, next);
 }
 
 /// Suppress the external meeting prompt while Vibe itself hosts a meeting session.
@@ -348,6 +513,12 @@ fn start_worker(app: &tauri::AppHandle) -> Result<(), String> {
         return Ok(());
     }
     tracing::debug!("starting meeting detector");
+    tracing::info!(
+        platform = std::env::consts::OS,
+        approximate = meeting_detect::signal_is_approximate(),
+        pause_seconds = prompt_delay_seconds(app),
+        "meeting detection is running"
+    );
     let (stop, stop_receiver) = mpsc::channel();
     let worker_app = app.clone();
     let handle = std::thread::Builder::new()
@@ -359,11 +530,15 @@ fn start_worker(app: &tauri::AppHandle) -> Result<(), String> {
                     Ok(()) | Err(TryRecvError::Disconnected) => break,
                     Err(TryRecvError::Empty) => {}
                 }
+                let delay = prompt_delay(&worker_app);
                 match detector.recv_timeout(Duration::from_millis(200)) {
-                    Ok(state) => apply_detection(&worker_app, state),
+                    Ok(state) => apply_detection(&worker_app, state, delay),
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
+                // The pause must elapse even when the detector has nothing new to report: a call
+                // that simply keeps the microphone emits no further state changes.
+                apply_tick(&worker_app, delay);
             }
             drop(detector);
         })
@@ -439,6 +614,30 @@ pub fn get_meeting_prompt_state(app: tauri::AppHandle) -> Result<Option<MeetingP
         .map_err(|error| error.to_string())
 }
 
+/// Whether detection runs, what it last observed, and whether this platform can name the process.
+/// The settings section reads this; logs stay local.
+#[tauri::command]
+pub fn meeting_detection_status(app: tauri::AppHandle) -> MeetingDetectionStatus {
+    let (running, last_observation) = app
+        .try_state::<MeetingPromptRuntime>()
+        .and_then(|runtime| {
+            runtime
+                .inner
+                .lock()
+                .ok()
+                .map(|inner| (inner.worker.is_some(), inner.logic.last_observation.clone()))
+        })
+        .unwrap_or((false, None));
+    MeetingDetectionStatus {
+        enabled: is_enabled(&app),
+        running,
+        approximate: meeting_detect::signal_is_approximate(),
+        platform: std::env::consts::OS.to_string(),
+        last_observation,
+        prompt_delay_seconds: prompt_delay_seconds(&app),
+    }
+}
+
 #[tauri::command]
 pub fn dismiss_meeting_prompt(app: tauri::AppHandle) -> Result<(), String> {
     let runtime = app
@@ -495,6 +694,7 @@ mod tests {
         MeetingState {
             recording: active,
             source: active.then_some(Source::Zoom),
+            approximate: false,
         }
     }
 
@@ -545,5 +745,56 @@ mod tests {
         // Once the last window closes, detection resumes unchanged.
         assert!(state.detection_with(zoom(true), false));
         assert!(state.current.is_some());
+    }
+
+    #[test]
+    fn the_offer_waits_for_the_configured_pause() {
+        let mut state = PromptLogic::default();
+        let now = Instant::now();
+        let ten = Duration::from_secs(10);
+        assert!(!state.detection_at(&zoom(true), false, now, ten));
+        assert!(state.current.is_none());
+
+        assert!(!state.tick(now + Duration::from_secs(5), ten));
+        assert!(state.current.is_none());
+
+        assert!(state.tick(now + ten, ten));
+        assert_eq!(state.current, Some(MeetingPromptPayload { source: Source::Zoom }));
+    }
+
+    #[test]
+    fn a_false_start_cancels_the_pending_offer() {
+        let mut state = PromptLogic::default();
+        let now = Instant::now();
+        let ten = Duration::from_secs(10);
+        state.detection_at(&zoom(true), false, now, ten);
+        state.detection_at(&zoom(false), false, now + Duration::from_secs(2), ten);
+        assert!(!state.tick(now + Duration::from_secs(30), ten));
+        assert!(state.current.is_none());
+    }
+
+    #[test]
+    fn re_detection_does_not_stack_offers_or_restart_the_pause() {
+        let mut state = PromptLogic::default();
+        let now = Instant::now();
+        let ten = Duration::from_secs(10);
+        state.detection_at(&zoom(true), false, now, ten);
+        // A duplicate observation five seconds later keeps the original onset.
+        assert!(!state.detection_at(&zoom(true), false, now + Duration::from_secs(5), ten));
+        assert!(state.tick(now + ten, ten));
+        assert_eq!(state.current, Some(MeetingPromptPayload { source: Source::Zoom }));
+        // Once offered, the same call never produces a second visible change.
+        assert!(!state.detection_at(&zoom(true), false, now + Duration::from_secs(30), ten));
+    }
+
+    #[test]
+    fn starting_vibes_own_recording_cancels_a_pending_offer() {
+        let mut state = PromptLogic::default();
+        let now = Instant::now();
+        let ten = Duration::from_secs(10);
+        state.detection_at(&zoom(true), false, now, ten);
+        state.recording_started();
+        assert!(!state.tick(now + Duration::from_secs(30), ten));
+        assert!(state.current.is_none());
     }
 }

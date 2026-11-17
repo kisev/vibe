@@ -10,6 +10,7 @@ import * as config from '~/lib/config'
 import { pathToNamedPath } from '~/lib/fs'
 import { cleanupPartialDownloads, listInstalledModels, type InstalledModel } from '~/lib/model'
 import { autoProjectName } from '~/lib/project-name'
+import { ensureMeeting } from '~/lib/meeting-store'
 import { notifyTranscriptsChanged, saveTranscript, TRANSCRIPT_VERSION, type TranscriptRecord } from '~/lib/transcripts-store'
 import type { NamedPath, ProjectSource } from '~/lib/types'
 import { useConfirmExit } from '~/lib/use-confirm-exit'
@@ -41,6 +42,13 @@ export interface Session {
 	panel: IdlePanel
 	setPanel: (panel: IdlePanel) => void
 	recording: Recording
+	/**
+	 * True while the main pane shows the running recording instead of the transcription view.
+	 * The recorder itself lives above this switch, so navigating never tears it down.
+	 */
+	recordingView: boolean
+	openRecording: () => void
+	leaveRecording: () => void
 	link: AudioDownload
 	collectingFolder: boolean
 	browse: () => Promise<void>
@@ -65,7 +73,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const queue = useTranscribeQueue()
 	const summaries = useSummaries(queue)
 	const [panel, setPanel] = useState<IdlePanel>('none')
+	const [recordingView, setRecordingView] = useState(false)
 	const [collectingFolder, setCollectingFolder] = useState(false)
+
+	const openRecording = useCallback(() => {
+		setPanel('record')
+		setRecordingView(true)
+	}, [])
+	const leaveRecording = useCallback(() => setRecordingView(false), [])
 
 	const enqueueRef = useRef(queue.enqueue)
 	useEffect(() => {
@@ -104,11 +119,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					setCollectingFolder(false)
 				}
 			}
-			if (files.length) enqueueRef.current(files)
+			if (files.length) {
+				// Starting a transcription is a deliberate move away from the recording status; the
+				// recorder keeps running and the banner keeps it reachable.
+				setRecordingView(false)
+				enqueueRef.current(files)
+			}
 		},
 		[preference.advancedTranscribeOptions.includeSubFolders],
 	)
-
 	const dragging = useDropTarget(
 		useCallback(
 			(paths: string[]) => {
@@ -127,7 +146,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		[enqueuePaths],
 	)
 
-	const manualRecording = useRecording(() => setPanel('record'))
+	const manualRecording = useRecording(openRecording)
 	const recording = useMemo(
 		() => ({
 			...manualRecording,
@@ -158,25 +177,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	// ...and publishing our own changes reaches a chrome that is already open. The devices are
 	// named only for a run this window actually owns: an adopted chrome run carries its own names
 	// from the gate, and a run the main window did not resolve devices for must not claim none.
-	const ownInputName = recording.ownsRecording ? (manualRecording.inputDevice?.name ?? null) : undefined
-	const ownOutputName = recording.ownsRecording ? (manualRecording.outputDevice?.name ?? null) : undefined
-	const shortcutInputName = recordingShortcut.shortcutDevices?.input
-	const shortcutOutputName = recordingShortcut.shortcutDevices?.output
+	const ownInputNames = recording.ownsRecording ? manualRecording.inputDevices.map((device) => device.name) : undefined
+	const ownOutputNames = recording.ownsRecording ? manualRecording.outputDevices.map((device) => device.name) : undefined
+	const ownInputName = ownInputNames ? (ownInputNames[0] ?? null) : undefined
+	const ownOutputName = ownOutputNames ? (ownOutputNames[0] ?? null) : undefined
+	const shortcutInputNames = recordingShortcut.shortcutDevices?.input ?? null
+	const shortcutOutputNames = recordingShortcut.shortcutDevices?.output ?? null
+	const shortcutInputName = shortcutInputNames?.[0] ?? null
+	const shortcutOutputName = shortcutOutputNames?.[0] ?? null
 	useEffect(() => {
 		// A run this window did not start carries its own names and channels from the gate.
-		let devices: { inputName?: string | null; outputName?: string | null } = {}
+		let devices: Pick<RecordingStatePayload, 'inputName' | 'outputName' | 'inputNames' | 'outputNames'> = {}
 		let sources: RecordingStatePayload['sources']
 		if (recording.ownsRecording) {
-			devices = { inputName: ownInputName, outputName: ownOutputName }
+			devices = { inputName: ownInputName, outputName: ownOutputName, inputNames: ownInputNames, outputNames: ownOutputNames }
 			sources = [
-				...(manualRecording.inputDevice ? (['microphone'] as const) : []),
-				...(manualRecording.outputDevice ? (['system'] as const) : []),
+				...(manualRecording.inputDevices.length > 0 ? (['microphone'] as const) : []),
+				...(manualRecording.outputDevices.length > 0 ? (['system'] as const) : []),
 			]
 		} else if (recordingShortcut.isShortcutRecording && recordingShortcut.shortcutDevices) {
-			devices = { inputName: shortcutInputName, outputName: shortcutOutputName }
+			devices = {
+				inputName: shortcutInputName,
+				outputName: shortcutOutputName,
+				inputNames: shortcutInputNames ?? [],
+				outputNames: shortcutOutputNames ?? [],
+			}
 			sources = [
-				...(shortcutInputName != null ? (['microphone'] as const) : []),
-				...(shortcutOutputName != null ? (['system'] as const) : []),
+				...(shortcutInputNames && shortcutInputNames.length > 0 ? (['microphone'] as const) : []),
+				...(shortcutOutputNames && shortcutOutputNames.length > 0 ? (['system'] as const) : []),
 			]
 		}
 		void emit(RECORDING_STATE_EVENT, {
@@ -192,12 +220,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		recording.ownsRecording,
 		ownInputName,
 		ownOutputName,
-		manualRecording.inputDevice,
-		manualRecording.outputDevice,
+		ownInputNames,
+		ownOutputNames,
+		manualRecording.inputDevices,
+		manualRecording.outputDevices,
 		recordingShortcut.isShortcutRecording,
 		recordingShortcut.shortcutDevices,
 		shortcutInputName,
 		shortcutOutputName,
+		shortcutInputNames,
+		shortcutOutputNames,
 	])
 
 	useEffect(() => {
@@ -206,17 +238,40 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	}, [recording.isRecording, recordingShortcut.setNormalRecordingActive])
 
 	useEffect(() => {
-		if (recordingShortcut.isShortcutRecording) setPanel('record')
+		if (recordingShortcut.isShortcutRecording) {
+			setPanel('record')
+			setRecordingView(true)
+		}
 	}, [recordingShortcut.isShortcutRecording])
+
+	// A recording owns a view of its own: keep it visible until the person opens a transcript or
+	// adds work, and never leave the view latched after the recording ends.
+	useEffect(() => {
+		if (queue.jobs.length > 0) setRecordingView(false)
+	}, [queue.jobs.length])
+	// Opening a transcript (including another variant of one already in the queue) is a move away
+	// from the recording status; the banner keeps the recorder reachable.
+	useEffect(() => {
+		setRecordingView(false)
+	}, [queue.selectedId])
+	useEffect(() => {
+		if (!manualRecording.isRecording && !recordingShortcut.isShortcutRecording) setRecordingView(false)
+	}, [manualRecording.isRecording, recordingShortcut.isShortcutRecording])
 
 	// A recording becomes a durable project first. Transcription is an optional second step which
 	// updates that same project, so a failed/disabled transcription never costs the user the audio.
 	useEffect(() => {
-		const unlisten: Promise<UnlistenFn> = listen<{ path: string; name: string; warning?: string }>('record_finish', async ({ payload }) => {
+		const unlisten: Promise<UnlistenFn> = listen<{
+			path: string
+			name: string
+			warning?: string
+			tracks?: { path: string; name: string; truncated?: boolean }[]
+		}>('record_finish', async ({ payload }) => {
 			// A hotkey run and a comparison-lab clip have their own handlers; saving this clip as a
 			// project would move its temp file out from under them.
 			if (hotkeyRecordingActive || isComparisonClipPending()) return
 			recording.setIsRecording(false)
+			setRecordingView(false)
 			setPanel('none')
 			if (payload.warning) toast.warning(m.recordingRecoveredWarning(), { description: payload.warning, position: 'bottom-center' })
 
@@ -228,6 +283,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				sourcePath: payload.path,
 				projectsPath: current.projectsPath,
 				moveSourceMedia: true,
+				tracks: payload.tracks,
 				segments: [],
 				language: current.modelOptions.lang,
 				modelPath: current.modelPath,
@@ -249,7 +305,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				modelPath: current.modelPath,
 				segments: [],
 			}
-			const jobId = hydrate(record, saved.recordPath, saved.mediaPath, 'record')
+			// The recording is the meeting's first variant, so the right pane can re-run and compare it.
+			const meeting = await ensureMeeting(saved.meetingFolder)
+			const jobId = hydrate(
+				record,
+				saved.recordPath,
+				saved.mediaPath,
+				'record',
+				meeting
+					? {
+							target: { folder: meeting.folder, id: meeting.id, name: meeting.name },
+							variants: meeting.variants,
+							activeVariantId: saved.variantId,
+						}
+					: undefined,
+			)
 			notifyTranscriptsChanged()
 			if (current.autoTranscribeAfterRecording && jobId) transcribeJob(jobId)
 		})
@@ -263,6 +333,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			if (hotkeyRecordingActive) return
 			const message = typeof payload === 'string' ? payload : payload?.message || m.error()
 			recording.setIsRecording(false)
+			setRecordingView(false)
 			setPanel('none')
 			toast.error(m.error(), { description: message, position: 'bottom-center' })
 			setErrorModal?.({ log: message, open: true })
@@ -271,6 +342,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			unlisten.then((fn) => fn())
 		}
 	}, [recording.setIsRecording, setErrorModal])
+
+	// A device that disappears mid-recording ends only its own track in Rust; name it here so the
+	// warning is visible while the other devices keep recording.
+	useEffect(() => {
+		const unlisten: Promise<UnlistenFn> = listen<{ name?: string }>('record_device_lost', ({ payload }) => {
+			const name = payload?.name
+			if (!name) return
+			toast.warning(m.recordingDeviceLost({ name }), { position: 'bottom-center' })
+		})
+		return () => {
+			unlisten.then((fn) => fn())
+		}
+	}, [])
 
 	const browse = useCallback(async () => {
 		/**
@@ -297,6 +381,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const startNew = useCallback(() => {
 		queue.reset()
 		setPanel('none')
+		setRecordingView(false)
 	}, [queue])
 
 	// Same guards the old home page ran on mount.
@@ -378,12 +463,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			panel,
 			setPanel,
 			recording,
+			recordingView,
+			openRecording,
+			leaveRecording,
 			link,
 			collectingFolder,
 			browse,
 			startNew,
 		}),
-		[mode, queue, summaries, preference, dragging, panel, recording, link, collectingFolder, browse, startNew],
+		[
+			mode,
+			queue,
+			summaries,
+			preference,
+			dragging,
+			panel,
+			recording,
+			recordingView,
+			openRecording,
+			leaveRecording,
+			link,
+			collectingFolder,
+			browse,
+			startNew,
+		],
 	)
 
 	return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

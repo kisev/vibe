@@ -3,6 +3,7 @@ name = "handoff-wasm"
 version = "0.1.0"
 edition = "2021"
 publish = false
+license = "MIT"
 
 # Standalone crate: an empty `[workspace]` table detaches this crate from the
 # repo-root workspace so the desktop build never tries to compile it.

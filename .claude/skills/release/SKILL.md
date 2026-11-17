@@ -47,6 +47,11 @@ git log --oneline "server-${pin#v}"..main -- server/ 2>/dev/null ||
   - **Gate:** `server-release.yml` green (~8 min) and all 5 assets uploaded — the
     Intel Mac asset lands last. It publishes as a *prerelease* on purpose; leave
     it that way so Latest stays with the app.
+  - A response field the desktop starts reading (such as the model-load
+    `residency` answer) only reaches users through the server release that
+    carries it: release the server and move `.server-version` first, then ship
+    the app. Against the older server the desktop treats the field as unknown,
+    so nothing breaks, but the feature stays off until the pin advances.
 
 ## 2. Bump and write the notes
 

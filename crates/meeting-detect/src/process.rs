@@ -1,97 +1,170 @@
 use crate::{ProcessInfo, ProcessKind};
 
-const ZOOM_BUNDLE_IDS: &[&str] = &["us.zoom.xos"];
-const TEAMS_BUNDLE_IDS: &[&str] = &["com.microsoft.teams2", "com.microsoft.teams"];
-const BROWSER_BUNDLE_IDS: &[&str] = &[
-    "com.google.chrome",
-    "com.google.chrome.beta",
-    "com.google.chrome.dev",
-    "com.google.chrome.canary",
-    "com.microsoft.edgemac",
-    "com.microsoft.edgemac.beta",
-    "com.microsoft.edgemac.dev",
-    "com.microsoft.edgemac.canary",
-    "org.mozilla.firefox",
-    "org.mozilla.firefoxdeveloperedition",
-    "com.brave.browser",
-    "com.brave.browser.beta",
-    "com.brave.browser.dev",
-    "com.brave.browser.nightly",
-    "company.thebrowser.browser",
-];
+/// One supported calling service and the identities its client (and its helpers) can appear
+/// under. The list is data: a new client or a helper process is added here and nowhere else.
+///
+/// Names are matched exactly against the process name or the executable's file name, never as a
+/// substring: `Zoom Helper` and `chromedriver` must stay out. Helpers whose microphone session is
+/// what the audio stack reports are listed explicitly.
+pub(crate) struct Service {
+    pub(crate) kind: ProcessKind,
+    pub(crate) bundle_ids: &'static [&'static str],
+    /// `(prefix, suffix)` pairs for vendor packagers that mint an identity per install, such as
+    /// the MSIX family `MSTeams_8wekyb3d8bbwe`.
+    pub(crate) bundle_id_patterns: &'static [(&'static str, &'static str)],
+    pub(crate) process_names: &'static [&'static str],
+}
 
-const ZOOM_PROCESS_NAMES: &[&str] = &["zoom", "zoom.exe", "zoom.us", "zoom meetings"];
-const TEAMS_PROCESS_NAMES: &[&str] = &[
-    "teams",
-    "teams.exe",
-    "ms-teams",
-    "ms-teams.exe",
-    "msteams",
-    "msteams.exe",
-    "microsoft teams",
-    "microsoft teams classic",
-];
-const BROWSER_PROCESS_NAMES: &[&str] = &[
-    "chrome",
-    "chrome.exe",
-    "google chrome",
-    "google-chrome",
-    "google-chrome-stable",
-    "msedge",
-    "msedge.exe",
-    "microsoft edge",
-    "microsoft-edge",
-    "microsoft-edge-stable",
-    "firefox",
-    "firefox.exe",
-    "mozilla firefox",
-    "brave",
-    "brave.exe",
-    "brave browser",
-    "brave-browser",
-    "brave-browser-stable",
-    "arc",
-    "arc.exe",
+pub(crate) const SERVICES: &[Service] = &[
+    Service {
+        kind: ProcessKind::Zoom,
+        bundle_ids: &["us.zoom.xos"],
+        bundle_id_patterns: &[],
+        // `CptHost` is the process Zoom's own capture stack runs in on Windows.
+        process_names: &[
+            "zoom",
+            "zoom.exe",
+            "zoom.us",
+            "zoom meetings",
+            "cpt host",
+            "cpthost",
+            "cpthost.exe",
+        ],
+    },
+    Service {
+        kind: ProcessKind::Teams,
+        bundle_ids: &["com.microsoft.teams2", "com.microsoft.teams"],
+        // New Teams is an MSIX app. ConsentStore reports its package family rather than
+        // `ms-teams.exe`, for example `MSTeams_8wekyb3d8bbwe`.
+        bundle_id_patterns: &[("msteams_", "_8wekyb3d8bbwe")],
+        process_names: &[
+            "teams",
+            "teams.exe",
+            "ms-teams",
+            "ms-teams.exe",
+            "msteams",
+            "msteams.exe",
+            "microsoft teams",
+            "microsoft teams classic",
+        ],
+    },
+    Service {
+        kind: ProcessKind::Telegram,
+        bundle_ids: &["org.telegram.desktop"],
+        bundle_id_patterns: &[],
+        // Telegram Desktop's calls run inside the client on every platform we ship.
+        process_names: &[
+            "telegram",
+            "telegram.exe",
+            "telegramdesktop",
+            "telegram desktop",
+            "telegram-desktop",
+        ],
+    },
+    Service {
+        kind: ProcessKind::Telemost,
+        bundle_ids: &["ru.yandex.telemost", "ru.yandex.telemost.desktop"],
+        bundle_id_patterns: &[],
+        process_names: &[
+            "telemost",
+            "telemost.exe",
+            "yandex telemost",
+            "yandex-telemost",
+            "telemost desktop",
+        ],
+    },
+    Service {
+        kind: ProcessKind::Stream,
+        bundle_ids: &["com.microsoft.stream", "com.microsoft.stream.desktop"],
+        bundle_id_patterns: &[],
+        process_names: &[
+            "stream",
+            "stream.exe",
+            "microsoft stream",
+            "ms-stream",
+            "ms-stream.exe",
+            "stream desktop",
+        ],
+    },
+    Service {
+        kind: ProcessKind::Browser,
+        bundle_ids: &[
+            "com.google.chrome",
+            "com.google.chrome.beta",
+            "com.google.chrome.dev",
+            "com.google.chrome.canary",
+            "com.microsoft.edgemac",
+            "com.microsoft.edgemac.beta",
+            "com.microsoft.edgemac.dev",
+            "com.microsoft.edgemac.canary",
+            "org.mozilla.firefox",
+            "org.mozilla.firefoxdeveloperedition",
+            "com.brave.browser",
+            "com.brave.browser.beta",
+            "com.brave.browser.dev",
+            "com.brave.browser.nightly",
+            "company.thebrowser.browser",
+        ],
+        bundle_id_patterns: &[],
+        process_names: &[
+            "chrome",
+            "chrome.exe",
+            "google chrome",
+            "google-chrome",
+            "google-chrome-stable",
+            "msedge",
+            "msedge.exe",
+            "microsoft edge",
+            "microsoft-edge",
+            "microsoft-edge-stable",
+            "firefox",
+            "firefox.exe",
+            "mozilla firefox",
+            "brave",
+            "brave.exe",
+            "brave browser",
+            "brave-browser",
+            "brave-browser-stable",
+            "arc",
+            "arc.exe",
+        ],
+    },
 ];
 
 pub(crate) fn source(process: &ProcessInfo) -> Option<ProcessKind> {
     let bundle_id = process.bundle_id.as_deref().map(normalize);
-    if bundle_id.as_deref().is_some_and(|id| ZOOM_BUNDLE_IDS.contains(&id)) {
-        return Some(ProcessKind::Zoom);
-    }
-    if bundle_id.as_deref().is_some_and(|id| TEAMS_BUNDLE_IDS.contains(&id)) {
-        return Some(ProcessKind::Teams);
-    }
-    // New Teams is an MSIX app. ConsentStore reports its package family rather than
-    // `ms-teams.exe`, for example `MSTeams_8wekyb3d8bbwe`.
-    if bundle_id
-        .as_deref()
-        .is_some_and(|id| id.starts_with("msteams_") && id.ends_with("_8wekyb3d8bbwe"))
-    {
-        return Some(ProcessKind::Teams);
-    }
-    if bundle_id.as_deref().is_some_and(|id| BROWSER_BUNDLE_IDS.contains(&id)) {
-        return Some(ProcessKind::Browser);
-    }
-
     let name = normalize(&process.name);
     let executable = process.executable.as_deref().map(executable_name);
-    if exact_identity(&name, executable.as_deref(), ZOOM_PROCESS_NAMES) {
-        return Some(ProcessKind::Zoom);
+
+    // A bundle identity is stronger than a display name or an executable path, so it is resolved
+    // across the whole table first: a browser published as `us.zoom.xos` is Zoom, whatever its
+    // localized name says.
+    if let Some(kind) = bundle_id.as_deref().and_then(|id| {
+        SERVICES.iter().find_map(|service| {
+            let matches = service.bundle_ids.contains(&id)
+                || service
+                    .bundle_id_patterns
+                    .iter()
+                    .any(|(prefix, suffix)| id.starts_with(prefix) && id.ends_with(suffix));
+            matches.then_some(service.kind)
+        })
+    }) {
+        return Some(kind);
     }
-    if exact_identity(&name, executable.as_deref(), TEAMS_PROCESS_NAMES) {
-        return Some(ProcessKind::Teams);
-    }
-    if exact_identity(&name, executable.as_deref(), BROWSER_PROCESS_NAMES) {
-        return Some(ProcessKind::Browser);
-    }
-    None
+
+    SERVICES
+        .iter()
+        .find_map(|service| exact_identity(&name, executable.as_deref(), service.process_names).then_some(service.kind))
 }
 
 fn normalize(value: &str) -> String {
     value.trim().to_ascii_lowercase()
 }
 
+/// The file name of an executable path, normalised, without its directory.
+///
+/// macOS and Linux report `/Applications/zoom.us.app/Contents/MacOS/zoom.us`; matching the whole
+/// install path would make the map depend on where the vendor keeps it.
 fn executable_name(path: &str) -> String {
     normalize(path.rsplit(['/', '\\']).next().unwrap_or(path))
 }
@@ -100,36 +173,11 @@ fn exact_identity(name: &str, executable: Option<&str>, candidates: &[&str]) -> 
     candidates.contains(&name) || executable.is_some_and(|value| candidates.contains(&value))
 }
 
-/// Known meeting candidates that are merely running. Used only when the OS mic API cannot name
-/// the owner (macOS); other platforms normally classify the owner returned by `mic` directly.
-pub(crate) fn running_candidates() -> Vec<ProcessInfo> {
-    platform::running_candidates()
-}
-
-#[cfg(any(target_os = "windows", target_os = "linux"))]
-mod platform {
-    use crate::ProcessInfo;
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-
-    pub(super) fn running_candidates() -> Vec<ProcessInfo> {
-        let mut system = System::new();
-        system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
-        );
-        system
-            .processes()
-            .values()
-            .map(|process| ProcessInfo {
-                pid: Some(process.pid().as_u32()),
-                name: process.name().to_string_lossy().into_owned(),
-                executable: process.exe().map(|path| path.to_string_lossy().into_owned()),
-                bundle_id: None,
-            })
-            .filter(|process| super::source(process).is_some())
-            .collect()
-    }
+/// The application the person is looking at, used only where the OS cannot name the process that
+/// holds the microphone (macOS before 14.4). The signal is then approximate and the settings say
+/// so instead of presenting a guess as a fact.
+pub(crate) fn frontmost_application() -> Option<ProcessInfo> {
+    platform::frontmost_application()
 }
 
 #[cfg(target_os = "macos")]
@@ -138,56 +186,50 @@ mod platform {
     use objc2::rc::autoreleasepool;
     use objc2_app_kit::NSWorkspace;
 
-    pub(super) fn running_candidates() -> Vec<ProcessInfo> {
-        // `runningApplications` is explicitly thread-safe and returns an atomic snapshot, so the
-        // detector's synchronous background poll does not need to hop to AppKit's main thread.
-        // The explicit pool prevents autoreleased Cocoa objects accumulating across watch polls.
+    /// `frontmostApplication` is main-thread AppKit, but the detector polls from its own worker.
+    /// Reading the application object and its scalar properties is safe off the main thread with
+    /// an autorelease pool; the alternative is no attribution at all on older macOS.
+    pub(super) fn frontmost_application() -> Option<ProcessInfo> {
         autoreleasepool(|_| {
             let workspace = NSWorkspace::sharedWorkspace();
-            workspace
-                .runningApplications()
-                .iter()
-                .filter_map(|application| {
-                    let executable = application
-                        .executableURL()
-                        .and_then(|url| url.path())
-                        .map(|path| path.to_string());
-                    let bundle_id = application.bundleIdentifier().map(|id| id.to_string());
-                    let name = application
-                        .localizedName()
-                        .map(|name| name.to_string())
-                        .or_else(|| {
-                            executable.as_deref().and_then(|path| {
-                                std::path::Path::new(path)
-                                    .file_name()
-                                    .and_then(|name| name.to_str())
-                                    .map(str::to_owned)
-                            })
-                        })
-                        .or_else(|| bundle_id.clone())
-                        .unwrap_or_default();
-                    // The generated method is feature-gated on AppKit's optional `libc` feature;
-                    // the Objective-C ABI is still a plain signed process identifier.
-                    let raw_pid: i32 = unsafe { objc2::msg_send![&*application, processIdentifier] };
-                    let info = ProcessInfo {
-                        pid: u32::try_from(raw_pid).ok().filter(|pid| *pid > 0),
-                        name,
-                        executable,
-                        bundle_id,
-                    };
-                    super::source(&info).is_some().then_some(info)
+            let application = workspace.frontmostApplication()?;
+            let executable = application
+                .executableURL()
+                .and_then(|url| url.path())
+                .map(|path| path.to_string());
+            let bundle_id = application.bundleIdentifier().map(|id| id.to_string());
+            let name = application
+                .localizedName()
+                .map(|name| name.to_string())
+                .or_else(|| {
+                    executable.as_deref().and_then(|path| {
+                        std::path::Path::new(path)
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .map(str::to_owned)
+                    })
                 })
-                .collect()
+                .or_else(|| bundle_id.clone())
+                .unwrap_or_default();
+            // The generated method is feature-gated on AppKit's optional `libc` feature; the
+            // Objective-C ABI is still a plain signed process identifier.
+            let raw_pid: i32 = unsafe { objc2::msg_send![&*application, processIdentifier] };
+            Some(ProcessInfo {
+                pid: u32::try_from(raw_pid).ok().filter(|pid| *pid > 0),
+                name,
+                executable,
+                bundle_id,
+            })
         })
     }
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+#[cfg(not(target_os = "macos"))]
 mod platform {
     use crate::ProcessInfo;
 
-    pub(super) fn running_candidates() -> Vec<ProcessInfo> {
-        Vec::new()
+    pub(super) fn frontmost_application() -> Option<ProcessInfo> {
+        None
     }
 }
 
@@ -212,6 +254,7 @@ mod tests {
             ("ignored", Some(r"C:\Users\me\AppData\Roaming\Zoom\bin\Zoom.exe")),
             ("ignored", Some("/opt/zoom/zoom")),
             ("ignored", Some("/Applications/zoom.us.app/Contents/MacOS/zoom.us")),
+            ("CptHost.exe", None),
         ] {
             assert_eq!(source(&process(name, executable, None)), Some(ProcessKind::Zoom));
         }
@@ -243,6 +286,54 @@ mod tests {
     }
 
     #[test]
+    fn classifies_telegram_desktop_and_its_bundle() {
+        for (name, executable) in [
+            ("Telegram.exe", None),
+            ("Telegram Desktop", None),
+            ("telegram-desktop", None),
+            ("ignored", Some("/usr/bin/telegram-desktop")),
+            ("ignored", Some(r"C:\Users\me\AppData\Roaming\Telegram Desktop\Telegram.exe")),
+        ] {
+            assert_eq!(source(&process(name, executable, None)), Some(ProcessKind::Telegram));
+        }
+        assert_eq!(
+            source(&process("Telegram", None, Some("org.telegram.desktop"))),
+            Some(ProcessKind::Telegram)
+        );
+    }
+
+    #[test]
+    fn classifies_telemost_desktop_and_bundle() {
+        for (name, executable) in [
+            ("Telemost.exe", None),
+            ("Yandex Telemost", None),
+            ("ignored", Some("/opt/yandex/telemost/telemost")),
+        ] {
+            assert_eq!(source(&process(name, executable, None)), Some(ProcessKind::Telemost));
+        }
+        assert_eq!(
+            source(&process("Telemost", None, Some("ru.yandex.telemost"))),
+            Some(ProcessKind::Telemost)
+        );
+    }
+
+    #[test]
+    fn classifies_stream_desktop_and_bundle() {
+        for (name, executable) in [
+            ("Stream.exe", None),
+            ("Microsoft Stream", None),
+            ("ms-stream.exe", None),
+            ("ignored", Some(r"C:\Program Files\Microsoft Stream\Stream.exe")),
+        ] {
+            assert_eq!(source(&process(name, executable, None)), Some(ProcessKind::Stream));
+        }
+        assert_eq!(
+            source(&process("Stream", None, Some("com.microsoft.stream"))),
+            Some(ProcessKind::Stream)
+        );
+    }
+
+    #[test]
     fn classifies_supported_browser_names_and_executables() {
         for (name, executable) in [
             ("Google Chrome", None),
@@ -263,7 +354,8 @@ mod tests {
 
     #[test]
     fn classifies_stable_and_channel_browser_bundle_ids_exactly() {
-        for bundle_id in BROWSER_BUNDLE_IDS {
+        let browser = SERVICES.iter().find(|service| service.kind == ProcessKind::Browser).unwrap();
+        for bundle_id in browser.bundle_ids {
             assert_eq!(
                 source(&process("Localized Browser", None, Some(bundle_id))),
                 Some(ProcessKind::Browser),

@@ -1,6 +1,6 @@
 import { m } from '../paraglide/messages.js'
 import { Link } from 'react-router-dom'
-import { githubRepoURL } from '~/lib/site'
+import { githubIssuesURL, githubRepoURL } from '~/lib/site'
 import Github from '~/icons/Github'
 import Logo from '~/icons/Logo'
 
@@ -12,6 +12,10 @@ const linkClass = 'text-sm text-start text-muted-foreground transition-colors ho
 const iconClass =
 	'inline-flex size-9 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground'
 
+/**
+ * Site sections live in the header, so the footer holds only the things that are
+ * not navigation: the licence, the repository, contact and the privacy policy.
+ */
 export default function Footer({ onOpenPrivacyPolicy }: FooterProps) {
 	return (
 		<footer className="mt-24 border-t border-border">
@@ -33,32 +37,21 @@ export default function Footer({ onOpenPrivacyPolicy }: FooterProps) {
 					</p>
 				</div>
 
-				{/* Link columns */}
-				<nav className="flex flex-wrap gap-x-10 gap-y-4 md:gap-x-16">
+				{/* Licence, repository, contact and privacy — never the site's sections. */}
+				<nav aria-label={m.navigation()} className="flex flex-wrap gap-x-10 gap-y-4 md:gap-x-16">
 					<div className="flex flex-col items-start gap-3">
-						<Link className={linkClass} to="/">
-							{m.home()}
-						</Link>
-						<Link className={linkClass} to="/features">
-							{m.features()}
-						</Link>
-						<Link className={linkClass} to="/roadmap">
-							{m.roadmap()}
-						</Link>
-						<Link className={linkClass} to="/docs">
-							{m.documentation()}
-						</Link>
-						<Link className={linkClass} to="/changelog">
-							{m.changelog()}
-						</Link>
-					</div>
-					<div className="flex flex-col items-start gap-3">
-						<button className={linkClass} onClick={onOpenPrivacyPolicy}>
-							{m['privacy-policy']()}
-						</button>
+						<a className={linkClass} href={`${githubRepoURL}/blob/main/LICENSE`} target="_blank" rel="noreferrer">
+							{m.license()}
+						</a>
 						<a className={linkClass} href={githubRepoURL} target="_blank" rel="noreferrer">
 							GitHub
 						</a>
+						<a className={linkClass} href={githubIssuesURL} target="_blank" rel="noreferrer">
+							{m.contact()}
+						</a>
+						<button className={linkClass} onClick={onOpenPrivacyPolicy}>
+							{m['privacy-policy']()}
+						</button>
 					</div>
 				</nav>
 			</div>

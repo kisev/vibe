@@ -16,6 +16,14 @@ Python dependencies live in the root uv project (`pyproject.toml` + `uv.lock`), 
 
 Two Renovate paths share `renovate.json`: `task deps:renovate:dry` previews what Renovate would change, and `task deps:renovate` applies it to a clean working tree (no token, no PRs) — review and commit the diff like any other change. CI runs the weekly `.github/workflows/dependency-updates.yml`: one grouped PR per ecosystem, majors separate, no automerge. The workflow needs a fine-grained `RENOVATE_TOKEN` repository secret with contents and pull requests write access; it fails with a named-secret message when it is missing.
 
+## Security
+
+`task security` is the nightly gate. `security:deps` audits every lockfile — the root, `server/`, `handoff/wasm` and `handoff/probe` Cargo locks; the `desktop`, `website` and `handoff/pwa` pnpm locks; and the uv project — and fails on any medium-or-higher advisory that has a fixed version, naming the upgrade target. `security:deps:report` prints every finding, including the unfixed and low-severity ones, and never fails. `security:secrets` scans the full git history with gitleaks and the tree with trivy, using the same configs as pre-commit. `task security:deny` runs cargo-deny (licenses, bans, sources) over every Cargo workspace and is part of `task verify`; advisories belong to cargo-audit only, so the two tools cannot disagree.
+
+Findings that predate the policy are reviewed in `scripts/security_waivers.json` as `<ecosystem>|<package>|<installed version>|<advisory>` matches. Every group carries a reason and an `expires` date; an expired group is ignored and the finding fails again. Upgrading the package retires the match by itself, because the installed version is part of it. Never add a match without a reason and an expiry.
+
+`.github/workflows/security.yml` runs `mise exec -- task security` daily, on `workflow_dispatch`, and on a `main` push that touches a lockfile or the scan itself.
+
 ## Validation
 
 `task verify` is the gate: the lint matrix, `format:check`, rustfmt over the root workspace, clippy over the desktop/CLI workspace and the server, the dependency gates, the unit suites and the browser E2E suite — everything a push or pull request triggers that can run locally. Nothing is pushed, and no `dev.<n>` or release tag is created, before it is green on that revision; the pre-push hook runs the same command. CI is the backstop, never the first check.

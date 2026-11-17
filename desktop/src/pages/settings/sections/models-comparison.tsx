@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import * as dialog from '@tauri-apps/plugin-dialog'
+import * as fs from '@tauri-apps/plugin-fs'
 import { Check, FolderOpen, Loader2, Mic, Play, Square, Upload, X } from 'lucide-react'
 import { m } from '~/paraglide/messages.js'
 import { openPath } from '~/lib/app'
@@ -95,7 +96,7 @@ export function ModelsComparisonSection({ vm }: { vm: SettingsViewModel }) {
 	}, [])
 
 	useEffect(() => {
-		const unlisten = listen<{ path: string; name: string; warning?: string }>('record_finish', async ({ payload }) => {
+		const unlisten = listen<{ path: string; name: string; warning?: string; tracks?: { path: string }[] }>('record_finish', async ({ payload }) => {
 			// Only the stop this section issued arms the listener. A recording started
 			// elsewhere (hotkey, the record tab) finishes with the same event, and it
 			// must not hijack the lab with a clip the user never chose here.
@@ -107,6 +108,8 @@ export function ModelsComparisonSection({ vm }: { vm: SettingsViewModel }) {
 				setInput({ name: named.name, path: named.path, duration: await getMediaDurationSeconds(payload.path) })
 				setRuns([])
 			} finally {
+				// The lab keeps the mixed clip as its input; per-device tracks are a project feature.
+				for (const track of payload.tracks ?? []) await fs.remove(track.path).catch(() => undefined)
 				// The main window's listener reads this flag; it must cover the whole delivery.
 				setComparisonClipPending(false)
 			}

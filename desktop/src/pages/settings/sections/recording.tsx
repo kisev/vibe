@@ -11,6 +11,15 @@ import { getDefaultRecordingShortcut } from '~/lib/config'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { usePersisted } from '~/lib/config-store'
 import {
+	clampMeetingPromptDelay,
+	DEFAULT_MEETING_PROMPT_DELAY_SECONDS,
+	getMeetingDetectionStatus,
+	MAX_MEETING_PROMPT_DELAY_SECONDS,
+	MIN_MEETING_PROMPT_DELAY_SECONDS,
+	type MeetingDetectionStatus,
+	type MeetingSource,
+} from '~/lib/meeting-prompt'
+import {
 	clampLongSilenceMinutes,
 	DEFAULT_LONG_SILENCE_MINUTES,
 	MAX_LONG_SILENCE_MINUTES,
@@ -156,11 +165,92 @@ function MeetPermissionRow({ enabled }: { enabled: boolean }) {
 	)
 }
 
+const MEETING_SOURCE_NAMES: Record<MeetingSource, string> = {
+	zoom: 'Zoom',
+	teams: 'Microsoft Teams',
+	telegram: 'Telegram',
+	telemost: 'Telemost',
+	stream: 'Microsoft Stream',
+	meet: 'Google Meet',
+}
+
+function observationText(status: MeetingDetectionStatus): string {
+	const observed = status.lastObservation
+	if (!observed) return m.meetingDetectionNothingYet()
+	const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(
+		new Date(observed.atMs),
+	)
+	const source = observed.source ? MEETING_SOURCE_NAMES[observed.source] : null
+	return source ? m.meetingDetectionLastSaw({ source, time }) : m.meetingDetectionLastObserved({ time })
+}
+
+/**
+ * The diagnostics half of the detection setting: whether the worker runs, what it last saw and
+ * when, and a one-click way to the log that recorded the rest. Without this, "it did not fire" is
+ * a guess; with it, the reason is visible in the app.
+ */
+function DetectionStatusRow({ enabled }: { enabled: boolean }) {
+	const [status, setStatus] = useState<MeetingDetectionStatus | null>(null)
+
+	const refresh = useCallback(async () => {
+		try {
+			setStatus(await getMeetingDetectionStatus())
+		} catch (error) {
+			console.error('Could not read the meeting detection status:', error)
+			setStatus(null)
+		}
+	}, [])
+
+	useEffect(() => {
+		if (!enabled) {
+			setStatus(null)
+			return
+		}
+		void refresh()
+		// The detector runs in a background thread; a slow poll keeps the last observation close
+		// without opening a stream of events that only this section consumes.
+		const interval = window.setInterval(refresh, 5_000)
+		window.addEventListener('focus', refresh)
+		return () => {
+			window.clearInterval(interval)
+			window.removeEventListener('focus', refresh)
+		}
+	}, [enabled, refresh])
+
+	return (
+		<SettingsRow
+			label={m.meetingDetectionStatus()}
+			description={
+				status
+					? `${observationText(status)}${status.approximate ? ` ${m.meetingDetectionApproximate()}` : ''}`
+					: m.meetingDetectionNothingYet()
+			}>
+			<div className="flex items-center gap-2">
+				<span className="text-xs text-muted-foreground">
+					{enabled && status?.running ? m.meetingDetectionRunning() : m.meetingDetectionStopped()}
+				</span>
+				<Button variant="outline" size="sm" onClick={() => void invoke('show_log_path')}>
+					{m.meetingDetectionShowLog()}
+				</Button>
+			</div>
+		</SettingsRow>
+	)
+}
+
 export function RecordingSection() {
 	const shortcut = useRecordingShortcut()
 	const { meetingDetectionEnabled, setMeetingDetectionEnabled, autoTranscribeAfterRecording, setAutoTranscribeAfterRecording } = usePreferenceProvider()
 	const isMacOS = platform() === 'macos'
 	const [silenceMinutes, setSilenceMinutes] = usePersisted<number>(CONFIG_KEYS.longSilenceMinutes, DEFAULT_LONG_SILENCE_MINUTES)
+	const [promptDelay, setPromptDelay] = usePersisted<number>(CONFIG_KEYS.meetingPromptDelaySeconds, DEFAULT_MEETING_PROMPT_DELAY_SECONDS)
+	const [promptDelayDraft, setPromptDelayDraft] = useState(String(promptDelay))
+	useEffect(() => setPromptDelayDraft(String(promptDelay)), [promptDelay])
+	const commitPromptDelay = useCallback(() => {
+		// An emptied field returns to the default instead of silently meaning "no pause".
+		const seconds = promptDelayDraft.trim() === '' ? DEFAULT_MEETING_PROMPT_DELAY_SECONDS : clampMeetingPromptDelay(Number(promptDelayDraft))
+		setPromptDelay(seconds)
+		setPromptDelayDraft(String(seconds))
+	}, [promptDelayDraft, setPromptDelay])
 	// The field keeps the raw text so it can be cleared mid-edit; the value is clamped on blur.
 	const [silenceDraft, setSilenceDraft] = useState(String(silenceMinutes))
 	useEffect(() => setSilenceDraft(String(silenceMinutes)), [silenceMinutes])
@@ -178,6 +268,19 @@ export function RecordingSection() {
 				<SettingsRow label={<MeetingServiceIcons label={m.supportedMeetingServices()} />} description={m.meetingDetectionInfo()}>
 					<Switch checked={meetingDetectionEnabled} onCheckedChange={setMeetingDetectionEnabled} aria-label={m.meetingDetection()} />
 				</SettingsRow>
+				<SettingsRow label={m.meetingDetectionDelay()} description={m.meetingDetectionDelayInfo()}>
+					<Input
+						type="number"
+						min={MIN_MEETING_PROMPT_DELAY_SECONDS}
+						max={MAX_MEETING_PROMPT_DELAY_SECONDS}
+						className="w-20"
+						aria-label={m.meetingDetectionDelay()}
+						value={promptDelayDraft}
+						onChange={(event) => setPromptDelayDraft(event.target.value)}
+						onBlur={commitPromptDelay}
+					/>
+				</SettingsRow>
+				<DetectionStatusRow enabled={meetingDetectionEnabled} />
 				<MeetPermissionRow enabled={meetingDetectionEnabled} />
 			</SettingsGroup>
 

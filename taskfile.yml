@@ -91,17 +91,7 @@ tasks:
   website:build:
     desc: Build the site into website/dist the way the deploy workflow does
     cmds:
-      - bash scripts/website_build.sh prod
-
-  website:build:dev:
-    desc: Build the dev preview into website/dist-dev at /vibe/dev/ with hash routing
-    cmds:
-      - bash scripts/website_build.sh dev
-
-  website:assemble:
-    desc: Assemble the Pages artifact from both builds (WEBSITE_PROD_DIR, WEBSITE_DEV_DIR, WEBSITE_SITE_DIR)
-    cmds:
-      - bash scripts/website_assemble.sh
+      - bash scripts/website_build.sh
 
   phone:wasm:
     desc: Build the phone handoff's browser client into handoff/pwa/public/wasm
@@ -216,6 +206,11 @@ tasks:
     cmds:
       - uv run scripts/check_i18n.py
 
+  i18n:sync-docs:
+    desc: Fail when the site's page list and the translation audit expect different docs (no files are rewritten)
+    cmds:
+      - uv run scripts/check_docs_pages.py
+
   docs:models:
     desc: Regenerate the models docs from the catalog
     cmds:
@@ -306,7 +301,7 @@ tasks:
       - task: format:check
       - task: rust:fmt-check
       - task: server:clippy
-      - task: server:deny
+      - task: security:deny
       - task: server:machete
       - task: test
       - task: docs:models:check
@@ -356,6 +351,7 @@ tasks:
       - uv run scripts/ocr_gate_test.py
       - uv run scripts/local_windows_build_test.py
       - uv run scripts/content_i18n_test.py
+      - uv run scripts/security_audit_test.py
 
   test:
     desc: All unit suites
@@ -454,6 +450,43 @@ tasks:
       - mise exec -- fd -H -E .git -e sh -E node_modules -X shfmt -i 4 -d
       - mise exec -- fd -H -E .git -e toml -E node_modules -E Cargo.toml -E pyproject.toml -E desktop/project.inlang -E website/project.inlang -E "server/crates/*/scripts" -X tombi format --check
       - mise exec -- fd -H -E .git -e css -e html -E node_modules -X prettier --check
+
+  security:
+    desc: Dependency advisories on the failing policy, plus secret scanning (what the nightly workflow runs)
+    cmds:
+      - task: security:deps
+      - task: security:secrets
+
+  security:deps:
+    desc: Audit every lockfile; fail on medium+ advisories that have a fix (waivers in scripts/security_waivers.json)
+    cmds:
+      - uv run scripts/security_audit.py
+
+  security:deps:report:
+    desc: Print every advisory, including unfixed and low-severity ones, without failing
+    cmds:
+      - uv run scripts/security_audit.py --report
+
+  security:secrets:
+    desc: Scan the full git history and the tree for secrets
+    cmds:
+      - mise exec -- gitleaks git --log-opts=--all --config .gitleaks.toml --redact --no-banner
+      - mise exec -- trivy fs --scanners secret --exit-code 1 --secret-config trivy-secret.yaml .
+
+  security:deny:
+    desc: cargo-deny licenses, bans and sources across every Cargo workspace
+    cmds:
+      - |
+        status=0
+        echo "== cargo-deny: server/Cargo.toml =="
+        mise exec -- cargo deny --config server/deny.toml --manifest-path server/Cargo.toml check licenses bans sources || status=1
+        # The upstream-pinned trees legitimately carry duplicate crate versions;
+        # the server workspace keeps multiple-versions = deny.
+        for manifest in Cargo.toml handoff/wasm/Cargo.toml handoff/probe/Cargo.toml; do
+          echo "== cargo-deny: $manifest =="
+          mise exec -- cargo deny --config server/deny.toml --manifest-path "$manifest" check -A duplicate licenses bans sources || status=1
+        done
+        exit "$status"
 
   deps:check:
     desc: Report outdated dependencies across Cargo, pnpm and uv (read-only)

@@ -22,13 +22,17 @@ const mocks = vi.hoisted(() => {
 		startedAt: null as number | null,
 		inputDevice: null,
 		outputDevice: null,
+		inputDevices: [] as { name: string }[],
+		outputDevices: [] as { name: string }[],
+		selectedDevices: [] as { name: string }[],
+		recordingDevices: [] as { name: string }[],
 		setIsRecording: vi.fn(),
 		adoptRecording: vi.fn(),
 	}
 	const shortcut = {
 		isShortcutRecording: false,
 		shortcutStartedAt: null as number | null,
-		shortcutDevices: null as { input: string | null; output: string | null } | null,
+		shortcutDevices: null as { input: string[]; output: string[] } | null,
 		setNormalRecordingActive: vi.fn(),
 	}
 	const queue = {
@@ -51,6 +55,7 @@ const mocks = vi.hoisted(() => {
 		invoke: vi.fn(async () => undefined),
 		saveTranscript: vi.fn(async () => null),
 		isComparisonClipPending: vi.fn(() => false),
+		toastWarning: vi.fn(),
 		errorState: { setState: vi.fn() },
 	}
 })
@@ -70,7 +75,7 @@ vi.mock('@tauri-apps/api', () => ({
 }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), message: vi.fn() }))
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }))
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), warning: vi.fn() } }))
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), warning: mocks.toastWarning } }))
 vi.mock('~/lib/config', () => ({ audioExtensions: ['wav'], videoExtensions: ['mp4'] }))
 vi.mock('~/lib/fs', () => ({ pathToNamedPath: async (path: string) => ({ name: path, path }) }))
 vi.mock('~/lib/model', () => ({
@@ -110,6 +115,7 @@ beforeEach(() => {
 	mocks.recording.setIsRecording.mockClear()
 	mocks.saveTranscript.mockReset().mockResolvedValue(null)
 	mocks.isComparisonClipPending.mockReset().mockReturnValue(false)
+	mocks.toastWarning.mockClear()
 })
 
 afterEach(cleanup)
@@ -157,5 +163,14 @@ describe('recording state ownership', () => {
 			await mocks.listeners.get('record_finish')?.({ payload: { path: '/tmp/take.wav', name: 'take.wav' } })
 		})
 		expect(mocks.saveTranscript).toHaveBeenCalled()
+	})
+
+	it('names a device that disappears during the recording', async () => {
+		renderProvider()
+		await waitFor(() => expect(mocks.listeners.has('record_device_lost')).toBe(true))
+
+		act(() => mocks.listeners.get('record_device_lost')?.({ payload: { name: 'USB Mic' } }))
+
+		expect(mocks.toastWarning).toHaveBeenCalledWith(expect.stringContaining('USB Mic'), expect.anything())
 	})
 })

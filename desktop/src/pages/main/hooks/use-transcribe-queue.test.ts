@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelCapabilities } from '~/lib/model'
 import type { Preference } from '~/providers/preference'
 import { buildSharedOptions, reconcileProjectName } from './use-transcribe-queue'
@@ -8,6 +8,8 @@ import { buildSharedOptions, reconcileProjectName } from './use-transcribe-queue
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => '/models') }))
 
 const modelMocks = vi.hoisted(() => ({ isModelFileUsable: vi.fn(async (_path: string) => true) }))
+const toastMocks = vi.hoisted(() => ({ warning: vi.fn() }))
+vi.mock('sonner', () => ({ toast: { warning: toastMocks.warning, success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 vi.mock('~/lib/model', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('~/lib/model')>()
 	return { ...actual, isModelFileUsable: modelMocks.isModelFileUsable }
@@ -49,11 +51,13 @@ function preferenceWith(
 		ffmpegOptions?: { normalize_loudness: boolean; custom_command: string | null }
 		voiceMemoryEnabled?: boolean
 		embeddingModelId?: string
+		diarizationModelId?: string
 	} = {},
 ) {
 	return {
 		modelMetadata: { format: 'gguf', capabilities },
 		diarizeEnabled: false,
+		diarizationModelId: 'nemotron-3-diarization',
 		stableTimestampsEnabled: false,
 		chunkSeconds: null,
 		ffmpegOptions: { normalize_loudness: false, custom_command: null },
@@ -62,6 +66,8 @@ function preferenceWith(
 		...overrides,
 	} as unknown as Preference
 }
+
+beforeEach(() => toastMocks.warning.mockClear())
 
 describe('shared transcription options', () => {
 	it('passes the required VAD model to GigaAM', async () => {
@@ -85,6 +91,21 @@ describe('shared transcription options', () => {
 			diarize_model: '/models/nemotron-3-diarization-Q8_0.gguf',
 			vad_model: '/models/ggml-silero-v6.2.0.bin',
 		})
+	})
+
+	it('sends the diarization model selected in the catalog', async () => {
+		const options = await buildSharedOptions(
+			preferenceWith(gigaam, { diarizeEnabled: true, diarizationModelId: 'diar_streaming_sortformer_4spk-v2.1' }),
+		)
+		expect(options.diarize_model).toBe('/models/diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf')
+	})
+
+	it('drops a missing diarization file with a warning instead of failing the transcription', async () => {
+		modelMocks.isModelFileUsable.mockImplementation(async (path: string) => !path.includes('nemotron'))
+		const options = await buildSharedOptions(preferenceWith(gigaam, { diarizeEnabled: true }))
+		expect(options).not.toHaveProperty('diarize_model')
+		expect(toastMocks.warning).toHaveBeenCalled()
+		modelMocks.isModelFileUsable.mockImplementation(async (_path: string) => true)
 	})
 
 	it('sends the embedding model when voice memory is on and the file is usable', async () => {

@@ -122,6 +122,20 @@
   "roadmap-note": "这些变更只是计划，尚未发布。列表由仓库中未归档的 OpenSpec 提案生成。",
   "roadmap-empty": "尚未记录任何计划变更。",
   "roadmap-load-failed": "无法加载路线图。",
-  "dev-preview-banner": "开发预览 — 由 dev 分支构建。",
-  "dev-preview-link": "打开发布网站"
+  "development": "Development",
+  "development-changelog-description": "The notes for the next release, written as changes land on the branch.",
+  "development-changelog-title": "Unreleased changelog",
+  "development-commits-description": "What landed on the branch most recently.",
+  "development-commits-title": "Recent commits",
+  "development-description": "What the dev branch holds right now. These links open GitHub, so they show the branch's current content without a site deploy.",
+  "development-eyebrow": "Development channel",
+  "development-manifest-description": "The dev channel's updater manifest, generated from the newest complete dev build.",
+  "development-manifest-title": "Dev updater manifest",
+  "development-note": "Nothing here is built or deployed by this site. A change pushed to dev is visible as soon as it lands.",
+  "development-openspec-description": "The active proposals behind the roadmap, in the repository.",
+  "development-openspec-title": "OpenSpec changes",
+  "license": "License",
+  "menu": "Menu",
+  "navigation": "Navigation",
+  "contact": "Contact"
 }

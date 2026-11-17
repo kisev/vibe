@@ -98,6 +98,12 @@ fn browser_label(session: u64) -> String {
     format!("browser-{session}")
 }
 
+/// The browser window's label, for modules that capture or inspect the window (the video
+/// recorder takes the window title and bounds from it).
+pub(crate) fn window_label(session: u64) -> String {
+    browser_label(session)
+}
+
 /// The app-owned chrome webview (address bar, controls); the only one with capabilities.
 #[cfg(not(target_os = "macos"))]
 fn chrome_label(session: u64) -> String {
@@ -184,6 +190,10 @@ fn handle_page_load(app: &AppHandle, session: u64, url: &Url) {
 
 /// Remove a session after its browser window is gone and notify listeners.
 fn finalize_session(app: &AppHandle, session: u64) {
+    // A video capture belongs to this window: finalize it before the session disappears, so a
+    // closed window can never leave an ffmpeg process writing into a file nobody will stop. The
+    // window event runs on the main thread, so the wait for ffmpeg happens off it.
+    crate::video_recorder::stop_session_detached(app, session);
     let (removed, count) = {
         let Ok(mut runtime) = RUNTIME.lock() else {
             return;

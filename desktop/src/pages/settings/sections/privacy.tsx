@@ -15,6 +15,11 @@ export function PrivacySection({ vm }: { vm: SettingsViewModel }) {
 				<ActionRow label={m.privacyPolicy()} icon={<LinkIcon className="h-4 w-4" />} onClick={() => openUrl(config.privacyPolicyURL)} />
 			</SettingsGroup>
 
+			{/* The live assistant is the one AI path that runs during a meeting, so name its boundary. */}
+			<SettingsGroup title={m.privacyAssistant()}>
+				<p className="px-4 py-3 text-sm text-muted-foreground">{m.privacyAssistantBody()}</p>
+			</SettingsGroup>
+
 			{/* Voice prints are biometric data: say where they live and that nothing is sent. */}
 			<SettingsGroup title={m.privacyVoiceProfiles()}>
 				<p className="px-4 py-3 text-sm text-muted-foreground">{m.privacyVoiceProfilesBody()}</p>

@@ -1,8 +1,18 @@
-<!-- source: 0397a625828c -->
+<!-- source: e576a0eaf975 -->
 
 # Modeller
 
 Vibe kjører GGUF-modeller gjennom den innebygde transcribe.cpp-motoren. Velg en fra katalogen i **Innstillinger → Modeller**, eller lim inn en direkte nedlastingslenke fra denne siden i innstillingene. [Importer en egendefinert modell](/vibe/docs#use-a-custom-model) dekker URL-er og lokale filer.
+
+## Modellroller
+
+Modellsiden har én seksjon per rolle, hver med sin egen katalog og én aktiv modell:
+
+- **Tale til tekst** — transkripsjonsmodellen over. Den gjør lyd om til tekst og er den eneste rollen hvert opptak bruker.
+- **Talergjenkjenning** — avgjør hvem som snakket når. NVIDIA Nemotron-3-Diarization Q8_0 håndterer opptil 8 talere og er standard; Streaming Sortformer 4-Speaker v2.1 Q8_0 er alternativet, nyttig i et møte der Nemotron kollapser til én stemme. Den valgte modellen legger til taleretiketter på hver transkripsjon med talergjenkjenning.
+- **Stemmeprofiler** — NVIDIA TitaNet-Large gjør hver stemme med talergjenkjenning om til en lokal embedding, slik at en taler kan navngis én gang og gjenkjennes i senere opptak. Embeddingen forlater aldri enheten.
+
+Hver rolle har nøyaktig én aktiv modell, og en endring gjelder neste transkripsjon uten omstart. Valget er globalt for appen, ikke per opptak: hver ny kjøring bruker de valgte modellene for tale til tekst og talergjenkjenning, og stemmehukommelsen bruker den valgte embedding-modellen.
 
 ## Lange opptak
 

@@ -6,15 +6,18 @@ import { useSession } from '../session'
 import { useTranscriptViewOptions, type TranscriptTab } from '../hooks/use-transcript-view'
 import BatchBanner from './batch-banner'
 import FileQueue from './file-queue'
+import MeetingVariantsBar from './meeting-variants'
 import { SpeakersPanel } from './speakers-panel'
 import TranscriptToolbar from './transcript-toolbar'
 import TranscriptView from './transcript-view'
+import VariantComparisonDialog from './variant-comparison-dialog'
 
 export default function SessionView() {
 	const { queue, summaries } = useSession()
 	const [query, setQuery] = useState('')
 	const [tab, setTab] = useState<TranscriptTab>('transcript')
 	const [speakersOpen, setSpeakersOpen] = useState(false)
+	const [comparing, setComparing] = useState(false)
 	const options = useTranscriptViewOptions()
 	const { profiles } = useSpeakerProfiles()
 	const multiple = queue.jobs.length > 1
@@ -27,6 +30,7 @@ export default function SessionView() {
 		setQuery('')
 		setTab('transcript')
 		setSpeakersOpen(false)
+		setComparing(false)
 	}, [queue.selectedId])
 
 	// A summary that starts, by hand or on its own, opens its tab once so the text is seen arriving.
@@ -52,6 +56,7 @@ export default function SessionView() {
 
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 				<BatchBanner />
+				<MeetingVariantsBar job={selected} onCompare={() => setComparing(true)} />
 				<TranscriptToolbar
 					job={selected}
 					query={query}
@@ -83,6 +88,14 @@ export default function SessionView() {
 					onMerge={(speaker, into) => void queue.mergeVoices(selected.id, speaker, into)}
 				/>
 			)}
+
+			<VariantComparisonDialog
+				open={comparing}
+				onOpenChange={setComparing}
+				meeting={selected?.meeting}
+				variants={selected?.variants}
+				activeVariantId={selected?.activeVariantId}
+			/>
 		</motion.div>
 	)
 }

@@ -143,24 +143,46 @@ pub fn normalize_cancellable(
     Ok(())
 }
 
-pub fn merge_wav_files(a: PathBuf, b: PathBuf, dst: PathBuf) -> Result<()> {
-    let ffmpeg_path = find_ffmpeg_path().context("ffmpeg not found")?;
-    let output = dst.to_str().context("tostr")?;
+/// The filter graph that sums `inputs` tracks into one.
+///
+/// Track 0 is the master clock and is left untouched; every other track is resampled in periodic
+/// blocks against it (`aresample` async), which is what keeps independently clocked devices from
+/// drifting apart over a long meeting. `normalize=0` turns off amix's averaging, so a quiet
+/// microphone keeps its level instead of being halved by a second source; the limiter supplies
+/// the headroom that summing would otherwise spend on clipping.
+fn mix_filter(inputs: usize) -> String {
+    let mut filter = String::new();
+    for input in 1..inputs {
+        filter.push_str(&format!("[{input}:a]aresample=async=1:first_pts=0[t{input}];"));
+    }
+    filter.push_str("[0:a]");
+    for input in 1..inputs {
+        filter.push_str(&format!("[t{input}]"));
+    }
+    filter.push_str(&format!(
+        "amix=inputs={inputs}:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.97[mix]"
+    ));
+    filter
+}
 
+/// Sum every per-device track into `dst`. The tracks mix at their native rate/channel layout;
+/// ffmpeg negotiates a common format for the graph, and `normalize()` still downmixes the result
+/// to the 16 kHz mono project audio afterwards.
+pub fn mix_wav_files(inputs: &[PathBuf], dst: PathBuf) -> Result<()> {
+    if inputs.len() < 2 {
+        bail!("a mix needs at least two tracks");
+    }
+    let ffmpeg_path = find_ffmpeg_path().context("ffmpeg not found")?;
     let mut cmd = Command::new(ffmpeg_path);
+    for input in inputs {
+        cmd.arg("-i").arg(input.to_str().context("tostr")?);
+    }
     cmd.args([
-        "-i",
-        a.to_str().context("tostr")?,
-        "-i",
-        b.to_str().context("tostr")?,
         "-filter_complex",
-        // amix averages by default, which costs 6 dB on a two-input mix, and `-ac 2` used to
-        // add another 3 dB of mono->stereo rematrix on top -- 9 dB thrown away on every
-        // recording that had system audio selected. Sum instead, and let normalize() do the
-        // single downmix to mono rather than producing stereo here just to collapse it later.
-        // Summing can clip when the mic and the meeting are both loud, so cap the peaks.
-        "amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.97",
-        output,
+        &mix_filter(inputs.len()),
+        "-map",
+        "[mix]",
+        dst.to_str().context("tostr")?,
         "-hide_banner",
         "-y",
         "-loglevel",
@@ -173,7 +195,27 @@ pub fn merge_wav_files(a: PathBuf, b: PathBuf, dst: PathBuf) -> Result<()> {
 
     let mut pid = cmd.spawn()?;
     if !pid.wait()?.success() {
-        bail!("unable to merge files");
+        bail!("unable to mix tracks");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mix_filter;
+
+    #[test]
+    fn every_track_after_the_master_is_resampled_before_the_sum() {
+        let filter = mix_filter(3);
+        assert!(filter.starts_with("[1:a]aresample=async=1:first_pts=0[t1];[2:a]aresample=async=1:first_pts=0[t2];"));
+        // The master is untouched: its first use is the bare input label.
+        assert!(filter.contains("[0:a][t1][t2]amix=inputs=3"));
+        assert!(filter.contains("normalize=0,alimiter=limit=0.97[mix]"));
+    }
+
+    #[test]
+    fn two_tracks_need_one_resampler() {
+        let filter = mix_filter(2);
+        assert_eq!(filter, "[1:a]aresample=async=1:first_pts=0[t1];[0:a][t1]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.97[mix]");
+    }
 }

@@ -1,4 +1,4 @@
-<!-- source: dd9e41dac7e3 -->
+<!-- source: 4cb308f56fcf -->
 
 # Ustawienia i konfiguracja
 
@@ -21,7 +21,7 @@ Katalog zachowuje swój identyfikator upstream, więc nazwa nie zmieniła się w
 | Ogólne | Język wyświetlania, motyw, aktualizacje, działanie w zasobniku, uruchamianie przy starcie, zapobieganie usypianiu |
 | Prywatność | Czy projekty są zapisywane, oraz polityka prywatności |
 | Transkrypcja | Język, automatyczny eksport, dźwięk zakończenia i fokus, folder projektów |
-| Modele | Wybór CPU/GPU, urządzenie GPU, katalog modeli, model rozpoznawania mówców |
+| Modele | Wybór CPU/GPU, urządzenie GPU i po jednym katalogu dla mowy na tekst, rozpoznawania mówców i profili głosowych |
 | Strojenie | Opcje Whispera, przetwarzanie dźwięku, pamięć modelu i limit czasu zwolnienia |
 | Nagrywanie | Przeglądarka spotkań, wykrywanie spotkań, automatyczna transkrypcja, skrót nagrywania, uprawnienia w macOS |
 | Dyktowanie | Skrót dyktowania i tryb aktywacji |

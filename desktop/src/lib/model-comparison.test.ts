@@ -13,6 +13,7 @@ import {
 	type ComparisonIo,
 	type ComparisonModel,
 	type ComparisonStatus,
+	type ModelResidency,
 } from './model-comparison'
 
 // The module imports Tauri globals and the markdown renderer at load time; none of
@@ -33,13 +34,17 @@ const stamp = '2024-05-06_07-08-09'
 const folder = `/projects/comparisons/${stamp}-clip`
 
 /** A fake world with an explicit call log, a write record, and per-model failures. */
-function fakeIo(failures: { load?: string; transcribe?: string; render?: string } = {}) {
+function fakeIo(
+	failures: { load?: string; transcribe?: string; render?: string } = {},
+	residencies: Partial<Record<string, ModelResidency | null>> = {},
+) {
 	const calls: string[] = []
 	const writes: { path: string; text: string }[] = []
 	const io: ComparisonIo = {
 		loadModel: async (path) => {
 			calls.push(`load ${path}`)
 			if (path === failures.load) throw new Error(`cannot load ${path}`)
+			return residencies[path] ?? null
 		},
 		transcribe: async (modelPath, path, language) => {
 			calls.push(`transcribe ${path} ${language}`)
@@ -86,6 +91,24 @@ describe('runComparison', () => {
 		expect(runs.map((run) => run.outputPath)).toEqual([`${folder}/Alpha.md`, `${folder}/Beta.md`])
 		expect(runs.every((run) => typeof run.seconds === 'number' && Number.isFinite(run.seconds) && run.seconds >= 0)).toBe(true)
 		expect(runs.map((run) => run.error)).toEqual([undefined, undefined])
+	})
+
+	it('records the server’s residency answer and leaves an absent one unknown', async () => {
+		const { io } = fakeIo({}, { '/models/alpha.gguf': 'resident', '/models/beta.gguf': 'loaded' })
+
+		const runs = await runComparison(input, models, 'en', io)
+
+		// Gamma has no answer: a server without the field must not be read as either.
+		expect(runs.map((run) => run.residency)).toEqual(['resident', 'loaded', 'unknown'])
+	})
+
+	it('does not assume a residency when the load fails', async () => {
+		const { io } = fakeIo({ load: '/models/beta.gguf' }, { '/models/alpha.gguf': 'loaded' })
+
+		const runs = await runComparison(input, models.slice(0, 2), 'en', io)
+
+		expect(runs.map((run) => run.status)).toEqual(['done', 'error'])
+		expect(runs[1].residency).toBeUndefined()
 	})
 
 	it('runs one model at a time: no load starts before the previous run finished', async () => {
@@ -185,6 +208,21 @@ describe('tauriComparisonIo transcribe options', () => {
 	const invokeMock = invoke as unknown as ReturnType<typeof vi.fn>
 
 	beforeEach(() => invokeMock.mockReset())
+
+	it('reads the load residency from the richer load command and keeps an absent field unknown', async () => {
+		invokeMock.mockResolvedValueOnce({ residency: 'resident', gpu_fallback: false })
+		await expect(io().loadModel('/models/alpha.gguf')).resolves.toBe('resident')
+		expect(invokeMock).toHaveBeenLastCalledWith('load_model_with_residency', {
+			modelPath: '/models/alpha.gguf',
+			gpuDevice: null,
+			noGpu: false,
+			unloadTimeoutMinutes: 5,
+		})
+
+		// An older server has no field; the command serializes that as null.
+		invokeMock.mockResolvedValueOnce({ residency: null, gpu_fallback: false })
+		await expect(io().loadModel('/models/beta.gguf')).resolves.toBeNull()
+	})
 
 	it('supplies the bundled VAD model to an engine that requires one', async () => {
 		invokeMock.mockImplementation(async (command: string) => {

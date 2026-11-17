@@ -23,11 +23,23 @@ export interface ComparisonModel {
 
 export type ComparisonStatus = 'queued' | 'running' | 'done' | 'error'
 
+/** What the server said about the model at load time. */
+export type ModelResidency = 'resident' | 'loaded'
+
+/**
+ * What a column reports about its load. `unknown` is not a third server answer: it
+ * is what an older server (or a failed load attempt) leaves, and it must never be
+ * read as either a load or a skip.
+ */
+export type ComparisonResidency = ModelResidency | 'unknown'
+
 export interface ComparisonRun {
 	model: ComparisonModel
 	status: ComparisonStatus
 	/** Wall-clock seconds of the whole run — load-if-needed plus transcription; set on done. */
 	seconds?: number
+	/** Whether the time included a model load; set once the load call answers. */
+	residency?: ComparisonResidency
 	/** The transcript itself, kept in memory so results can be compared side by side; set on done. */
 	segments?: Segment[]
 	/** Absolute path of the written markdown file; set on done. */
@@ -38,8 +50,12 @@ export interface ComparisonRun {
 
 /** The world the runner needs; the section passes the Tauri implementation, tests a fake. */
 export interface ComparisonIo {
-	/** Load one model (or confirm it is resident); rejects on load failure. */
-	loadModel(path: string): Promise<void>
+	/**
+	 * Load one model (or confirm it is resident); rejects on load failure.
+	 * Returns what the server reported, or null when its answer carries no
+	 * residency field (an older server) — the caller records that as unknown.
+	 */
+	loadModel(path: string): Promise<ModelResidency | null>
 	/** Transcribe the input file with the plain options for the loaded model; rejects on failure. */
 	transcribe(modelPath: string, path: string, language: string): Promise<Segment[]>
 	/** The markdown rendering of one transcript. */
@@ -100,7 +116,10 @@ export async function runComparison(
 		emit(index)
 		const startedAt = performance.now()
 		try {
-			await io.loadModel(run.model.path)
+			const residency = await io.loadModel(run.model.path)
+			// An absent answer is unknown, never assumed: saying "resident" would
+			// make a fast run that skipped the load look like a faster model.
+			run.residency = residency === 'resident' || residency === 'loaded' ? residency : 'unknown'
 			const segments = await io.transcribe(run.model.path, input.path, language)
 			// Stop the clock when the transcript returns: rendering and writing are not model
 			// processing time, and timing covers load-if-needed plus transcription only.
@@ -166,12 +185,13 @@ export function tauriComparisonIo(load: ComparisonLoadOptions, projectsPath?: st
 	return {
 		loadModel: async (path) => {
 			// `gpu_fallback` is a warning toast in the main flow, not a failure: the run proceeded on the CPU.
-			await invoke<string>('load_model', {
+			const result = await invoke<{ residency: ModelResidency | null; gpu_fallback: boolean }>('load_model_with_residency', {
 				modelPath: path,
 				gpuDevice: load.gpuDevice,
 				noGpu: load.noGpu,
 				unloadTimeoutMinutes: load.unloadTimeoutMinutes,
 			})
+			return result.residency ?? null
 		},
 		// Plain options by design: the language preference alone, plus the bundled
 		// VAD model for engines that cannot plan speech ranges without one, and the

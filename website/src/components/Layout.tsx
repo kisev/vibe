@@ -2,9 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { getLocale, getTextDirection, setLocale, type Locale } from '../paraglide/runtime.js'
 import { localeFromSearch, supportedWebsiteLocales, websiteLocaleParam, writeLocaleToUrl } from '~/lib/i18n'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { siteRouter } from '~/lib/site'
 import useUrlActions from '~/lib/useUrlActions'
-import DevBanner from './DevBanner'
 import Footer from './Footer'
 import Nav from './Nav'
 import PrivacyPolicy from './PrivacyPolicy'
@@ -23,18 +21,12 @@ export default function Layout() {
 		(nextLocale: Locale) => {
 			setLocale(nextLocale, { reload: false })
 			setCurrentLocale(nextLocale)
-			// The path-routed site switches through the router, so its cached location never
-			// disagrees with the address bar. The hash build keeps its language in the outer
-			// URL, where a router navigation cannot reach it.
-			if (siteRouter() === 'browser') {
-				const search = new URLSearchParams(location.search)
-				search.set(websiteLocaleParam, nextLocale)
-				navigate({ pathname: location.pathname, search: `?${search.toString()}`, hash: location.hash }, { replace: true })
-				return
-			}
-			writeLocaleToUrl(nextLocale)
+			// The router switches, so its cached location never disagrees with the address bar.
+			const search = new URLSearchParams(location.search)
+			search.set(websiteLocaleParam, nextLocale)
+			navigate({ pathname: location.pathname, search: `?${search.toString()}`, hash: location.hash }, { replace: true })
 		},
-		[location.pathname, location.search, location.hash, navigate],
+		[navigate, location.pathname, location.search, location.hash],
 	)
 
 	// A supported ?lang= outranks the stored choice and becomes the stored choice for the next visit.
@@ -67,7 +59,6 @@ export default function Layout() {
 
 	return (
 		<div dir={direction} className="flex min-h-dvh flex-col bg-background text-foreground">
-			<DevBanner />
 			<Nav locale={locale} availableLocales={availableLocales} onLocaleChange={onLocaleChange} />
 			<main className="flex-1">
 				{/* Paraglide reads the locale at call time, so a language switch remounts the page. */}

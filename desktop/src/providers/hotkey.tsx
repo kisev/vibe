@@ -4,6 +4,7 @@ import { notify } from '~/lib/notify'
 import { emit, listen } from '@tauri-apps/api/event'
 import { register, unregister, isRegistered } from '@tauri-apps/plugin-global-shortcut'
 import * as clipboard from '@tauri-apps/plugin-clipboard-manager'
+import * as fs from '@tauri-apps/plugin-fs'
 import { AudioDevice } from '~/lib/audio'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { resolveConfiguredSelection } from '~/lib/device-selection'
@@ -160,7 +161,7 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 
 	// Listen for record_finish and process when hotkey-triggered
 	useEffect(() => {
-		const unlisten = listen<{ path: string; name: string }>('record_finish', async (event) => {
+		const unlisten = listen<{ path: string; name: string; tracks?: { path: string }[] }>('record_finish', async (event) => {
 			if (!isHotkeyRecordingRef.current) return
 
 			const { path } = event.payload
@@ -216,6 +217,9 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 				finishIndicator('error', { message })
 				await notify('Vibe', message)
 			} finally {
+				// Dictation keeps only the mixed clip; the per-device tracks are a recording project
+				// feature and would otherwise linger in the temp folder.
+				for (const track of event.payload.tracks ?? []) await fs.remove(track.path).catch(() => undefined)
 				isStoppingRef.current = false
 				isHotkeyRecordingRef.current = false
 				hotkeyRecordingActive = false

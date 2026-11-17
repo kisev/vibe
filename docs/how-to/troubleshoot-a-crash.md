@@ -5,7 +5,18 @@ Work through these checks before filing a bug. Each one narrows whether the prob
 1. Is the audio file valid? Try another file, for example [server/fixtures/single.wav](https://github.com/kisev/vibe/raw/main/server/fixtures/single.wav).
 1. Reproduce with the default model. A custom or partially downloaded model is a common cause; if the default model works, the problem is the model, not the app.
 1. Start the app from a terminal with logs enabled (below). A crash without a visible error almost always has a traceback in the log.
-1. Report it from **Settings → Report Issue**. That action builds a GitHub issue prefilled with the diagnostics block (version, OS, relevant logs). Nothing is sent automatically; you review and submit the issue yourself.
+1. Report it from **Settings → Report Issue**. The app shows the exact issue body first: errors and warnings, app lifecycle lines, and the tail of the log, with media paths collapsed to file names, device names replaced, and secrets removed. Reviewing it is the last step before GitHub opens. Nothing is sent automatically; you submit the issue yourself.
+
+## Prepare a debug bundle
+
+**Settings → Prepare debug bundle** lists what the archive will contain, then writes one `.zip` into the app's config folder and reveals it. It contains:
+
+- `info.txt` — app and server versions, platform, and the model catalog digest.
+- `settings.json` — preferences with secrets reduced to their presence and paths to file names. A setting that is not on the allowlist is left out.
+- `log.txt` — the full current log.
+- `README.txt` — the same description, so the file explains itself.
+
+The archive never leaves the machine on its own. Review it and attach it to an issue when a maintainer asks for the full log; it contains no audio, video, transcripts, or paths to your media.
 
 ## Run with logs
 

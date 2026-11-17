@@ -1,4 +1,4 @@
-<!-- source: dd9e41dac7e3 -->
+<!-- source: 4cb308f56fcf -->
 
 # Nastavení a konfigurace
 
@@ -21,7 +21,7 @@ Adresář si zachovává identifikátor z upstreamu, takže název se oproti dř
 | Obecné | Jazyk zobrazení, motiv vzhledu, aktualizace, ponechání běhu v oznamovací oblasti, spouštění po přihlášení, zabránění uspání |
 | Soukromí | Zda se ukládají projekty a zásady ochrany osobních údajů |
 | Přepis | Jazyk, automatický export, zvuk a přenesení okna po dokončení, složka projektů |
-| Modely | Volba CPU/GPU, zařízení GPU, katalog modelů, model pro rozlišení mluvčích |
+| Modely | Volba CPU/GPU, zařízení GPU a jeden katalog pro řeč na text, diarizaci a hlasové profily |
 | Ladění | Možnosti Whisperu, zpracování zvuku, paměť modelu a časový limit uvolnění |
 | Nahrávání | Prohlížeč schůzek, detekce schůzek, automatický přepis, zkratka pro nahrávání, oprávnění v macOS |
 | Diktování | Zkratka pro diktování a režim aktivace |

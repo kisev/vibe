@@ -50,6 +50,26 @@ pub struct ModelMetadata {
     pub capabilities: ModelCapabilities,
 }
 
+/// Whether the server had to load the model for this request, as the load
+/// response reports it. A server older than the field says nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelResidency {
+    /// The model was already in memory; no second load ran.
+    Resident,
+    /// The model was loaded (or replaced another one) for this request.
+    Loaded,
+}
+
+/// What one model-load request tells a caller that drives a comparison.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct ModelLoadOutcome {
+    /// `None` when the response carries no such field (an older server): unknown.
+    pub residency: Option<ModelResidency>,
+    /// The GPU attempt failed, so the model was loaded on the CPU instead.
+    pub gpu_fallback: bool,
+}
+
 pub struct ServerProcess {
     port: u16,
     unload_timeout_minutes: u32,

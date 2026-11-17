@@ -13,7 +13,7 @@ The project's task scheme is `taskfile.yml` and `lefthook`; `task --list` is the
 | `server:*` | Build the engine sidecar, fetch pinned headers, package a release archive, and run its tests, clippy, deny, machete |
 | `linux-deps` | Install the Linux build packages with apt, zypper or dnf |
 | `libs:*` | ggml library fetch/build/upload, tree id, release tag, platform id |
-| `website:*`, `phone:*` | Website dev, production and dev-preview builds, artifact assembly, and the phone handoff |
+| `website:*`, `phone:*` | Website dev and production builds, and the phone handoff |
 | `upstream:*` | Remote isolation, branch fetches, namespaced tag fetches |
 | `i18n:*`, `stamp-translations` | Paraglide generation, source-hash stamping, coverage audit |
 | `docs:models*` | Regenerate or check the generated models page |
@@ -21,6 +21,7 @@ The project's task scheme is `taskfile.yml` and `lefthook`; `task --list` is the
 | `desktop:*`, `website:test`, `website:typecheck` | Per-area tests and type checks |
 | `test`, `lint`, `format`, `format:check`, `check-types` | Whole-tree gates |
 | `deps:*` | Outdated report, in-range updates, majors, Renovate |
+| `security:*` | Dependency advisories on the failing policy, full-history secret scans, cargo-deny across every workspace |
 | `ci:*` | Build and release helpers that workflows call |
 | `dev:*`, `release:*` | Dev build guard/prepare/cleanup/tag and release version override |
 

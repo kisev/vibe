@@ -5,11 +5,9 @@ import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 import { productionBase } from './src/lib/siteBase'
 
-// The deploy builds the site twice: production at the base the release site lives
-// under and a preview under /vibe/dev/. The base is a build input, so both come
-// from the same source with no runtime switch; the default keeps the production
-// build exactly where it has always been.
-const siteBase = process.env.VITE_SITE_BASE ?? productionBase
+// The site is published at one base, the release site's. It is a build input, so
+// the bundle never needs a runtime switch for where it lives.
+const siteBase = productionBase
 
 export default defineConfig({
 	plugins: [

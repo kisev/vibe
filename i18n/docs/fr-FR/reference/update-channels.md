@@ -1,4 +1,4 @@
-<!-- source: 63b7a2f2736b -->
+<!-- source: 6c92c3161f29 -->
 
 # Canaux de mise à jour
 
@@ -43,4 +43,4 @@ Chaque fichier est le `latest.json` produit par un build de version. Un canal sa
 - Une installation Beta passe à la version finale en basculant sur Release, où `X.Y.Z` se classe au-dessus de ses candidates.
 - Les applications construites avant les fichiers de canal (la ligne 3.x amont) lisent encore la version GitHub marquée « latest ». `gh release edit --latest` est ce qui leur est livré, exécuté en dernier.
 
-Voir [Publier une version](../how-to/publish-a-release.md) et [Découper un build dev](../how-to/cut-a-dev-build.md) pour les procédures, et [l’explication](../explanation/update-channels.md) pour comprendre pourquoi les lignes et les suffixes sont ainsi façonnés.
+Voir [Publier une version](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) et [Découper un build dev](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md) pour les procédures, et [l’explication](../explanation/update-channels-design.md) pour comprendre pourquoi les lignes et les suffixes sont ainsi façonnés.

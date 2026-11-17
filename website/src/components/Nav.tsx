@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { m } from '../paraglide/messages.js'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '~/components/ui/button'
@@ -5,7 +6,8 @@ import Logo from '~/icons/Logo'
 import type { Locale } from '../paraglide/runtime.js'
 import LanguageSelector from './LanguageSelector'
 import { requestDownloadWhenReady } from '~/lib/download-intent'
-import { Moon, Sun } from 'lucide-react'
+import { sectionLinks } from '~/lib/nav'
+import { Menu, Moon, Sun, X } from 'lucide-react'
 
 interface NavProps {
 	locale: Locale
@@ -13,12 +15,16 @@ interface NavProps {
 	onLocaleChange: (locale: Locale) => void
 }
 
+const linkClass = 'rounded-full px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground'
+
 export default function Nav({ locale, availableLocales, onLocaleChange }: NavProps) {
 	const navigate = useNavigate()
 	const location = useLocation()
+	const [menuOpen, setMenuOpen] = useState(false)
 
 	function onDownloadClick(event: React.MouseEvent<HTMLAnchorElement>) {
 		event.preventDefault()
+		setMenuOpen(false)
 		if (location.pathname !== '/') navigate('/')
 		requestDownloadWhenReady()
 	}
@@ -31,13 +37,13 @@ export default function Nav({ locale, availableLocales, onLocaleChange }: NavPro
 					<span className="text-[17px] font-semibold tracking-[-0.03em]">Vibe</span>
 				</Link>
 
-				<nav className="hidden items-center sm:flex">
-					<Link to="/features" className="rounded-full px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-						{m.features()}
-					</Link>
-					<Link to="/roadmap" className="rounded-full px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-						{m.roadmap()}
-					</Link>
+				{/* Every section lives here at desktop width; the same list feeds the phone menu below. */}
+				<nav aria-label={m.navigation()} data-testid="desktop-navigation" className="hidden items-center sm:flex">
+					{sectionLinks.map((section) => (
+						<Link key={section.key} to={section.to} className={linkClass}>
+							{section.label()}
+						</Link>
+					))}
 				</nav>
 
 				<ul className="ms-auto flex items-center gap-2 sm:gap-4">
@@ -61,8 +67,49 @@ export default function Nav({ locale, availableLocales, onLocaleChange }: NavPro
 							</a>
 						</Button>
 					</li>
+					<li className="sm:hidden">
+						{/* Below `sm` the section links collapse here instead of disappearing. */}
+						<button
+							type="button"
+							aria-label={menuOpen ? m.close() : m.menu()}
+							aria-expanded={menuOpen}
+							aria-controls="mobile-navigation"
+							onClick={() => setMenuOpen((value) => !value)}
+							className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+							{menuOpen ? <X className="size-4" /> : <Menu className="size-4" />}
+						</button>
+					</li>
 				</ul>
 			</div>
+
+			{menuOpen && (
+				<nav
+					id="mobile-navigation"
+					aria-label={m.navigation()}
+					data-testid="mobile-navigation"
+					className="border-t border-border bg-background sm:hidden">
+					<ul className="site-container flex flex-col py-3">
+						{sectionLinks.map((section) => (
+							<li key={section.key}>
+								<Link
+									to={section.to}
+									onClick={() => setMenuOpen(false)}
+									className="block rounded-lg px-3 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+									{section.label()}
+								</Link>
+							</li>
+						))}
+						<li>
+							<a
+								href="#download"
+								onClick={onDownloadClick}
+								className="block rounded-lg px-3 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+								{m.download()}
+							</a>
+						</li>
+					</ul>
+				</nav>
+			)}
 		</header>
 	)
 }

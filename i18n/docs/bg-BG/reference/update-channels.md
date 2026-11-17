@@ -1,4 +1,4 @@
-<!-- source: 63b7a2f2736b -->
+<!-- source: 6c92c3161f29 -->
 
 # Канали за актуализации
 
@@ -43,4 +43,4 @@
 - Инсталация на Beta преминава към финалното издание, като превключи на Release, където `X.Y.Z` се подрежда над кандидатите ѝ.
 - Приложения, компилирани преди файловете на каналите (линията 3.x на upstream), все още четат онова издание на GitHub, което е отбелязано като „latest“. `gh release edit --latest` е това, което се доставя до тях, изпълнено последно.
 
-Вижте [Публикуване на издание](../how-to/publish-a-release.md) и [Създаване на dev компилация](../how-to/cut-a-dev-build.md) за процедурите и [обяснението](../explanation/update-channels.md) за това защо линиите и наставките са оформени по този начин.
+Вижте [Публикуване на издание](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) и [Създаване на dev компилация](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md) за процедурите и [обяснението](../explanation/update-channels-design.md) за това защо линиите и наставките са оформени по този начин.

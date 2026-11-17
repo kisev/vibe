@@ -1,16 +1,13 @@
 name: Deploy Website
 
-# One deploy publishes two builds: the release site at /vibe/ from main and the
-# dev preview at /vibe/dev/ from dev. A push to main that touches the site (or a
-# manual dispatch) rebuilds both, so the preview follows the dev tree even though
-# the run itself belongs to the release line, and the release site only moves
-# when main does.
+# One build publishes the site at /vibe/ from main. The dev channel is linked,
+# not rebuilt: the site's Development page opens the `dev` branch's files on
+# GitHub, so a change pushed to dev is visible without a site deploy.
 #
 # Deploys start from `main` only. The github-pages environment's branch policy
 # lists `main` and `dev`, but GitHub still skips the deploy job of a run on a
 # `dev` ref — with no error, while the run reads success — so a dev start there
-# is a silent no-deploy. Until that is understood, the dev push builds nothing
-# on the site; /vibe/dev/ first appears when this pipeline reaches `main`.
+# is a silent no-deploy. The guard job below fails any other ref instead.
 on:
     push:
         branches:
@@ -25,7 +22,6 @@ on:
             - "scripts/roadmap.py"
             - "scripts/dev_manifest.py"
             - "scripts/website_build.sh"
-            - "scripts/website_assemble.sh"
             - "scripts/website_links.py"
             # The phone job runs these two from the main tree.
             - "scripts/phone_*.sh"
@@ -99,7 +95,7 @@ jobs:
               uses: actions/checkout@v4
               with:
                   # The phone handoff is served from the release site, so it is
-                  # built from main even when a dev push started this run.
+                  # always built from main.
                   ref: main
 
             - name: setup pnpm
@@ -156,12 +152,12 @@ jobs:
     build:
         needs: [guard, probe, pwa]
         # The site deploy must not hinge on the phone job: a release line
-        # without the handoff skips `pwa` and still publishes the two sites. A
-        # failed phone build does stop it — the artifact would be missing.
+        # without the handoff skips `pwa` and still publishes the site. A failed
+        # phone build does stop it — the artifact would be missing.
         if: ${{ !cancelled() && needs.guard.result == 'success' && needs.probe.result == 'success' && (needs.pwa.result == 'success' || needs.pwa.result == 'skipped') }}
         runs-on: ubuntu-latest
         timeout-minutes: 45
-        # It assembles the artifact and nothing else: the deploy job publishes it
+        # It builds the artifact and nothing else: the deploy job publishes it
         # and is the only one that needs `pages: write` and an id token.
         permissions:
             contents: read
@@ -177,12 +173,12 @@ jobs:
 
             # The release site's content comes from main, its pipeline from dev.
             # Main lags a release behind: right after a rollback it carries no
-            # `website:build` task, no assembly script and no uv project at all,
-            # and using its own taskfile failed the deploy with "task does not
-            # exist" before the Python helpers failed on a missing httpx. The
-            # tool pin and the roadmap input travel with the pipeline: main may
-            # carry no `openspec/changes/`, which roadmap.py refuses to run
-            # without, and mise must resolve `task` by dev's pin.
+            # `website:build` task and no uv project at all, and using its own
+            # taskfile failed the deploy with "task does not exist" before the
+            # Python helpers failed on a missing httpx. The tool pin and the
+            # roadmap input travel with the pipeline: main may carry no
+            # `openspec/changes/`, which roadmap.py refuses to run without, and
+            # mise must resolve `task` by dev's pin.
             - name: Take the deploy pipeline from dev
               run: |
                   git fetch --depth 1 origin dev
@@ -222,39 +218,13 @@ jobs:
                   name: pwa-dist
                   path: website/dist/phone
 
-            # A separate checkout path keeps the production build intact: the
-            # default checkout would clean untracked files, dist included.
-            - name: Checkout dev
-              uses: actions/checkout@v4
-              with:
-                  ref: dev
-                  path: dev-src
-
-            - name: Build dev site
-              working-directory: dev-src
-              run: mise exec -- task website:build:dev
-              env:
-                  GH_TOKEN: ${{ github.token }}
-
-            # Run from the dev checkout: dev is the integration branch, so it
-            # carries the current deploy pipeline even while main still lags a
-            # release behind.
-            - name: Assemble the deploy artifact
-              working-directory: dev-src
-              env:
-                  WEBSITE_PROD_DIR: ../website/dist
-                  WEBSITE_DEV_DIR: website/dist-dev
-                  WEBSITE_SITE_DIR: ../website/dist-site
-              run: mise exec -- task website:assemble
-
-            # No Setup Pages step: the job assembles the artifact, its
-            # `base_url` output is unused, and the step would need a Pages
-            # scope this job deliberately does not have. `deploy` owns the
-            # Pages API access.
+            # No Setup Pages step: the job builds the artifact, its `base_url`
+            # output is unused, and the step would need a Pages scope this job
+            # deliberately does not have. `deploy` owns the Pages API access.
             - name: Upload Artifacts
               uses: actions/upload-pages-artifact@v5
               with:
-                  path: website/dist-site
+                  path: website/dist
 
     # A deploy job on a ref GitHub will not admit is skipped, not failed, and the
     # run still reads "success". Fail loudly instead of reporting a deploy that

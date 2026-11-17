@@ -3,6 +3,7 @@ name = "handoff-probe"
 version = "0.1.0"
 edition = "2021"
 publish = false
+license = "MIT"
 
 # Standalone: detached from the vibe workspace so it never affects the desktop build.
 [workspace]

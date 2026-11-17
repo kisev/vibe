@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AudioDevice } from './audio'
-import { deviceMenuEntries, resolveSelection } from './device-selection'
+import { deviceMenuEntries, resolveSelection, resolveSelections } from './device-selection'
 
 function device(name: string, isInput: boolean, id: string, isDefault = false): AudioDevice {
 	return { id, name, isInput, isDefault }
@@ -45,6 +45,28 @@ describe('resolveSelection', () => {
 	})
 })
 
+describe('resolveSelections', () => {
+	it('resolves every saved name in order', () => {
+		const devices = [mic('Camera Mic', '0'), mic('Room Mic', '1'), mic('Bluetooth', '2', true)]
+		const resolved = resolveSelections(devices, ['Room Mic', 'Camera Mic'], [])
+		expect(resolved.devices.map((device) => device.name)).toEqual(['Room Mic', 'Camera Mic'])
+		expect(resolved.unavailableNames).toEqual([])
+	})
+
+	it('keeps the system default when nothing is stored, and nothing when None is stored', () => {
+		const devices = [mic('Camera Mic', '0'), mic('Bluetooth', '1', true)]
+		expect(resolveSelections(devices, null, []).devices.map((device) => device.name)).toEqual(['Bluetooth'])
+		expect(resolveSelections(devices, [], []).devices).toEqual([])
+	})
+
+	it('reports every absent pin', () => {
+		const devices = [mic('Camera Mic', '0', true)]
+		const resolved = resolveSelections(devices, ['Camera Mic', 'USB Mic', 'Bluetooth'], [])
+		expect(resolved.devices.map((device) => device.name)).toEqual(['Camera Mic'])
+		expect(resolved.unavailableNames).toEqual(['USB Mic', 'Bluetooth'])
+	})
+})
+
 describe('deviceMenuEntries', () => {
 	it('lists visible devices and hides the excluded ones behind restore entries', () => {
 		const devices = [mic('Camera Mic', '0'), mic('Bluetooth', '1'), speakers('Speakers', '2')]
@@ -57,7 +79,21 @@ describe('deviceMenuEntries', () => {
 	it('shows the unavailable pin ahead of the devices instead of falling back to none', () => {
 		const entries = deviceMenuEntries([mic('Camera Mic', '0')], 'input', [], 'Bluetooth')
 		expect(entries[0].kind).toBe('none')
-		expect(entries[1]).toMatchObject({ kind: 'unavailable', label: 'Bluetooth', value: 'unavailable' })
+		expect(entries[1]).toMatchObject({ kind: 'unavailable', label: 'Bluetooth', value: 'unavailable:Bluetooth' })
+	})
+
+	it('marks an output whose loopback is unavailable, without hiding it', () => {
+		const entries = deviceMenuEntries(
+			[
+				{ ...speakers('Line Out', '1'), supportsLoopback: false },
+				{ ...speakers('Headphones', '2'), supportsLoopback: true },
+			],
+			'output',
+			[],
+			[],
+		)
+		expect(entries.find((entry) => entry.label === 'Line Out')).toMatchObject({ kind: 'device', loopbackUnavailable: true })
+		expect(entries.find((entry) => entry.label === 'Headphones')).toMatchObject({ kind: 'device', loopbackUnavailable: false })
 	})
 
 	it('keeps input and output directions independent', () => {

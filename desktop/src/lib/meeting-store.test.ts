@@ -1,0 +1,348 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const disk = vi.hoisted(() => ({
+	files: new Map<string, string | Uint8Array>(),
+	directories: new Set<string>(),
+}))
+
+vi.mock('@tauri-apps/api/path', async () => {
+	const path = await import('node:path')
+	return {
+		documentDir: async () => '/documents',
+		join: async (...parts: string[]) => path.posix.join(...parts),
+		dirname: async (value: string) => path.posix.dirname(value),
+		basename: async (value: string) => path.posix.basename(value),
+	}
+})
+
+function addDirectory(path: string) {
+	const parts = path.split('/').filter(Boolean)
+	for (let index = 1; index <= parts.length; index += 1) disk.directories.add(`/${parts.slice(0, index).join('/')}`)
+}
+
+vi.mock('@tauri-apps/plugin-fs', () => ({
+	exists: async (path: string) => disk.files.has(path) || disk.directories.has(path),
+	mkdir: async (path: string, options?: { recursive?: boolean }) => {
+		if (disk.directories.has(path) && !options?.recursive) throw new Error(`exists: ${path}`)
+		if (options?.recursive) addDirectory(path)
+		else {
+			const parent = path.slice(0, path.lastIndexOf('/'))
+			if (parent) addDirectory(parent)
+			disk.directories.add(path)
+		}
+	},
+	writeTextFile: async (path: string, value: string) => {
+		disk.files.set(path, value)
+	},
+	readTextFile: async (path: string) => {
+		const value = disk.files.get(path)
+		if (typeof value !== 'string') throw new Error(`not text: ${path}`)
+		return value
+	},
+	copyFile: async (source: string, target: string) => {
+		const value = disk.files.get(source)
+		if (value === undefined) throw new Error(`missing: ${source}`)
+		disk.files.set(target, value)
+	},
+	rename: async (source: string, target: string) => {
+		if (disk.directories.has(source)) {
+			if (disk.directories.has(target)) throw new Error(`exists: ${target}`)
+			disk.directories.delete(source)
+			disk.directories.add(target)
+			for (const directory of [...disk.directories]) {
+				if (!directory.startsWith(`${source}/`)) continue
+				disk.directories.delete(directory)
+				disk.directories.add(`${target}${directory.slice(source.length)}`)
+			}
+			for (const [path, value] of [...disk.files]) {
+				if (!path.startsWith(`${source}/`)) continue
+				disk.files.delete(path)
+				disk.files.set(`${target}${path.slice(source.length)}`, value)
+			}
+			return
+		}
+		const value = disk.files.get(source)
+		if (value === undefined) throw new Error(`missing: ${source}`)
+		disk.files.set(target, value)
+		disk.files.delete(source)
+	},
+	remove: async (path: string, options?: { recursive?: boolean }) => {
+		disk.files.delete(path)
+		disk.directories.delete(path)
+		if (options?.recursive) {
+			for (const file of [...disk.files.keys()]) if (file.startsWith(`${path}/`)) disk.files.delete(file)
+			for (const directory of [...disk.directories]) if (directory.startsWith(`${path}/`)) disk.directories.delete(directory)
+		}
+	},
+	readDir: async (path: string) => {
+		const prefix = `${path.replace(/\/$/, '')}/`
+		const names = new Map<string, boolean>()
+		for (const directory of disk.directories) {
+			if (!directory.startsWith(prefix)) continue
+			const rest = directory.slice(prefix.length)
+			if (rest && !rest.includes('/')) names.set(rest, true)
+		}
+		for (const file of disk.files.keys()) {
+			if (!file.startsWith(prefix)) continue
+			const rest = file.slice(prefix.length)
+			if (rest && !rest.includes('/')) names.set(rest, false)
+		}
+		return [...names].map(([name, isDirectory]) => ({ name, isDirectory, isFile: !isDirectory, isSymlink: false }))
+	},
+}))
+
+import {
+	appendTranscriptVariant,
+	deleteMeetingVariant,
+	listMeetings,
+	readMeetingIndex,
+	readMeetingVariant,
+	variantsWithAvailability,
+	variantRecordPath,
+} from './meeting-store'
+import { saveTranscript } from './transcripts-store'
+import { alignVariants } from './variant-comparison'
+
+const created = new Date(2026, 7, 26, 10, 20, 30)
+
+function record(overrides: Record<string, unknown> = {}) {
+	return JSON.stringify({
+		version: 1,
+		name: 'standup',
+		sourcePath: '/user/standup.mp3',
+		createdAt: created.toISOString(),
+		language: 'en',
+		modelPath: '/models/medium.bin',
+		segments: [{ start: 0, stop: 100, text: 'Hello' }],
+		...overrides,
+	})
+}
+
+function seedProject(folder: string, contents: string, audio = true) {
+	addDirectory(folder)
+	disk.files.set(`${folder}/transcript.vibe.json`, contents)
+	if (audio) disk.files.set(`${folder}/audio.mp3`, new Uint8Array([1, 2, 3]))
+}
+
+beforeEach(() => {
+	disk.files.clear()
+	disk.directories.clear()
+	addDirectory('/projects')
+})
+
+describe('meeting migration', () => {
+	it('turns a single-transcript project folder into a one-variant meeting', async () => {
+		seedProject('/projects/standup-20260826-102030', record())
+
+		const meetings = await listMeetings('/projects')
+
+		expect(meetings).toHaveLength(1)
+		const meeting = meetings[0]!
+		expect(meeting.name).toBe('standup')
+		expect(meeting.variants).toHaveLength(1)
+		expect(meeting.activeVariantId).toBe(meeting.variants[0]!.id)
+		// Nothing was deleted before the replacement was durable.
+		expect(disk.files.has(`/projects/standup-20260826-102030/transcript.vibe.json`)).toBe(false)
+		expect(disk.files.has(`/projects/standup-20260826-102030/meeting.json`)).toBe(true)
+		const variantPath = await variantRecordPath(meeting.folder, meeting.variants[0]!)
+		expect(disk.files.has(variantPath)).toBe(true)
+		expect((await readMeetingVariant(meeting.folder, meeting.variants[0]!))?.segments).toHaveLength(1)
+
+		// A second listing reads the index instead of migrating again.
+		const again = await listMeetings('/projects')
+		expect(again[0]?.id).toBe(meeting.id)
+		expect(again[0]?.variants).toHaveLength(1)
+	})
+
+	it('migrates a flat legacy save into a meeting folder', async () => {
+		disk.files.set('/projects/legacy-interview-20260810-101500.vibe.json', record({ name: 'legacy-interview' }))
+
+		const meetings = await listMeetings('/projects')
+
+		expect(meetings).toHaveLength(1)
+		expect(meetings[0]?.name).toBe('legacy-interview')
+		expect(disk.files.has('/projects/legacy-interview-20260810-101500.vibe.json')).toBe(false)
+		expect(meetings[0]?.variants).toHaveLength(1)
+	})
+
+	it('groups duplicate transcripts of the same source and capture date, newest active', async () => {
+		seedProject('/projects/standup-20260826-102030', record({ createdAt: new Date(2026, 7, 26, 9, 0, 0).toISOString(), modelPath: '/models/small.bin' }))
+		seedProject('/projects/standup-2-20260826-113000', record({ createdAt: new Date(2026, 7, 26, 11, 30, 0).toISOString(), modelPath: '/models/medium.bin' }))
+
+		const meetings = await listMeetings('/projects')
+
+		expect(meetings).toHaveLength(1)
+		const meeting = meetings[0]!
+		expect(meeting.variants).toHaveLength(2)
+		expect(meeting.variants.map((variant) => variant.modelPath).sort()).toEqual(['/models/medium.bin', '/models/small.bin'])
+		const active = meeting.variants.find((variant) => variant.id === meeting.activeVariantId)
+		expect(active?.modelPath).toBe('/models/medium.bin')
+		// Every variant record is readable and the donor index points at the canonical meeting.
+		for (const variant of meeting.variants) expect(await readMeetingVariant(meeting.folder, variant)).not.toBeNull()
+		const donor = await readMeetingIndex('/projects/standup-20260826-102030')
+		expect(donor?.mergedInto).toBe(meeting.id)
+
+		// Idempotent: a later listing still shows one meeting with both variants.
+		const again = await listMeetings('/projects')
+		expect(again).toHaveLength(1)
+		expect(again[0]?.variants).toHaveLength(2)
+	})
+
+	it('keeps same-source transcripts from different days apart', async () => {
+		seedProject('/projects/standup-20260826-102030', record())
+		seedProject('/projects/standup-2-20260827-102030', record({ createdAt: new Date(2026, 7, 27, 10, 20, 30).toISOString() }))
+
+		const meetings = await listMeetings('/projects')
+
+		expect(meetings).toHaveLength(2)
+	})
+})
+
+describe('variants', () => {
+	it('appends a re-run to the same meeting and keeps the row count at one', async () => {
+		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
+		const saved = await saveTranscript({ name: 'standup', sourcePath: '/user/standup.mp3', projectsPath: '/projects', createdAt: created, segments: [{ start: 0, stop: 100, text: 'Hello' }], modelPath: '/models/small.bin', language: 'en' })
+		expect(saved).not.toBeNull()
+
+		const appended = await appendTranscriptVariant({
+			folder: saved!.meetingFolder,
+			name: 'standup',
+			sourcePath: saved!.mediaPath,
+			createdAt: new Date(2026, 7, 26, 11, 0, 0),
+			segments: [{ start: 0, stop: 100, text: 'Hi' }],
+			modelPath: '/models/medium.bin',
+			language: 'de',
+			options: { translate: true },
+			speakerNames: { 1: 'Alice' },
+		})
+		expect(appended).not.toBeNull()
+
+		const meetings = await listMeetings('/projects')
+		expect(meetings).toHaveLength(1)
+		expect(meetings[0]?.variants).toHaveLength(2)
+		expect(meetings[0]?.activeVariantId).toBe(appended!.variant.id)
+		expect(appended!.index.variants[1]).toMatchObject({ modelPath: '/models/medium.bin', language: 'de', options: { translate: true } })
+		// The media was copied once and the second variant reuses it.
+		expect(disk.files.has(`${saved!.meetingFolder}/audio.mp3`)).toBe(true)
+		expect(appended!.mediaPath).toBe(`${saved!.meetingFolder}/audio.mp3`)
+	})
+
+	it('keeps speaker names and memory per variant', async () => {
+		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
+		const saved = await saveTranscript({ name: 'standup', sourcePath: '/user/standup.mp3', projectsPath: '/projects', createdAt: created, segments: [{ start: 0, stop: 100, text: 'Hello' }] })
+
+		const first = await appendTranscriptVariant({
+			folder: saved!.meetingFolder,
+			name: 'standup',
+			sourcePath: saved!.mediaPath,
+			segments: [{ start: 0, stop: 100, text: 'Hello' }],
+			speakerNames: { 1: 'Alice' },
+			speakerMemory: { 1: { confidence: 90, band: 75, state: 'accepted' } },
+		})
+		const second = await appendTranscriptVariant({
+			folder: saved!.meetingFolder,
+			name: 'standup',
+			sourcePath: saved!.mediaPath,
+			segments: [{ start: 0, stop: 100, text: 'Hello' }],
+			speakerNames: { 1: 'Bob' },
+		})
+
+		expect((await readMeetingVariant(saved!.meetingFolder, first!.variant))?.speakerNames).toEqual({ 1: 'Alice' })
+		expect((await readMeetingVariant(saved!.meetingFolder, first!.variant))?.speakerMemory?.[1]?.state).toBe('accepted')
+		expect((await readMeetingVariant(saved!.meetingFolder, second!.variant))?.speakerNames).toEqual({ 1: 'Bob' })
+		expect((await readMeetingVariant(saved!.meetingFolder, second!.variant))?.speakerMemory).toBeUndefined()
+	})
+
+	it('marks a variant whose record is missing instead of hiding it', async () => {
+		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
+		const saved = await saveTranscript({ name: 'standup', sourcePath: '/user/standup.mp3', projectsPath: '/projects', createdAt: created, segments: [{ start: 0, stop: 100, text: 'Hello' }] })
+		const appended = await appendTranscriptVariant({
+			folder: saved!.meetingFolder,
+			name: 'standup',
+			sourcePath: saved!.mediaPath,
+			segments: [{ start: 0, stop: 100, text: 'Hi' }],
+		})
+
+		disk.files.delete(await variantRecordPath(saved!.meetingFolder, appended!.variant))
+		const checked = await variantsWithAvailability(saved!.meetingFolder, appended!.index.variants)
+
+		expect(checked).toHaveLength(2)
+		expect(checked.find((variant) => variant.id === appended!.variant.id)?.available).toBe(false)
+		expect(checked.find((variant) => variant.id === saved!.variantId)?.available).toBe(true)
+	})
+
+	it('compares two variants transcribed with different models by time', async () => {
+		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
+		const saved = await saveTranscript({
+			name: 'standup',
+			sourcePath: '/user/standup.mp3',
+			projectsPath: '/projects',
+			createdAt: created,
+			segments: [
+				{ start: 0, stop: 100, text: 'Hello there' },
+				{ start: 100, stop: 200, text: 'Second line' },
+			],
+			modelPath: '/models/small.bin',
+		})
+		const rerun = await appendTranscriptVariant({
+			folder: saved!.meetingFolder,
+			name: 'standup',
+			sourcePath: saved!.mediaPath,
+			segments: [
+				{ start: 0, stop: 100, text: 'Hello world' },
+				{ start: 100, stop: 200, text: 'Second line' },
+			],
+			modelPath: '/models/medium.bin',
+		})
+
+		const meeting = (await listMeetings('/projects'))[0]!
+		const original = meeting.variants.find((variant) => variant.id === saved!.variantId)!
+		const left = await readMeetingVariant(saved!.meetingFolder, original)
+		const right = await readMeetingVariant(saved!.meetingFolder, rerun!.variant)
+		const rows = alignVariants(left!.segments, right!.segments)
+
+		expect(rows).toHaveLength(2)
+		expect(rows.map((row) => row.differs)).toEqual([true, false])
+		expect(rows[0]?.left?.text).toBe('Hello there')
+		expect(rows[0]?.right?.text).toBe('Hello world')
+	})
+
+	it('acceptance: one meeting row, a re-run variant, a comparison, and names per variant', async () => {
+		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
+		const saved = await saveTranscript({ name: 'standup', sourcePath: '/user/standup.mp3', projectsPath: '/projects', createdAt: created, segments: [{ start: 0, stop: 100, text: 'Hello' }] })
+		const rerun = await appendTranscriptVariant({
+			folder: saved!.meetingFolder,
+			name: 'standup',
+			sourcePath: saved!.mediaPath,
+			segments: [{ start: 0, stop: 100, text: 'Hello!' }],
+			speakerNames: { 1: 'Alice' },
+		})
+
+		// One row for the meeting, with the re-run inside it.
+		const meetings = await listMeetings('/projects')
+		expect(meetings).toHaveLength(1)
+		expect(meetings[0]?.variants).toHaveLength(2)
+
+		// The comparison marks the changed text.
+		const first = await readMeetingVariant(meetings[0]!.folder, meetings[0]!.variants.find((variant) => variant.id === saved!.variantId)!)
+		const second = await readMeetingVariant(meetings[0]!.folder, rerun!.variant)
+		expect(alignVariants(first!.segments, second!.segments)[0]?.differs).toBe(true)
+
+		// Naming in the re-run does not rename the meeting's other variant.
+		expect(second!.speakerNames).toEqual({ 1: 'Alice' })
+		expect(first!.speakerNames).toBeUndefined()
+	})
+
+	it('deletes one variant without removing the meeting, and the last one removes the folder', async () => {
+		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
+		const saved = await saveTranscript({ name: 'standup', sourcePath: '/user/standup.mp3', projectsPath: '/projects', createdAt: created, segments: [{ start: 0, stop: 100, text: 'Hello' }] })
+		const appended = await appendTranscriptVariant({ folder: saved!.meetingFolder, name: 'standup', sourcePath: saved!.mediaPath, segments: [{ start: 0, stop: 100, text: 'Hi' }] })
+
+		expect(await deleteMeetingVariant(saved!.meetingFolder, appended!.variant.id)).toBe(true)
+		expect((await listMeetings('/projects'))[0]?.variants).toHaveLength(1)
+
+		expect(await deleteMeetingVariant(saved!.meetingFolder, saved!.variantId)).toBe(true)
+		expect(await listMeetings('/projects')).toHaveLength(0)
+		expect(disk.directories.has(saved!.meetingFolder)).toBe(false)
+	})
+})

@@ -2,6 +2,16 @@
 
 Vibe runs GGUF models through the bundled transcribe.cpp engine. Pick one from the catalog in **Settings → Models**, or paste a direct download link from this page into the settings. [Import a custom model](/vibe/docs#use-a-custom-model) covers URLs and local files.
 
+## Model roles
+
+The models page has one section per role, each with its own catalog and one active model:
+
+- **Speech to text** — the transcription model above. It turns audio into text and is the only role every recording uses.
+- **Diarization** — decides who spoke when. NVIDIA Nemotron-3-Diarization Q8_0 handles up to 8 speakers and is the default; Streaming Sortformer 4-Speaker v2.1 Q8_0 is the alternative, useful on a meeting where Nemotron collapses to one voice. The selected model adds speaker labels to every diarized transcript.
+- **Voice profiles** — NVIDIA TitaNet-Large turns each diarized voice into a local embedding so a speaker can be named once and recognized in later recordings. The embedding never leaves the device.
+
+Each role has exactly one active model, and changing it applies to the next transcription without a restart. The choice is global for the app, not per recording: every new run uses the selected speech-to-text and diarization models, and voice memory uses the selected embedding model.
+
 ## Long recordings
 
 A recording longer than a model's input window is split into chunks before inference. With speaker recognition enabled, the split follows the detected turns, so one chunk never mixes two speakers except where their turns meet — those lines show both speakers with a "?" and can be given to one of them. GigaAM (25 s), Parakeet (30 s), and Nemotron (30 s) split this way; Whisper keeps its own long-form handling.

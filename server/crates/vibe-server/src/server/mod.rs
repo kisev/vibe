@@ -54,14 +54,17 @@ impl ServerState {
         }
     }
 
-    fn load_model(&mut self, path: &str, gpu_device: i32, no_gpu: Option<bool>) -> anyhow::Result<()> {
-        let matches_loaded_model = self.ctx.is_some()
-            && self.model_path == path
-            && self.gpu_device == gpu_device
-            && no_gpu.is_none_or(|requested| requested == self.no_gpu);
-        if matches_loaded_model {
+    fn load_model(&mut self, path: &str, gpu_device: i32, no_gpu: Option<bool>) -> anyhow::Result<ModelResidency> {
+        // The answer is decided before touching anything: a request that matches the
+        // loaded model is exactly the case where no second load runs.
+        let loaded = self
+            .ctx
+            .as_ref()
+            .map(|_| (self.model_path.as_str(), self.gpu_device, self.no_gpu));
+        let residency = residency_for(loaded, path, gpu_device, no_gpu);
+        if residency == ModelResidency::Resident {
             tracing::debug!("model already loaded, skipping");
-            return Ok(());
+            return Ok(residency);
         }
 
         self.unload_model();
@@ -74,7 +77,7 @@ impl ServerState {
         self.gpu_device = gpu_device;
         self.no_gpu = no_gpu;
         self.ctx = Some(ctx);
-        Ok(())
+        Ok(ModelResidency::Loaded)
     }
 
     fn unload_model(&mut self) {
@@ -83,6 +86,31 @@ impl ServerState {
         self.model_path.clear();
         self.gpu_device = -1;
         self.no_gpu = false;
+    }
+}
+
+/// Whether a load request found its model already in memory or had to load it.
+/// It is the one fact that makes comparison timings readable: a run that skipped
+/// the load is not a faster model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ModelResidency {
+    /// The exact model, device and CPU choice were already loaded; nothing was read.
+    Resident,
+    /// The model had to be loaded (or replaced another one).
+    Loaded,
+}
+
+/// The residency answer for a request, from what is loaded now. `loaded` is the
+/// path, GPU device and CPU choice of the resident model, if any.
+fn residency_for(loaded: Option<(&str, i32, bool)>, path: &str, gpu_device: i32, no_gpu: Option<bool>) -> ModelResidency {
+    let matches_loaded_model = loaded.is_some_and(|(loaded_path, loaded_device, loaded_no_gpu)| {
+        loaded_path == path && loaded_device == gpu_device && no_gpu.is_none_or(|requested| requested == loaded_no_gpu)
+    });
+    if matches_loaded_model {
+        ModelResidency::Resident
+    } else {
+        ModelResidency::Loaded
     }
 }
 
@@ -103,6 +131,7 @@ impl ServerState {
         ReadyResponse,
         ModelLoadRequest,
         ModelStatusResponse,
+        ModelResidency,
         ModelMetadataRequest,
         ModelMetadataResponse,
         ErrorResponse,
@@ -220,6 +249,8 @@ pub(super) struct ModelLoadRequest {
 pub(super) struct ModelStatusResponse {
     status: &'static str,
     model: String,
+    /// Additive: a desktop built before this field ignores it.
+    residency: ModelResidency,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -344,6 +375,42 @@ mod tests {
 
         let metadata = &document["components"]["schemas"]["ModelMetadataResponse"];
         assert!(metadata["properties"].get("capabilities").is_some());
+    }
+
+    #[test]
+    fn a_matching_loaded_model_is_reported_as_resident() {
+        // The desktop passes `no_gpu: None` when it does not care; the loaded
+        // model still answers the request without a second load.
+        let residency = residency_for(Some(("/models/alpha.gguf", -1, false)), "/models/alpha.gguf", -1, None);
+        assert_eq!(residency, ModelResidency::Resident);
+
+        let response = ModelStatusResponse {
+            status: "loaded",
+            model: "alpha.gguf".to_string(),
+            residency,
+        };
+        let body = serde_json::to_value(response).expect("serialize load response");
+        assert_eq!(body["residency"], "resident");
+    }
+
+    #[test]
+    fn a_cold_load_or_a_different_model_is_reported_as_loaded() {
+        for loaded in [
+            None,
+            Some(("/models/beta.gguf", -1, false)),
+            Some(("/models/alpha.gguf", 1, false)),
+        ] {
+            let residency = residency_for(loaded, "/models/alpha.gguf", -1, None);
+            assert_eq!(residency, ModelResidency::Loaded, "loaded = {loaded:?}");
+        }
+
+        let response = ModelStatusResponse {
+            status: "loaded",
+            model: "alpha.gguf".to_string(),
+            residency: ModelResidency::Loaded,
+        };
+        let body = serde_json::to_value(response).expect("serialize load response");
+        assert_eq!(body["residency"], "loaded");
     }
 
     #[test]

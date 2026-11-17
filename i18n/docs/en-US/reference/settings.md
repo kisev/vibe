@@ -19,7 +19,7 @@ The directory keeps its upstream identifier, so the name is unchanged from earli
 | General | Display language, theme, updates, close-to-tray, launch at startup, prevent sleep |
 | Privacy | Whether projects are saved, and the privacy policy |
 | Transcription | Language, auto-export, finish sound and focus, projects folder |
-| Models | CPU/GPU choice, GPU device, model catalog, speaker-separation model |
+| Models | CPU/GPU choice, GPU device, and one catalog each for speech to text, diarization and voice profiles |
 | Tuning | Whisper options, audio processing, model memory and unload timeout |
 | Recording | Meeting browser, meeting detection, auto-transcribe, recording shortcut, permissions on macOS |
 | Dictation | Dictation shortcut and activation mode |

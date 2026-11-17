@@ -20,16 +20,19 @@ export function SettingsGroup({
 	description,
 	children,
 	className,
+	sticky,
 }: {
 	title?: ReactNode
 	description?: ReactNode
 	children: ReactNode
 	className?: string
+	/** Keep the header visible while a long catalog scrolls under it. */
+	sticky?: boolean
 }) {
 	return (
 		<section className="space-y-2">
 			{(title || description) && (
-				<div className="space-y-0.5 px-1">
+				<div className={cn('space-y-0.5 px-1', sticky && 'sticky top-0 z-10 bg-background/95 py-1 backdrop-blur')}>
 					{title && <h3 className="text-[13px] font-medium text-foreground">{title}</h3>}
 					{description && <p className="text-xs text-muted-foreground">{description}</p>}
 				</div>

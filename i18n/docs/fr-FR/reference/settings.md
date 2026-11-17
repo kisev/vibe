@@ -1,4 +1,4 @@
-<!-- source: dd9e41dac7e3 -->
+<!-- source: 4cb308f56fcf -->
 
 # Paramètres et configuration
 
@@ -21,7 +21,7 @@ Le répertoire conserve son identifiant amont, donc son nom est inchangé depuis
 | Général | Langue d’affichage, thème, mises à jour, réduction dans la zone de notification, lancement au démarrage, empêcher la veille |
 | Confidentialité | Si les projets sont enregistrés, et la politique de confidentialité |
 | Transcription | Langue, export automatique, son de fin et focus, dossier des projets |
-| Modèles | Choix CPU/GPU, périphérique GPU, catalogue de modèles, modèle de séparation des intervenants |
+| Modèles | Choix CPU/GPU, périphérique GPU et un catalogue pour parole vers texte, diarisation et profils vocaux |
 | Réglages | Options Whisper, traitement audio, mémoire du modèle et délai de déchargement |
 | Enregistrement | Navigateur de réunion, détection des réunions, transcription automatique, raccourci d’enregistrement, autorisations sous macOS |
 | Dictée | Raccourci de dictée et mode d’activation |

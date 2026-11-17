@@ -5,12 +5,14 @@ import { OPENAI_PATH } from '~/components/brand-glyph'
 import { m } from '~/paraglide/messages.js'
 import { ReactComponent as LinkIcon } from '~/icons/link.svg'
 import * as config from '~/lib/config'
-import { defaultModel, type AiPlatform, type AiSettings } from '~/lib/ai'
+import { defaultAssistantModel, defaultModel, assistantSetupIssue, type AssistantProviderKind, type AiPlatform, type AiSettings } from '~/lib/ai'
+import { isLocalEndpoint } from '~/lib/assistant-providers'
 import NumberField from '~/components/number-field'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import { Spinner } from '~/components/ui/spinner'
 import { Switch } from '~/components/ui/switch'
+import { Textarea } from '~/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
 import { ActionRow, IconAction, SettingsGroup, SettingsNote, SettingsRow, rowControlClass, type SettingsViewModel } from './shared'
 
@@ -59,6 +61,192 @@ export function presetLabel(preset: string) {
 		casual: m.presetCasual,
 	}
 	return labels[preset]?.() ?? m.presetCustom()
+}
+
+/**
+ * The live assistant's own provider. It is deliberately separate from the summary connection:
+ * a meeting runs every few seconds, so a small local endpoint is a sensible choice even when
+ * summaries use a larger remote model.
+ */
+function AssistantSettingsGroup({ vm }: { vm: SettingsViewModel }) {
+	const { ai, setAi } = vm.preference
+	const settings = ai.assistant
+	const set = (patch: Partial<AiSettings['assistant']>) => setAi({ ...ai, assistant: { ...settings, ...patch } })
+	const issue = assistantSetupIssue(settings)
+	const test = vm.assistantTest
+	const local = settings.provider === 'openai' && isLocalEndpoint(settings.openaiBaseUrl)
+
+	const issueLabel =
+		issue === 'model'
+			? m.assistantIssueModel()
+			: issue === 'claudeKey'
+				? m.assistantIssueClaudeKey()
+				: issue === 'baseUrl'
+					? m.assistantIssueBaseUrl()
+					: m.assistantIssueCliCommand()
+
+	return (
+		<SettingsGroup title={m.assistantSettingsTitle()} description={m.assistantSettingsInfo()}>
+			<SettingsRow label={m.assistantEnable()} description={m.assistantSettingsInfo()}>
+				<Switch checked={settings.enabled} onCheckedChange={(enabled) => set({ enabled })} />
+			</SettingsRow>
+
+			<SettingsRow label={m.assistantProvider()} description={local ? m.assistantLocalOnly() : m.assistantRemoteEndpoint()}>
+				<Select
+					value={settings.provider}
+					onValueChange={(provider: AssistantProviderKind) => set({ provider, model: defaultAssistantModel(provider) })}>
+					<SelectTrigger className={`w-52 ${rowControlClass}`}>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="claude">{m.assistantProviderClaude()}</SelectItem>
+						<SelectItem value="openai">{m.assistantProviderOpenAI()}</SelectItem>
+						<SelectItem value="cli">{m.assistantProviderCli()}</SelectItem>
+					</SelectContent>
+				</Select>
+			</SettingsRow>
+
+			{settings.provider === 'claude' && (
+				<>
+					<SettingsRow label={m.assistantClaudeApiKey()} description={m.infoLlmApiKey()}>
+						<Input
+							value={settings.claudeApiKey}
+							onChange={(e) => set({ claudeApiKey: e.target.value })}
+							placeholder={m.pasteApiKey()}
+							type="password"
+							className={`w-64 ${rowControlClass}`}
+						/>
+					</SettingsRow>
+					<SettingsRow label={m.assistantModel()} description={m.infoLlmModel()}>
+						<Input
+							value={settings.model}
+							onChange={(e) => set({ model: e.target.value })}
+							placeholder={defaultAssistantModel('claude')}
+							className={`w-64 ${rowControlClass}`}
+						/>
+					</SettingsRow>
+				</>
+			)}
+
+			{settings.provider === 'openai' && (
+				<>
+					<SettingsRow label={m.assistantBaseUrl()} description={m.assistantBaseUrlInfo()}>
+						<Input
+							value={settings.openaiBaseUrl}
+							onChange={(e) => set({ openaiBaseUrl: e.target.value })}
+							placeholder="http://localhost:11434/v1"
+							className={`w-64 ${rowControlClass}`}
+						/>
+					</SettingsRow>
+					<SettingsRow label={m.assistantApiKey()} description={m.infoApiKey()}>
+						<Input
+							value={settings.openaiApiKey}
+							onChange={(e) => set({ openaiApiKey: e.target.value })}
+							placeholder={m.optionalLocalServerKey()}
+							type="password"
+							className={`w-64 ${rowControlClass}`}
+						/>
+					</SettingsRow>
+					<SettingsRow label={m.assistantModel()} description={m.infoLlmModel()}>
+						<Input
+							value={settings.model}
+							onChange={(e) => set({ model: e.target.value })}
+							placeholder={defaultAssistantModel('openai')}
+							className={`w-64 ${rowControlClass}`}
+						/>
+					</SettingsRow>
+				</>
+			)}
+
+			{settings.provider === 'cli' && (
+				<>
+					<SettingsRow label={m.assistantCommand()} description={m.assistantCommandInfo()}>
+						<Input
+							value={settings.cliCommand}
+							onChange={(e) => set({ cliCommand: e.target.value })}
+							placeholder="claude"
+							className={`w-64 ${rowControlClass}`}
+						/>
+					</SettingsRow>
+					<SettingsRow label={m.assistantArgs()} description={m.assistantArgsInfo()}>
+						<Textarea
+							value={settings.cliArgs.join('\n')}
+							onChange={(e) =>
+								set({
+									cliArgs: e.target.value
+										.split('\n')
+										.map((arg) => arg.trim())
+										.filter(Boolean),
+								})
+							}
+							spellCheck={false}
+							placeholder={'-p'}
+							className="min-h-[70px] w-64 resize-y rounded-lg bg-muted/40 font-mono text-[12px]"
+						/>
+					</SettingsRow>
+					<SettingsRow label={m.assistantCliLocal()} description={m.assistantCliLocalInfo()}>
+						<Switch checked={settings.cliLocal} onCheckedChange={(cliLocal) => set({ cliLocal })} />
+					</SettingsRow>
+					<SettingsRow label={m.assistantTimeout()} description={m.assistantTimeoutInfo()}>
+						<NumberField
+							aria-label={m.assistantTimeout()}
+							value={settings.cliTimeoutSeconds}
+							min={1}
+							max={300}
+							step={1}
+							onChange={(cliTimeoutSeconds) => set({ cliTimeoutSeconds })}
+						/>
+					</SettingsRow>
+				</>
+			)}
+
+			<SettingsRow label={m.assistantMaxRequests()} description={m.assistantMaxRequestsInfo()}>
+				<NumberField
+					aria-label={m.assistantMaxRequests()}
+					value={settings.maxRequests}
+					min={1}
+					max={1000}
+					step={1}
+					onChange={(maxRequests) => set({ maxRequests })}
+				/>
+			</SettingsRow>
+
+			{issue && (
+				<SettingsNote>
+					<span className="text-destructive">{m.assistantSetupNeeded({ field: issueLabel })}</span>
+				</SettingsNote>
+			)}
+
+			<SettingsRow
+				label={m.assistantTestConnection()}
+				description={
+					test?.status === 'ok' ? (
+						<span className="text-success">{m.aiTestOk({ ms: String(test.ms) })}</span>
+					) : test?.status === 'error' ? (
+						<span className="text-destructive">{m.checkError()}</span>
+					) : (
+						m.assistantTestInfo()
+					)
+				}>
+				<Button variant="outline" size="sm" className="rounded-lg" onClick={() => void vm.testAssistant()} disabled={test?.status === 'testing'}>
+					{test?.status === 'testing' ? <Spinner className="h-3.5 w-3.5" /> : null}
+					{m.runLlmCheck()}
+				</Button>
+			</SettingsRow>
+			{test?.status === 'error' && (
+				<div className="relative px-4 py-3">
+					<button
+						type="button"
+						className="absolute end-5 top-4 cursor-pointer p-1 text-muted-foreground hover:text-foreground"
+						onClick={vm.copyAssistantError}
+						aria-label={m.copy()}>
+						{vm.assistantErrorCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+					</button>
+					<pre className="max-h-40 overflow-y-auto pe-8 text-xs break-all whitespace-pre-wrap text-destructive">{test.error}</pre>
+				</div>
+			)}
+		</SettingsGroup>
+	)
 }
 
 /**
@@ -244,6 +432,8 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 					</div>
 				)}
 			</SettingsGroup>
+
+			<AssistantSettingsGroup vm={vm} />
 
 			{connection.platform === 'claude' && (
 				<SettingsGroup title={m.settingsUsageAndBilling()}>

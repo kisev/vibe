@@ -61,6 +61,15 @@ point:
 - **Everything else in backticks stays English, byte for byte:** filenames,
   flags, env vars, quoted error text, and *placeholders inside example URLs* —
   `vibe://download?url=<any model url>` is a string the reader copies, not prose.
+- **Product labels never translate:** the update-channel names `Release`, `Beta`
+  and `Dev` stay exactly as the app hardcodes them. Translate the prose around
+  them, not the label; a generic word for a release event may stay translated.
+- **Links resolve inside the translated set or to the repository:** a relative
+  link must resolve to a page under `i18n/docs/<locale>/`; for a maintainer-only
+  document that exists only in English use
+  `https://github.com/kisev/vibe/blob/main/docs/...`, never a relative path.
+- **Quote interface labels from `i18n/desktop/<locale>.json`** (for example the
+  `noRecord` device placeholder), never a shorter variant you invent.
 - **Real backticks**, not `「」` or `""` — the page renders backticks as code.
 - **Verbatim:** emoji, `(#1234)` refs, `@handles`, URLs and link targets (translate
   link *text* only), version numbers, and product/technical names (Vibe, Whisper,

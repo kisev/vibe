@@ -7,13 +7,15 @@ let tempPathCounter = 0
 interface MockAudioDevice {
 	isDefault: boolean
 	isInput: boolean
+	supportsLoopback: boolean
 	id: string
 	name: string
 }
 
 const MOCK_AUDIO_DEVICES: MockAudioDevice[] = [
-	{ isDefault: true, isInput: true, id: 'mock-mic', name: 'Mock Microphone' },
-	{ isDefault: true, isInput: false, id: 'mock-out', name: 'Mock Speakers' },
+	{ isDefault: true, isInput: true, supportsLoopback: true, id: 'mock-mic', name: 'Mock Microphone' },
+	{ isDefault: false, isInput: true, supportsLoopback: true, id: 'mock-mic-2', name: 'Mock Room Microphone' },
+	{ isDefault: true, isInput: false, supportsLoopback: true, id: 'mock-out', name: 'Mock Speakers' },
 ]
 
 const RECORD_FINISH_DELAY_MS = 200
@@ -77,6 +79,16 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 
 	get_audio_devices: () => MOCK_AUDIO_DEVICES,
 
+	/** The mock opens everything it lists; the loopback flag is the picker's business. */
+	validate_recording_devices: () => ({ failed: [] }),
+
+	estimate_recording_disk_use: (args) => {
+		const devices = (args?.devices as unknown[] | undefined) ?? []
+		const seconds = Number(args?.seconds ?? 0)
+		// 48 kHz stereo 16-bit per track, plus one mix of the same size.
+		return devices.length * seconds * 48_000 * 2 * 2
+	},
+
 	recording_active: () => recordingActive,
 
 	start_record: (args) => {
@@ -86,13 +98,25 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 		console.info('[mock] start_record', args)
 		recordingActive = true
 		const path = `${APP_LOCAL_DATA}/recording.wav`
+		const selectedDevices = (args?.devices as { name?: string; isInput?: boolean }[] | undefined) ?? []
+		const devices = selectedDevices.map((device, index) => ({
+			path: `${APP_LOCAL_DATA}/track-${index + 1}.wav`,
+			name: device.name ?? `Device ${index + 1}`,
+			truncated: false,
+		}))
+		for (const track of devices) virtualFs.set(track.path, null)
 		// Stand in for the capture callbacks: one event per source every 100ms, like the throttled
-		// Rust side, tagged with the device so the UI can keep two meters.
+		// Rust side, tagged with the device so the UI can keep a meter per device.
 		let tick = 0
 		const levelTimer = window.setInterval(() => {
 			tick += 1
-			emitMockEvent('record_level', { device: 'microphone', level: mockSpeechLevel(tick) })
-			emitMockEvent('record_level', { device: 'system', level: mockSystemLevel(tick) })
+			selectedDevices.forEach((device, index) => {
+				emitMockEvent('record_level', {
+					device: device.isInput ? 'microphone' : 'system',
+					deviceName: devices[index]?.name ?? `Device ${index + 1}`,
+					level: device.isInput ? mockSpeechLevel(tick + index * 3) : mockSystemLevel(tick),
+				})
+			})
 		}, RECORD_LEVEL_TICK_MS)
 		// The frontend stops recording by emitting `stop_record` on the event bus.
 		const unsub = onMockEvent('stop_record', () => {
@@ -101,7 +125,7 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 			window.clearInterval(levelTimer)
 			setTimeout(() => {
 				virtualFs.set(path, null)
-				emitMockEvent('record_finish', { path, name: basename(path) })
+				emitMockEvent('record_finish', { path, name: basename(path), tracks: devices })
 			}, RECORD_FINISH_DELAY_MS)
 		})
 		// Resolve immediately, like the real command which spawns a background thread.
@@ -245,6 +269,14 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 		if (!meetingDetectionEnabled) meetingPromptState = null
 	},
 	get_meeting_prompt_state: () => meetingPromptState,
+	meeting_detection_status: () => ({
+		enabled: meetingDetectionEnabled,
+		running: meetingDetectionEnabled,
+		approximate: false,
+		platform: 'linux',
+		lastObservation: null,
+		promptDelaySeconds: 10,
+	}),
 	dismiss_meeting_prompt: () => {
 		meetingPromptState = null
 	},

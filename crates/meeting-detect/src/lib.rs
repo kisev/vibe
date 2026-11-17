@@ -34,7 +34,24 @@ const TITLE_SCAN_INTERVAL: Duration = Duration::from_millis(1000);
 pub enum Source {
     Zoom,
     Teams,
+    Telegram,
+    Telemost,
+    Stream,
     Meet,
+}
+
+impl Source {
+    /// Stable lowercase name, for logs and the settings status line.
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Zoom => "zoom",
+            Source::Teams => "teams",
+            Source::Telegram => "telegram",
+            Source::Telemost => "telemost",
+            Source::Stream => "stream",
+            Source::Meet => "meet",
+        }
+    }
 }
 
 /// One snapshot of the current meeting signal.
@@ -42,6 +59,9 @@ pub enum Source {
 pub struct MeetingState {
     pub recording: bool,
     pub source: Option<Source>,
+    /// True when the OS reports that a capture device is in use without saying which process
+    /// holds it (macOS before process objects); attribution then leans on the frontmost app.
+    pub approximate: bool,
 }
 
 impl MeetingState {
@@ -49,6 +69,7 @@ impl MeetingState {
         Self {
             recording: false,
             source: None,
+            approximate: false,
         }
     }
 }
@@ -57,7 +78,25 @@ impl MeetingState {
 pub(crate) enum ProcessKind {
     Zoom,
     Teams,
+    Telegram,
+    Telemost,
+    Stream,
     Browser,
+}
+
+impl ProcessKind {
+    /// The service a native client belongs to; `None` for a browser, whose service comes from a
+    /// window title instead.
+    pub(crate) fn source(self) -> Option<Source> {
+        match self {
+            ProcessKind::Zoom => Some(Source::Zoom),
+            ProcessKind::Teams => Some(Source::Teams),
+            ProcessKind::Telegram => Some(Source::Telegram),
+            ProcessKind::Telemost => Some(Source::Telemost),
+            ProcessKind::Stream => Some(Source::Stream),
+            ProcessKind::Browser => None,
+        }
+    }
 }
 
 /// Process identity shared by the platform-specific signal and title layers.
@@ -78,8 +117,8 @@ pub(crate) struct MicUsage {
 
 /// Whether the OS lets this app read other windows' titles — how a browser meeting is recognised.
 ///
-/// Only macOS gates this, behind Screen Recording. Zoom and Teams are found through the process
-/// list instead, so they keep working either way; it is Google Meet that goes quiet without it.
+/// Only macOS gates this, behind Screen Recording. Desktop clients are found through the process
+/// list instead, so they keep working either way; it is browser meetings that go quiet without it.
 pub fn screen_recording_granted() -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -103,6 +142,13 @@ pub fn request_screen_recording() -> bool {
     }
 }
 
+/// Whether the strongest available signal can only say "a capture device is in use" rather than
+/// naming the process that holds it. The settings surface this, so an attribution by the
+/// frontmost app is never presented as a fact.
+pub fn signal_is_approximate() -> bool {
+    mic::signal_is_approximate()
+}
+
 /// Perform one synchronous poll.
 pub fn detect() -> MeetingState {
     poll(true).state
@@ -112,13 +158,17 @@ pub fn detect() -> MeetingState {
 struct DetectionSnapshot {
     state: MeetingState,
     mic_active: bool,
-    /// Whether a browser that could be hosting Meet is still running and a microphone candidate.
+    /// Whether a browser that could be hosting a meeting is still running and a microphone
+    /// candidate.
     browser_present: bool,
+    /// The service attributed through a browser window title this poll, if any. Non-browser
+    /// client attribution is already carried by `state`.
+    browser_source: Option<Source>,
 }
 
-/// `scan_titles` enables the browser window-title lookup that identifies Meet. Callers that already
-/// know the answer, or that are willing to wait for the next scan, pass `false` to skip the most
-/// expensive part of a poll.
+/// `scan_titles` enables the browser window-title lookup. Callers that already know the answer,
+/// or that are willing to wait for the next scan, pass `false` to skip the most expensive part of
+/// a poll.
 fn poll(scan_titles: bool) -> DetectionSnapshot {
     let usage = mic::current_usage();
     if !usage.active {
@@ -126,38 +176,46 @@ fn poll(scan_titles: bool) -> DetectionSnapshot {
             state: MeetingState::inactive(),
             mic_active: false,
             browser_present: false,
+            browser_source: None,
         };
     }
 
-    let processes = if usage.processes.is_empty() {
-        process::running_candidates()
+    // The audio stack usually names the holder. When it cannot (macOS before process objects,
+    // or a backend that only reports the device flag), attribute the app in front and mark the
+    // answer as approximate.
+    let approximate = usage.processes.is_empty();
+    let processes = if approximate {
+        process::frontmost_application().into_iter().collect()
     } else {
         usage.processes
     };
     let browser_present = processes
         .iter()
         .any(|info| process::source(info) == Some(ProcessKind::Browser));
+    let (mut state, browser_source) = classify_active(processes, scan_titles);
+    state.approximate = approximate && state.recording;
     DetectionSnapshot {
-        state: classify_active(processes, scan_titles),
+        state,
         mic_active: true,
         browser_present,
+        browser_source,
     }
 }
 
-fn classify_active(processes: Vec<ProcessInfo>, scan_titles: bool) -> MeetingState {
-    if processes.is_empty() {
-        return MeetingState::inactive();
-    }
-
-    if processes.iter().any(|info| process::source(info) == Some(ProcessKind::Zoom)) {
-        return attributed(Source::Zoom);
-    }
-    if processes.iter().any(|info| process::source(info) == Some(ProcessKind::Teams)) {
-        return attributed(Source::Teams);
+/// Classify one poll's process list. Native clients are checked before browser titles, and in the
+/// order of the service table, so a browser tab and a desktop client open at once resolve to the
+/// client deterministically.
+fn classify_active(processes: Vec<ProcessInfo>, scan_titles: bool) -> (MeetingState, Option<Source>) {
+    let native = process::SERVICES
+        .iter()
+        .filter(|service| service.kind != ProcessKind::Browser)
+        .find(|service| processes.iter().any(|info| process::source(info) == Some(service.kind)));
+    if let Some(source) = native.and_then(|service| service.kind.source()) {
+        return (attributed(source), None);
     }
 
     if !scan_titles {
-        return MeetingState::inactive();
+        return (MeetingState::inactive(), None);
     }
 
     let browsers: Vec<_> = processes
@@ -165,17 +223,18 @@ fn classify_active(processes: Vec<ProcessInfo>, scan_titles: bool) -> MeetingSta
         .filter(|info| process::source(info) == Some(ProcessKind::Browser))
         .cloned()
         .collect();
-    if !browsers.is_empty() && window_title::meet_process(&browsers).is_some() {
-        return attributed(Source::Meet);
+    if let Some((_, source)) = window_title::meeting_process(&browsers) {
+        return (attributed(source), Some(source));
     }
 
-    MeetingState::inactive()
+    (MeetingState::inactive(), None)
 }
 
 fn attributed(source: Source) -> MeetingState {
     MeetingState {
         recording: true,
         source: Some(source),
+        approximate: false,
     }
 }
 
@@ -253,9 +312,9 @@ impl Default for Debounce {
 /// A new meeting only has to survive a few hundred milliseconds, and so does the microphone being
 /// closed — quitting the call clears the state promptly. Only losing the attribution *while* the
 /// microphone stays open is held for roughly five seconds. Polling speeds up on its own while the
-/// signal is unsettled, so `interval` is the idle cadence rather than the detection latency. Once
-/// Meet is confirmed, transient title loss does not downgrade it while the same browser keeps the
-/// microphone session open.
+/// signal is unsettled, so `interval` is the idle cadence rather than the detection latency. Once a
+/// browser meeting is confirmed, transient title loss does not downgrade it while the same browser
+/// keeps the microphone session open.
 pub fn watch(interval: Duration) -> Watcher {
     watch_with(interval, Debounce::default(), poll)
 }
@@ -272,18 +331,19 @@ where
         let mut emitted: Option<MeetingState> = None;
         let mut mic_active = false;
         let mut candidate: Option<(MeetingState, Instant)> = None;
-        // Set only when a Meet state is actually emitted. A one-poll title match must pass the
-        // debounce before it earns the sticky behavior.
-        let mut hold_meet = false;
+        // Set only when a browser-attributed state is actually emitted. A one-poll title match
+        // must pass the debounce before it earns the sticky behavior.
+        let mut hold_browser: Option<Source> = None;
         let mut last_title_scan: Option<Instant> = None;
         // The first poll always scans, and so does any poll taken while the signal is in motion.
         let mut unsettled = true;
 
         loop {
-            // Skipping the window scan while Meet is held costs nothing: the hold below overrides
-            // whatever the scan would have returned for the rest of this microphone session.
-            let scan_titles =
-                !hold_meet && (unsettled || last_title_scan.is_none_or(|scanned| scanned.elapsed() >= TITLE_SCAN_INTERVAL));
+            // Skipping the window scan while a browser attribution is held costs nothing: the hold
+            // below overrides whatever the scan would have returned for the rest of this
+            // microphone session.
+            let scan_titles = !hold_browser.is_some()
+                && (unsettled || last_title_scan.is_none_or(|scanned| scanned.elapsed() >= TITLE_SCAN_INTERVAL));
             let snapshot = poll(scan_titles);
             if scan_titles {
                 last_title_scan = Some(Instant::now());
@@ -293,22 +353,27 @@ where
             let mic_changed = snapshot.mic_active != mic_active;
             mic_active = snapshot.mic_active;
             let mut next = snapshot.state;
-            // A browser can stop exposing the Meet title as soon as the user switches tabs. Once
-            // Meet has survived the debounce, retain that attribution until the mic is released or
-            // the browser itself goes away — quitting the browser must not strand the prompt.
-            if snapshot.mic_active && snapshot.browser_present && hold_meet {
-                next = attributed(Source::Meet);
-            }
-
-            if !snapshot.mic_active || !snapshot.browser_present {
-                hold_meet = false;
+            // A browser can stop exposing the meeting title as soon as the user switches tabs.
+            // Once a browser attribution has survived the debounce, retain it until the mic is
+            // released or the browser itself goes away — quitting the browser must not strand the
+            // prompt.
+            if snapshot.mic_active && snapshot.browser_present {
+                if let Some(held) = hold_browser {
+                    next = attributed(held);
+                }
+            } else {
+                hold_browser = None;
             }
 
             if emitted.is_none() {
                 if sender.send(next.clone()).is_err() {
                     break;
                 }
-                update_meet_hold(&next, &mut hold_meet);
+                if !next.recording {
+                    hold_browser = None;
+                } else if snapshot.browser_source == next.source {
+                    hold_browser = next.source;
+                }
                 emitted = Some(next);
                 candidate = None;
             } else if emitted.as_ref() == Some(&next) {
@@ -320,7 +385,11 @@ where
                             if sender.send(next.clone()).is_err() {
                                 break;
                             }
-                            update_meet_hold(&next, &mut hold_meet);
+                            if !next.recording {
+                                hold_browser = None;
+                            } else if snapshot.browser_source == next.source {
+                                hold_browser = next.source;
+                            }
                             emitted = Some(next);
                             candidate = None;
                         }
@@ -344,14 +413,6 @@ where
     }
 }
 
-fn update_meet_hold(state: &MeetingState, hold_meet: &mut bool) {
-    if !state.recording {
-        *hold_meet = false;
-    } else if state.source == Some(Source::Meet) {
-        *hold_meet = true;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,8 +429,18 @@ mod tests {
     fn snapshot(state: MeetingState, mic_active: bool) -> DetectionSnapshot {
         DetectionSnapshot {
             browser_present: mic_active,
+            browser_source: None,
             state,
             mic_active,
+        }
+    }
+
+    fn browser_snapshot(state: MeetingState) -> DetectionSnapshot {
+        DetectionSnapshot {
+            browser_present: true,
+            browser_source: state.source,
+            state,
+            mic_active: true,
         }
     }
 
@@ -382,32 +453,59 @@ mod tests {
         }
     }
 
+    fn active(source: Source) -> MeetingState {
+        attributed(source)
+    }
+
     #[test]
-    fn zoom_and_teams_take_priority_over_browser_fallback() {
+    fn native_clients_take_priority_over_browser_fallback() {
         assert_eq!(
-            classify_active(vec![process("chrome"), process("zoom")], true).source,
+            classify_active(vec![process("chrome"), process("zoom")], true).0.source,
             Some(Source::Zoom)
         );
         assert_eq!(
-            classify_active(vec![process("firefox"), process("ms-teams")], true).source,
+            classify_active(vec![process("firefox"), process("ms-teams")], true).0.source,
             Some(Source::Teams)
+        );
+        assert_eq!(
+            classify_active(vec![process("chrome"), process("Telegram.exe")], true)
+                .0
+                .source,
+            Some(Source::Telegram)
+        );
+        assert_eq!(
+            classify_active(vec![process("chrome"), process("Telemost.exe")], true)
+                .0
+                .source,
+            Some(Source::Telemost)
+        );
+        assert_eq!(
+            classify_active(vec![process("chrome"), process("ms-stream.exe")], true)
+                .0
+                .source,
+            Some(Source::Stream)
         );
     }
 
     #[test]
     fn ordinary_browser_microphone_use_is_not_a_meeting() {
-        let state = classify_active(vec![process("chrome")], true);
+        let (state, browser) = classify_active(vec![process("chrome")], true);
         assert!(!state.recording);
         assert_eq!(state.source, None);
+        assert_eq!(browser, None);
+    }
+
+    #[test]
+    fn an_approximate_signal_is_only_marked_while_a_meeting_is_attributed() {
+        let state = attributed(Source::Teams);
+        assert!(!state.approximate);
+        assert!(!MeetingState::inactive().approximate);
     }
 
     #[test]
     fn watcher_emits_initial_state_and_stable_changes() {
         let inactive = MeetingState::inactive();
-        let active = MeetingState {
-            recording: true,
-            source: Some(Source::Zoom),
-        };
+        let active = active(Source::Zoom);
         let mut states = VecDeque::from([
             snapshot(inactive.clone(), false),
             snapshot(active.clone(), true),
@@ -426,14 +524,11 @@ mod tests {
     }
 
     #[test]
-    fn watcher_holds_confirmed_meet_until_mic_release() {
-        let meet = MeetingState {
-            recording: true,
-            source: Some(Source::Meet),
-        };
+    fn watcher_holds_confirmed_browser_meeting_until_mic_release() {
+        let meet = active(Source::Meet);
         let inactive = MeetingState::inactive();
         let mut states = VecDeque::from([
-            snapshot(meet.clone(), true),
+            browser_snapshot(meet.clone()),
             snapshot(inactive.clone(), true),
             snapshot(inactive.clone(), true),
             snapshot(inactive.clone(), false),
@@ -453,10 +548,7 @@ mod tests {
 
     #[test]
     fn a_new_meeting_is_emitted_far_sooner_than_a_lost_one() {
-        let active = MeetingState {
-            recording: true,
-            source: Some(Source::Zoom),
-        };
+        let active = active(Source::Zoom);
         let watcher = watch_with(Duration::from_millis(1), debounce(50, 10_000), {
             let active = active.clone();
             let mut polls = 0_u32;
@@ -482,10 +574,7 @@ mod tests {
 
     #[test]
     fn closing_the_microphone_clears_the_meeting_without_the_attribution_debounce() {
-        let active = MeetingState {
-            recording: true,
-            source: Some(Source::Zoom),
-        };
+        let active = active(Source::Zoom);
         let debounce = Debounce {
             onset: Duration::from_millis(10),
             release: Duration::from_millis(50),
@@ -511,11 +600,8 @@ mod tests {
     }
 
     #[test]
-    fn quitting_the_browser_drops_a_held_meet_attribution() {
-        let meet = MeetingState {
-            recording: true,
-            source: Some(Source::Meet),
-        };
+    fn quitting_the_browser_drops_a_held_browser_attribution() {
+        let meet = active(Source::Meet);
         let mut polls = 0_u32;
         let watcher = watch_with(Duration::from_millis(1), debounce(10, 50), {
             let meet = meet.clone();
@@ -526,6 +612,7 @@ mod tests {
                     state: if polls <= 3 { meet.clone() } else { MeetingState::inactive() },
                     mic_active: true,
                     browser_present: polls <= 3,
+                    browser_source: (polls <= 3).then_some(Source::Meet),
                 }
             }
         });
@@ -535,20 +622,17 @@ mod tests {
     }
 
     #[test]
-    fn a_held_meet_stops_paying_for_the_window_scan() {
+    fn a_held_browser_meeting_stops_paying_for_the_window_scan() {
         use std::sync::{Arc, Mutex};
 
-        let meet = MeetingState {
-            recording: true,
-            source: Some(Source::Meet),
-        };
+        let meet = active(Source::Meet);
         let scans: Arc<Mutex<Vec<bool>>> = Arc::default();
         let watcher = watch_with(Duration::from_millis(1), debounce(10, 50), {
             let meet = meet.clone();
             let scans = Arc::clone(&scans);
             move |scan_titles| {
                 scans.lock().unwrap().push(scan_titles);
-                snapshot(meet.clone(), true)
+                browser_snapshot(meet.clone())
             }
         });
 
@@ -562,7 +646,7 @@ mod tests {
         assert!(scans[0], "the first poll must scan");
         assert!(
             scans[taken..].iter().all(|scanned| !scanned),
-            "a held Meet must not keep scanning windows: {scans:?}"
+            "a held browser meeting must not keep scanning windows: {scans:?}"
         );
     }
 

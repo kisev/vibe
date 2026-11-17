@@ -8,16 +8,17 @@ import { toast } from 'sonner'
 import * as clipboard from '@tauri-apps/plugin-clipboard-manager'
 import * as config from '~/lib/config'
 import { NamedPath } from '~/lib/types'
-import { getIssueUrl, resetApp } from '~/lib/app'
+import { debugBundleContents, prepareDebugBundle, prepareIssueReport, resetApp, type IssueReport } from '~/lib/app'
 import { usePreferenceProvider } from '~/providers/preference'
 import { useModelGates } from '~/providers/model-gates'
 import { useToastProvider } from '~/providers/toast'
 import { testConnection } from '~/lib/ai'
+import { testAssistantConnection } from '~/lib/assistant-providers'
 import { UnlistenFn, listen } from '@tauri-apps/api/event'
 import { useNavigate } from 'react-router-dom'
 import { load } from '@tauri-apps/plugin-store'
 import { useStoreValue } from '~/lib/use-store-value'
-import { collectLogs, getPrettyVersion, getVersionNumber } from '~/lib/logs'
+import { getPrettyVersion, getVersionNumber } from '~/lib/logs'
 import {
 	cleanupPartialDownloads,
 	listInstalledModels,
@@ -47,40 +48,6 @@ async function openSelectedModel(path: string | null) {
 
 async function openModelsUrl() {
 	openUrl(config.modelsDocURL)
-}
-
-async function reportIssue() {
-	try {
-		let info = await collectLogs()
-
-		const logs: string = await invoke<string>('get_logs')
-		const filteredLogs = logs
-			.split('\n')
-			.filter((l) => l.toLowerCase().includes('error')) // Filter lines with "debug"
-			.slice(-10) // Take the last 3 lines
-			.map((line) => {
-				try {
-					const parsed = JSON.parse(line) // Deserialize JSON
-					return parsed?.fields?.message || 'No message found' // Extract .message or fallback
-				} catch (e) {
-					return 'Invalid JSON' // Handle invalid JSON
-				}
-			})
-			.join('\n')
-		const templatedLogs = `<details>
-<summary>logs</summary>
-
-\`\`\`console
-${filteredLogs}
-\`\`\`
-</details>
-`
-		info += `\n\n\n${templatedLogs}`
-		openUrl(await getIssueUrl(info))
-	} catch (e) {
-		console.error(e)
-		openUrl(await getIssueUrl(`Couldn't get info ${e}`))
-	}
 }
 
 async function revealLogs() {
@@ -130,6 +97,57 @@ export function viewModel() {
 	const [aiTest, setAiTest] = useState<{ status: 'testing' } | { status: 'ok'; ms: number } | { status: 'error'; error: string } | null>(null)
 	const [aiErrorCopied, setAiErrorCopied] = useState(false)
 	const aiErrorCopyTimer = useRef<number | null>(null)
+	/** Result of the last live-assistant connection test, kept apart from the summary connection. */
+	const [assistantTest, setAssistantTest] = useState<{ status: 'testing' } | { status: 'ok'; ms: number } | { status: 'error'; error: string } | null>(
+		null,
+	)
+	const [assistantErrorCopied, setAssistantErrorCopied] = useState(false)
+	const assistantErrorCopyTimer = useRef<number | null>(null)
+	/** The trimmed issue body, held until the person confirms it in the preview. */
+	const [issueReport, setIssueReport] = useState<IssueReport | null>(null)
+	/** The archive contents, held until the person confirms the bundle. */
+	const [bundleContents, setBundleContents] = useState<string[] | null>(null)
+	const [creatingBundle, setCreatingBundle] = useState(false)
+
+	async function reportIssue() {
+		try {
+			setIssueReport(await prepareIssueReport())
+		} catch (error) {
+			console.error(error)
+			toast.error(m.reportPrepareFailed({ error: String(error) }))
+		}
+	}
+
+	function closeIssueReport() {
+		setIssueReport(null)
+	}
+
+	async function showBundleContents() {
+		try {
+			setBundleContents(await debugBundleContents())
+		} catch (error) {
+			console.error(error)
+			toast.error(String(error))
+		}
+	}
+
+	function closeBundle() {
+		setBundleContents(null)
+	}
+
+	async function createBundle() {
+		setCreatingBundle(true)
+		try {
+			const path = await prepareDebugBundle()
+			toast.success(m.debugBundleReady({ path }))
+			setBundleContents(null)
+		} catch (error) {
+			console.error(error)
+			toast.error(String(error))
+		} finally {
+			setCreatingBundle(false)
+		}
+	}
 
 	function parseIntOr(value: string, fallback: number) {
 		const n = parseInt(value, 10)
@@ -144,6 +162,27 @@ export function viewModel() {
 			console.error('AI connection test failed:', result.error)
 			setAiTest({ status: 'error', error: result.error })
 		}
+	}
+
+	async function testAssistant() {
+		setAssistantTest({ status: 'testing' })
+		const result = await testAssistantConnection(preference.ai.assistant)
+		if (result.ok) setAssistantTest({ status: 'ok', ms: result.ms })
+		else {
+			console.error('Live assistant connection test failed:', result.error)
+			setAssistantTest({ status: 'error', error: result.error })
+		}
+	}
+
+	function copyAssistantError() {
+		if (assistantTest?.status !== 'error') return
+		clipboard.writeText(assistantTest.error)
+		setAssistantErrorCopied(true)
+		if (assistantErrorCopyTimer.current) window.clearTimeout(assistantErrorCopyTimer.current)
+		assistantErrorCopyTimer.current = window.setTimeout(() => {
+			setAssistantErrorCopied(false)
+			assistantErrorCopyTimer.current = null
+		}, 2000)
 	}
 
 	function copyAiError() {
@@ -415,6 +454,13 @@ export function viewModel() {
 		appVersion,
 		appVersionNumber,
 		reportIssue,
+		issueReport,
+		closeIssueReport,
+		bundleContents,
+		creatingBundle,
+		showBundleContents,
+		createBundle,
+		closeBundle,
 		loadModels,
 		selectModel,
 		changeModelsFolder,
@@ -427,6 +473,10 @@ export function viewModel() {
 		aiErrorCopied,
 		testAi,
 		copyAiError,
+		assistantTest,
+		assistantErrorCopied,
+		testAssistant,
+		copyAssistantError,
 		toggleDiarization: modelGates.toggleDiarization,
 		handleStableTimestampsToggle: modelGates.toggleStableTimestamps,
 		parseIntOr,

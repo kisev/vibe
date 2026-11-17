@@ -240,6 +240,7 @@ pub fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         crate::dictation_indicator::initialize(app.handle());
+        crate::video_recorder::initialize(app.handle());
         if let Err(error) = crate::meeting_prompt::initialize(app.handle()) {
             tracing::error!("could not initialize meeting prompt: {error}");
         }

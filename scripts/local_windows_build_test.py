@@ -139,7 +139,7 @@ class LocalWindowsBuildTest(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(r"==> checkout: C:\Users\Tester\vibe-build", result.stdout)
-        match = re.search(r"==> version: (1\.0\.0-local\.\d{8}\.[0-9a-f]+)", result.stdout)
+        match = re.search(r"==> version: (1\.0\.0-local\.\d{8}(?:T\d{4})?\.[0-9a-f]+)", result.stdout)
         self.assertIsNotNone(match)
         version = match.group(1)
 

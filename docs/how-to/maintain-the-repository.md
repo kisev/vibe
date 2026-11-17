@@ -13,18 +13,15 @@ task docs:models:check    # fail when the generated page is stale
 
 The model catalog itself is refreshed and checked with `task sync:catalog` and `task sync:catalog:check`.
 
-## Read the development site
+## Read the site and its development channel
 
-The Pages deploy at <https://kisev.github.io> publishes two builds from one artifact:
+The Pages deploy at <https://kisev.github.io> publishes one build from `main` at `/vibe/`, with path routing (`/vibe/roadmap`). The header carries every section — features, docs, changelog, roadmap and development — and collapses them into a menu at phone width. The footer holds only the licence, the repository, contact and the privacy policy; it repeats none of the section links.
 
-| Address | Built from | Routing |
-| --- | --- | --- |
-| `/vibe/` | `main` | Paths, for example `/vibe/roadmap` |
-| `/vibe/dev/` | `dev` | Hashes, for example `/vibe/dev/#/roadmap` |
+The Development page links the `dev` branch's current content on GitHub: the unreleased changelog (`i18n/changelog/unreleased.md`), the active OpenSpec changes, the dev updater manifest and the branch's recent commits. Nothing about dev is built into the site, so a change pushed to `dev` is visible as soon as it lands. The updater manifest is the one generated file in that set: `scripts/dev_manifest.py` writes `updater/dev.json` at build time from the newest complete dev release, and the site serves it at `/vibe/updater/dev.json`.
 
-A deploy starts from `main`: a push that touches the site, or a manual dispatch on `main`. It rebuilds both — the workflow checks out `main` for the production build, then `dev` for the preview it places under `dev/`, and deploys the combined artifact once. A `dev` push deploys nothing, because GitHub skips the deploy job of a run on a ref the `github-pages` environment does not admit and still reports the run as successful; the preview therefore follows `dev` at the next deploy from `main`. GitHub Pages has a single root `404.html`, so the dev build uses hash routing; the root fallback stays the production one and `/vibe/` behaves as before.
+A deploy starts from `main`: a push that touches the site, or a manual dispatch on `main`. A `dev` push deploys nothing, because GitHub skips the deploy job of a run on a ref the `github-pages` environment does not admit and still reports the run as successful; the workflow's guard job fails any ref other than `main` instead of reporting a skipped deploy as a success. There is no `/vibe/dev/` preview.
 
-Build the two halves locally with `task website:build` (into `website/dist`) and `task website:build:dev` (into `website/dist-dev`), then combine them with `task website:assemble`.
+Build the site locally with `task website:build` (into `website/dist`).
 
 ## Clear GitHub Actions caches
 

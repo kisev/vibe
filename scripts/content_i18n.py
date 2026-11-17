@@ -50,13 +50,28 @@ DOC_PAGES = (
     ("reference", "cli"),
     ("reference", "settings"),
     ("reference", "update-channels"),
+    ("reference", "meeting-browser"),
     ("explanation", "privacy"),
     ("explanation", "engine"),
     ("explanation", "meeting-browser"),
     ("explanation", "update-channels-design"),
 )
 DOC_RELATIVE = tuple(f"{category}/{slug}.md" for category, slug in DOC_PAGES)
+# A page whose site anchor differs from its filename stem. `meeting-browser`
+# exists in both reference and explanation; the site gives the reference page
+# the `-reference` anchor so both links stay unique.
+DOC_SLUG_ALIASES = {"reference/meeting-browser.md": "meeting-browser-reference"}
 DOC_STAMP = re.compile(r"^<!--\s*source:\s*([0-9a-f]+)\s*-->\n*")
+# Update-channel names are product labels: the desktop client hardcodes them,
+# so a translation must show them verbatim. These are the pages that name them.
+CHANNEL_LABELS = ("Release", "Beta", "Dev")
+CHANNEL_PAGES = (
+    "reference/update-channels.md",
+    "explanation/update-channels-design.md",
+    "how-to/switch-update-channels.md",
+)
+LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)")
+CHANNEL_BULLET = re.compile(r"^- (.+?) → `(?:stable|beta|dev)\.json`")
 
 
 def website_locales() -> list[str]:
@@ -137,6 +152,81 @@ def changelog_audit() -> tuple[list[str], list[str]]:
     return issues, warnings
 
 
+def link_issues(locale: str, directory: Path, relative: str, text: str) -> list[str]:
+    """Every link resolves: a translated page, a site slug, or the repository."""
+    issues: list[str] = []
+    slugs = {Path(item).stem for item in DOC_RELATIVE} | set(DOC_SLUG_ALIASES.values())
+    for match in LINK.finditer(text):
+        target = match.group(1)
+        line = text.count("\n", 0, match.start()) + 1
+        if target.startswith(("http://", "https://", "mailto:", "#")):
+            continue
+        if target.startswith("/vibe/docs"):
+            slug = target.partition("#")[2]
+            if slug and slug not in slugs:
+                issues.append(f"docs: {locale}/{relative}:{line} links to a missing docs page: {target}")
+            continue
+        if target.startswith("/"):
+            continue
+        path_part = target.partition("#")[0]
+        if not path_part:
+            continue
+        try:
+            resolved = ((directory / relative).parent / path_part).resolve().relative_to((DOCS / locale).resolve()).as_posix()
+        except ValueError:
+            resolved = None
+        if resolved not in DOC_RELATIVE:
+            issues.append(
+                f"docs: {locale}/{relative}:{line} links to a page outside the translated set: {target} "
+                "(use an absolute repository address for a document that exists only in English)"
+            )
+    return issues
+
+
+def channel_issues(locale: str, directory: Path) -> list[str]:
+    """The update-channel pages show the app's labels, not translated prose."""
+    issues: list[str] = []
+    for relative in CHANNEL_PAGES:
+        path = directory / relative
+        if not path.exists():
+            continue
+        text = path.read_text()
+        if relative == "explanation/update-channels-design.md":
+            labels = [match.group(1) for line in text.splitlines() if (match := CHANNEL_BULLET.match(line))]
+        else:
+            labels = []
+            in_body = False
+            for line in text.splitlines():
+                if not line.startswith("|"):
+                    in_body = False
+                    continue
+                cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+                if all(set(cell) <= set("-: ") for cell in cells):
+                    in_body = True
+                    continue
+                if in_body and cells:
+                    labels.append(cells[0])
+        for label in labels:
+            if label not in CHANNEL_LABELS:
+                issues.append(f"docs: {locale}/{relative}: {label!r} is not a channel label (Release/Beta/Dev)")
+        for label in CHANNEL_LABELS:
+            if label not in text:
+                issues.append(f"docs: {locale}/{relative} does not show the channel label {label}")
+    return issues
+
+
+def placeholder_issues(locale: str) -> list[str]:
+    """A quoted device placeholder matches the desktop catalog's noRecord."""
+    catalog = ROOT / "i18n/desktop" / f"{locale}.json"
+    page = DOCS / locale / "how-to/record-audio.md"
+    if not catalog.exists() or not page.exists():
+        return []
+    value = json.loads(catalog.read_text()).get("noRecord")
+    if value and f"**{value}**" not in page.read_text():
+        return [f"docs: {locale}/how-to/record-audio.md does not use the catalog's noRecord wording ({value})"]
+    return []
+
+
 def docs_audit() -> tuple[list[str], list[str]]:
     """Same contract as changelog_audit: only structural breakage is an issue."""
     issues: list[str] = []
@@ -150,6 +240,10 @@ def docs_audit() -> tuple[list[str], list[str]]:
         relative = path.relative_to(DOCS / "en-US").as_posix()
         if relative not in DOC_RELATIVE:
             issues.append(f"docs: i18n/docs/en-US/{relative} is not a page the site shows")
+            continue
+        issues.extend(link_issues("en-US", DOCS / "en-US", relative, path.read_text()))
+    issues.extend(channel_issues("en-US", DOCS / "en-US"))
+    issues.extend(placeholder_issues("en-US"))
 
     for locale in website_locales():
         directory = DOCS / locale
@@ -166,9 +260,13 @@ def docs_audit() -> tuple[list[str], list[str]]:
             if not english.exists():
                 issues.append(f"docs: {locale}/{relative} has no English original")
                 continue
-            match = DOC_STAMP.match((directory / relative).read_text())
+            text = (directory / relative).read_text()
+            match = DOC_STAMP.match(text)
             if not match or match.group(1) != source_hash(english):
                 stale.append(relative)
+            issues.extend(link_issues(locale, directory, relative, text))
+        issues.extend(channel_issues(locale, directory))
+        issues.extend(placeholder_issues(locale))
         if missing:
             warnings.append(f"docs {locale}: {len(missing)} of the {len(DOC_RELATIVE)} pages not translated, using fallback")
         if stale:
@@ -182,10 +280,15 @@ def audit() -> tuple[list[str], list[str]]:
     return changelog_issues + docs_issues, changelog_warnings + docs_warnings
 
 
-def stamp() -> int:
+def stamp(paths: tuple[str, ...] | None = None) -> int:
+    """Refresh every `source` hash, or only the docs pages named in `paths`.
+
+    A filtered run is how a change stamps what it actually translated without
+    blessing unrelated pages whose English source moved for another change.
+    """
     stamped = 0
     for locale in website_locales():
-        for path in sorted((CHANGELOG / locale).glob("*.md")) if (CHANGELOG / locale).is_dir() else []:
+        for path in sorted((CHANGELOG / locale).glob("*.md")) if (CHANGELOG / locale).is_dir() and paths is None else []:
             english = CHANGELOG / path.name
             if not english.exists():
                 continue
@@ -204,6 +307,8 @@ def stamp() -> int:
     for locale in website_locales():
         for path in sorted((DOCS / locale).rglob("*.md")) if (DOCS / locale).is_dir() else []:
             relative = path.relative_to(DOCS / locale).as_posix()
+            if paths is not None and relative not in paths:
+                continue
             english = DOCS / "en-US" / relative
             if not english.exists():
                 continue
@@ -217,7 +322,7 @@ def stamp() -> int:
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "stamp":
-        print(f"stamped {stamp()} translated files")
+        print(f"stamped {stamp(tuple(sys.argv[2:]) or None)} translated files")
         raise SystemExit(0)
     issues, warnings = audit()
     for warning in warnings:

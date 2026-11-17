@@ -1,29 +1,38 @@
 import { emit } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
-import { type SetStateAction, useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import type { AudioDevice } from '~/lib/audio'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { usePersisted } from '~/lib/config-store'
-import { resolveSelection } from '~/lib/device-selection'
+import { resolveConfiguredSelection } from '~/lib/device-selection'
 import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
 import { m } from '~/paraglide/messages.js'
 import { ensureSystemAudioPermission } from '~/lib/permissions'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { usePreferenceProvider } from '~/providers/preference'
 
-/**
- * The saved value for a deliberate "None": the device keys tell a missing preference (null, use
- * the system default) apart from an empty selection (''), so selecting None must store this
- * sentinel rather than null.
- */
-const NO_DEVICE_NAME = ''
-
-/** A resolved device pair, as returned by a refresh: what a run started right after it must use. */
+/** A resolved device set, as returned by a refresh: what a run started right after it must use. */
 export interface ResolvedDevices {
+	inputs: AudioDevice[]
+	outputs: AudioDevice[]
+	inputUnavailableNames: string[]
+	outputUnavailableNames: string[]
+	/** The first input/output, kept for single-device surfaces (the chrome's compact label). */
 	input: AudioDevice | null
 	output: AudioDevice | null
 	inputUnavailableName: string | null
 	outputUnavailableName: string | null
+}
+
+interface DeviceFailure {
+	id: string
+	name: string
+	reason: string
+}
+
+interface ValidateResponse {
+	failed: DeviceFailure[]
 }
 
 export function useRecording(onBeforeStart: () => void) {
@@ -33,16 +42,18 @@ export function useRecording(onBeforeStart: () => void) {
 	// Selections persist by device name: enumeration ids are indexes and shuffle when
 	// hardware is plugged or unplugged, so a saved id can silently rebind to a different
 	// device. Names are stable for the hardware people pin (camera mics, headsets).
-	const [savedInputDeviceName, setSavedInputDeviceName] = usePersisted<string | null>(CONFIG_KEYS.inputDeviceName, null)
-	const [savedOutputDeviceName, setSavedOutputDeviceName] = usePersisted<string | null>(CONFIG_KEYS.outputDeviceName, null)
+	const [savedInputDeviceNames, setSavedInputDeviceNames] = usePersisted<string[] | null>(CONFIG_KEYS.inputDeviceNames, null)
+	const [savedOutputDeviceNames, setSavedOutputDeviceNames] = usePersisted<string[] | null>(CONFIG_KEYS.outputDeviceNames, null)
 	const [hiddenInputDevices, setHiddenInputDevices] = usePersisted<string[]>(CONFIG_KEYS.hiddenInputDevices, [])
 	const [hiddenOutputDevices, setHiddenOutputDevices] = usePersisted<string[]>(CONFIG_KEYS.hiddenOutputDevices, [])
-	const [inputDevice, setInputDevice] = useState<AudioDevice | null>(null)
-	const [outputDevice, setOutputDevice] = useState<AudioDevice | null>(null)
-	// A pinned device that is absent right now: the pin stays visible and the device is
-	// re-selected the moment it reappears. Recording is blocked while it is missing.
-	const [inputUnavailableName, setInputUnavailableName] = useState<string | null>(null)
-	const [outputUnavailableName, setOutputUnavailableName] = useState<string | null>(null)
+	const [inputDevices, setInputDevicesState] = useState<AudioDevice[]>([])
+	const [outputDevices, setOutputDevicesState] = useState<AudioDevice[]>([])
+	// Pinned devices that are absent right now: the pins stay visible and are re-selected the
+	// moment they reappear. Recording is blocked while any of them is missing.
+	const [inputUnavailableNames, setInputUnavailableNames] = useState<string[]>([])
+	const [outputUnavailableNames, setOutputUnavailableNames] = useState<string[]>([])
+	/** What the running recording actually opened; empty for a run another surface started. */
+	const [recordingDevices, setRecordingDevices] = useState<AudioDevice[]>([])
 	const [isRecording, setIsRecording] = useState(false)
 	/**
 	 * Whether this hook started the running recording. An adopted run (the meeting chrome starts
@@ -59,56 +70,84 @@ export function useRecording(onBeforeStart: () => void) {
 		if (!isRecording) setRecordingStartedAt(null)
 	}, [isRecording])
 
-	function setInputDeviceAndSave(value: SetStateAction<AudioDevice | null>) {
-		const device = typeof value === 'function' ? value(inputDevice) : value
-		setSavedInputDeviceName(device?.name ?? NO_DEVICE_NAME)
-		setInputUnavailableName(null)
-		setInputDevice(device)
+	const inputDevice = inputDevices[0] ?? null
+	const outputDevice = outputDevices[0] ?? null
+
+	function persistInputDevices(next: AudioDevice[]) {
+		setInputDevicesState(next)
+		setInputUnavailableNames([])
+		setSavedInputDeviceNames(next.map((device) => device.name))
 	}
 
-	function setOutputDeviceAndSave(value: SetStateAction<AudioDevice | null>) {
-		const device = typeof value === 'function' ? value(outputDevice) : value
-		setSavedOutputDeviceName(device?.name ?? NO_DEVICE_NAME)
-		setOutputUnavailableName(null)
-		setOutputDevice(device)
+	function persistOutputDevices(next: AudioDevice[]) {
+		setOutputDevicesState(next)
+		setOutputUnavailableNames([])
+		setSavedOutputDeviceNames(next.map((device) => device.name))
+	}
+
+	function setInputDevices(next: AudioDevice[]) {
+		persistInputDevices(next)
+	}
+
+	function setOutputDevices(next: AudioDevice[]) {
+		persistOutputDevices(next)
+	}
+
+	/** Toggle one device in the set: the picker's multi-select gesture. */
+	function toggleInputDevice(device: AudioDevice) {
+		const selected = inputDevices.some((candidate) => candidate.name === device.name)
+		persistInputDevices(selected ? inputDevices.filter((candidate) => candidate.name !== device.name) : [...inputDevices, device])
+	}
+
+	function toggleOutputDevice(device: AudioDevice) {
+		const selected = outputDevices.some((candidate) => candidate.name === device.name)
+		persistOutputDevices(selected ? outputDevices.filter((candidate) => candidate.name !== device.name) : [...outputDevices, device])
 	}
 
 	function hideInputDevice(device: AudioDevice) {
 		setHiddenInputDevices((previous) => (previous.includes(device.name) ? previous : [...previous, device.name]))
+		setInputDevicesState((previous) => previous.filter((candidate) => candidate.name !== device.name))
 	}
 
 	function hideOutputDevice(device: AudioDevice) {
 		setHiddenOutputDevices((previous) => (previous.includes(device.name) ? previous : [...previous, device.name]))
+		setOutputDevicesState((previous) => previous.filter((candidate) => candidate.name !== device.name))
 	}
 
 	/** Un-hide by name and select it again; a still-absent device becomes the unavailable pin. */
 	function restoreInputDevice(name: string) {
 		setHiddenInputDevices((previous) => previous.filter((hidden) => hidden !== name))
-		setSavedInputDeviceName(name)
+		const device = devices.find((candidate) => candidate.isInput && candidate.name === name)
+		if (device) persistInputDevices([...inputDevices.filter((candidate) => candidate.name !== name), device])
+		else setInputUnavailableNames((previous) => (previous.includes(name) ? previous : [...previous, name]))
 	}
 
 	function restoreOutputDevice(name: string) {
 		setHiddenOutputDevices((previous) => previous.filter((hidden) => hidden !== name))
-		setSavedOutputDeviceName(name)
+		const device = devices.find((candidate) => !candidate.isInput && candidate.name === name)
+		if (device) persistOutputDevices([...outputDevices.filter((candidate) => candidate.name !== name), device])
+		else setOutputUnavailableNames((previous) => (previous.includes(name) ? previous : [...previous, name]))
 	}
 
 	const loadAudioDevices = useCallback(async (): Promise<ResolvedDevices | null> => {
 		try {
 			const newDevices = await invoke<AudioDevice[]>('get_audio_devices')
-			const inputs = newDevices.filter((device) => device.isInput)
-			const outputs = newDevices.filter((device) => !device.isInput)
-			const input = resolveSelection(inputs, savedInputDeviceName, hiddenInputDevices)
-			const output = resolveSelection(outputs, savedOutputDeviceName, hiddenOutputDevices)
+			const input = resolveConfiguredSelection(newDevices, 'input')
+			const output = resolveConfiguredSelection(newDevices, 'output')
 			const resolved: ResolvedDevices = {
-				input: input.device,
-				output: output.device,
-				inputUnavailableName: input.unavailableName,
-				outputUnavailableName: output.unavailableName,
+				inputs: input.devices,
+				outputs: output.devices,
+				inputUnavailableNames: input.unavailableNames,
+				outputUnavailableNames: output.unavailableNames,
+				input: input.devices[0] ?? null,
+				output: output.devices[0] ?? null,
+				inputUnavailableName: input.unavailableNames[0] ?? null,
+				outputUnavailableName: output.unavailableNames[0] ?? null,
 			}
-			setInputDevice(resolved.input)
-			setInputUnavailableName(resolved.inputUnavailableName)
-			setOutputDevice(resolved.output)
-			setOutputUnavailableName(resolved.outputUnavailableName)
+			setInputDevicesState(resolved.inputs)
+			setInputUnavailableNames(resolved.inputUnavailableNames)
+			setOutputDevicesState(resolved.outputs)
+			setOutputUnavailableNames(resolved.outputUnavailableNames)
 			setDevices(newDevices)
 			// Returned so a caller that just refreshed (the meeting gate, startRecord) can use the
 			// fresh devices instead of the state set from the render that is still stale.
@@ -119,7 +158,7 @@ export function useRecording(onBeforeStart: () => void) {
 			console.error('get_audio_devices failed:', error)
 			return null
 		}
-	}, [savedInputDeviceName, savedOutputDeviceName, hiddenInputDevices, hiddenOutputDevices])
+	}, [savedInputDeviceNames, savedOutputDeviceNames, hiddenInputDevices, hiddenOutputDevices])
 
 	useEffect(() => {
 		if (preference.homeTab === 'record') void loadAudioDevices()
@@ -144,28 +183,59 @@ export function useRecording(onBeforeStart: () => void) {
 		// undefined = no fresh resolution supplied; null = a refresh was attempted and failed,
 		// which keeps the last known state instead of guessing again.
 		const resolved = resolvedDevices === undefined ? await loadAudioDevices() : resolvedDevices
-		const input = resolved ? resolved.input : inputDevice
-		const output = resolved ? resolved.output : outputDevice
+		const inputs = resolved ? resolved.inputs : inputDevices
+		const outputs = resolved ? resolved.outputs : outputDevices
 		// A pinned device that is missing blocks the run loudly instead of letting it fall
 		// through to some other device or to a silent "none".
 		const missing = resolved
-			? (resolved.inputUnavailableName ?? resolved.outputUnavailableName)
-			: (inputUnavailableName ?? outputUnavailableName)
-		if (missing) {
-			setErrorModal?.({ log: m.pinnedDeviceMissing({ name: missing }), open: true })
+			? [...resolved.inputUnavailableNames, ...resolved.outputUnavailableNames]
+			: [...inputUnavailableNames, ...outputUnavailableNames]
+		if (missing.length) {
+			setErrorModal?.({ log: missing.map((name) => m.pinnedDeviceMissing({ name })).join('\n'), open: true })
 			return false
 		}
-		if (output && !(await ensureSystemAudioPermission())) return false
+		let selectedDevices = [...inputs, ...outputs]
+		if (selectedDevices.length === 0) {
+			toast.error(m.noDevicesSelected())
+			return false
+		}
+		// On macOS the system-audio permission must be granted before probing a loopback; without
+		// it every output fails validation and would be dropped from a run the user just allowed.
+		if (outputs.length > 0 && !(await ensureSystemAudioPermission())) return false
+
+		// Open every selected device before starting: a device that fails is named and excluded,
+		// instead of a run that quietly misses one side of the meeting.
+		try {
+			const validation = await invoke<ValidateResponse>('validate_recording_devices', { devices: selectedDevices })
+			if (validation.failed.length > 0) {
+				const failedIds = new Set(validation.failed.map((failure) => failure.id))
+				for (const failure of validation.failed) {
+					toast.warning(m.recordingDeviceFailed({ name: failure.name }), { description: failure.reason })
+				}
+				selectedDevices = selectedDevices.filter((device) => !failedIds.has(device.id))
+				setInputDevicesState((previous) => previous.filter((device) => !failedIds.has(device.id)))
+				setOutputDevicesState((previous) => previous.filter((device) => !failedIds.has(device.id)))
+				if (selectedDevices.length === 0) {
+					toast.error(m.noDevicesSelected())
+					return false
+				}
+			}
+		} catch (error) {
+			// Validation is a preflight; an older backend or a transient probe failure must not
+			// keep a working selection from recording. start_record still excludes what it cannot open.
+			console.error('validate_recording_devices failed:', error)
+		}
+
 		startKeepAwake(KEEP_AWAKE.record)
 		onBeforeStart()
 		setIsRecording(true)
 		setOwnsRecording(true)
-		const selectedDevices = [input, output].filter((device): device is AudioDevice => device !== null)
 		try {
 			await invoke('start_record', {
 				devices: selectedDevices,
 				recordingName: recordingName.trim() || null,
 			})
+			setRecordingDevices(selectedDevices)
 			setRecordingStartedAt(Date.now())
 			return true
 		} catch (error) {
@@ -208,10 +278,15 @@ export function useRecording(onBeforeStart: () => void) {
 	return {
 		devices,
 		setDevices,
+		inputDevices,
+		outputDevices,
+		selectedDevices: [...inputDevices, ...outputDevices],
 		inputDevice,
 		outputDevice,
-		inputUnavailableName,
-		outputUnavailableName,
+		inputUnavailableNames,
+		outputUnavailableNames,
+		inputUnavailableName: inputUnavailableNames[0] ?? null,
+		outputUnavailableName: outputUnavailableNames[0] ?? null,
 		hiddenInputDevices,
 		hiddenOutputDevices,
 		hideInputDevice,
@@ -226,10 +301,14 @@ export function useRecording(onBeforeStart: () => void) {
 		ownsRecording: isRecording && ownsRecording,
 		/** Epoch ms the running recording began; null when idle. */
 		startedAt: recordingStartedAt,
+		/** The devices the running recording opened, in capture order. */
+		recordingDevices,
 		recordingName,
 		setRecordingName,
-		setInputDevice: setInputDeviceAndSave,
-		setOutputDevice: setOutputDeviceAndSave,
+		setInputDevices,
+		setOutputDevices,
+		toggleInputDevice,
+		toggleOutputDevice,
 		startRecord,
 		stopRecord,
 		adoptRecording,

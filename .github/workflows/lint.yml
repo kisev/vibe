@@ -71,8 +71,8 @@ jobs:
             - name: Server clippy
               run: mise exec -- task server:clippy
 
-            - name: Server dependency gates
-              run: mise exec -- task server:deny server:machete
+            - name: Dependency gates
+              run: mise exec -- task security:deny server:machete
 
     frontend-tests:
         timeout-minutes: 20

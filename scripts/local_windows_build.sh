@@ -64,6 +64,7 @@ checkout="$(wslpath -u "$checkout_win")"
 echo "==> checkout: $checkout_win"
 
 version="1.0.0-local.$(date +%Y%m%dT%H%M).$(git rev-parse --short HEAD)"
+commit_hash="$(git rev-parse HEAD)"
 echo "==> version: $version"
 
 echo "==> sidecars for x86_64-pc-windows-msvc"
@@ -169,6 +170,7 @@ if (-not (Test-Path \$bash)) { throw 'Git Bash is not installed on the Windows h
 if (\$LASTEXITCODE -ne 0) { throw 'the diarization helper failed to build' }
 ${server_block}
 Set-Location "\$Checkout\desktop"
+\$env:COMMIT_HASH = '$commit_hash'
 pnpm install --frozen-lockfile
 if (\$LASTEXITCODE -ne 0) { throw 'pnpm install failed' }
 pnpm exec tauri build --config local-build.json --bundles nsis

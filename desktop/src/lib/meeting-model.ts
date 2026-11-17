@@ -1,0 +1,188 @@
+/**
+ * Pure meeting/variant model: identity, ids and index normalization. Kept apart from the fs work
+ * so both the store that writes a new meeting and the one that migrates an old folder can share
+ * exactly the same rules.
+ */
+
+/** Suffix of a saved transcript record, legacy and variant alike. */
+export const TRANSCRIPT_EXTENSION = '.vibe.json'
+export const MEETING_INDEX_FILENAME = 'meeting.json'
+export const MEETING_VERSION = 1
+
+/** One transcription of a meeting's audio. */
+export interface TranscriptVariant {
+	id: string
+	/** ISO 8601 */
+	createdAt: string
+	modelPath: string | null
+	language?: string
+	/** The options the run used; kept as metadata so two runs are distinguishable. */
+	options?: Record<string, unknown>
+	/** File name inside the meeting's `transcripts/` folder. */
+	file: string
+	/** Whether the record file still exists; only filled in where the UI needs the answer. */
+	available?: boolean
+}
+
+/** The durable meeting index written to `meeting.json`. */
+export interface MeetingIndex {
+	version: number
+	id: string
+	name: string
+	sourcePath: string
+	recordingId?: string
+	/** Capture date, `yyyy-MM-dd`. */
+	captureDate: string
+	activeVariantId: string
+	variants: TranscriptVariant[]
+	/** Set on a donor index whose variants now live in another meeting's folder. */
+	mergedInto?: string
+}
+
+/** A meeting as the list and the right pane consume it. */
+export interface MeetingEntry {
+	id: string
+	name: string
+	folder: string
+	sourcePath: string
+	recordingId?: string
+	captureDate: Date
+	/** Newest variant's time; what the list sorts and labels by. */
+	createdAt: Date
+	activeVariantId: string
+	variants: TranscriptVariant[]
+}
+
+export interface MeetingTarget {
+	folder: string
+	id: string
+	name: string
+}
+
+function pad(value: number, length = 2) {
+	return String(value).padStart(length, '0')
+}
+
+function stamp(date: Date) {
+	return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+}
+
+function basename(path: string) {
+	return path.split(/[/\\]/).pop() ?? path
+}
+
+function normalizeSource(path: string) {
+	return path.replace(/\\/g, '/').replace(/\/+$/, '')
+}
+
+/** FNV-1a, stable across launches without a random seed. */
+function identityHash(text: string) {
+	let hash = 2166136261
+	for (let index = 0; index < text.length; index += 1) {
+		hash ^= text.charCodeAt(index)
+		hash = Math.imul(hash, 16777619)
+	}
+	return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+/** The capture date of a record: the day it was created, as stored. */
+export function captureDateOf(record: { createdAt?: string }): string {
+	const iso = typeof record.createdAt === 'string' ? record.createdAt : new Date(0).toISOString()
+	return iso.slice(0, 10)
+}
+
+/** What makes two transcripts the same meeting. */
+export function meetingIdentityKey(sourcePath: string, captureDate: string, recordingId?: string) {
+	const source = recordingId ? `recording:${recordingId}` : normalizeSource(sourcePath)
+	return `${source}|${captureDate.slice(0, 10)}`
+}
+
+export function meetingIdFor(sourcePath: string, captureDate: string, recordingId?: string) {
+	return `meeting-${identityHash(meetingIdentityKey(sourcePath, captureDate, recordingId))}`
+}
+
+let variantCounter = 0
+export function newVariantId(createdAt: Date) {
+	variantCounter += 1
+	return `${stamp(createdAt)}-${identityHash(`${createdAt.getTime()}-${variantCounter}-${Math.random()}`)}`
+}
+
+export function variantFileName(id: string) {
+	return `${id}${TRANSCRIPT_EXTENSION}`
+}
+
+export function newestVariant(variants: readonly TranscriptVariant[]): TranscriptVariant | undefined {
+	return [...variants].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]
+}
+
+function isVariant(value: unknown): value is TranscriptVariant {
+	if (typeof value !== 'object' || value === null) return false
+	const candidate = value as Partial<TranscriptVariant>
+	return (
+		typeof candidate.id === 'string' &&
+		candidate.id.length > 0 &&
+		typeof candidate.file === 'string' &&
+		candidate.file.length > 0 &&
+		typeof candidate.createdAt === 'string'
+	)
+}
+
+export function normalizeIndex(value: unknown): MeetingIndex | null {
+	if (typeof value !== 'object' || value === null) return null
+	const candidate = value as Partial<MeetingIndex>
+	if (typeof candidate.name !== 'string' || !Array.isArray(candidate.variants)) return null
+	const variants = candidate.variants.filter(isVariant).map((variant) => ({
+		id: variant.id,
+		createdAt: variant.createdAt,
+		modelPath: typeof variant.modelPath === 'string' ? variant.modelPath : null,
+		language: typeof variant.language === 'string' ? variant.language : undefined,
+		options: typeof variant.options === 'object' && variant.options !== null ? (variant.options as Record<string, unknown>) : undefined,
+		file: basename(variant.file),
+	}))
+	if (variants.length === 0) return null
+	const activeVariantId =
+		typeof candidate.activeVariantId === 'string' && variants.some((variant) => variant.id === candidate.activeVariantId)
+			? candidate.activeVariantId
+			: newestVariant(variants)!.id
+	return {
+		version: typeof candidate.version === 'number' ? candidate.version : MEETING_VERSION,
+		id: typeof candidate.id === 'string' && candidate.id ? candidate.id : meetingIdFor(candidate.sourcePath ?? '', candidate.captureDate ?? ''),
+		name: candidate.name,
+		sourcePath: typeof candidate.sourcePath === 'string' ? candidate.sourcePath : '',
+		recordingId: typeof candidate.recordingId === 'string' ? candidate.recordingId : undefined,
+		captureDate: typeof candidate.captureDate === 'string' ? candidate.captureDate : new Date(0).toISOString().slice(0, 10),
+		activeVariantId,
+		variants,
+		mergedInto: typeof candidate.mergedInto === 'string' ? candidate.mergedInto : undefined,
+	}
+}
+
+export function entryFromIndex(folder: string, index: MeetingIndex): MeetingEntry {
+	const newest = newestVariant(index.variants) ?? index.variants[0]!
+	const captureDate = new Date(`${index.captureDate}T00:00:00`)
+	return {
+		id: index.id,
+		name: index.name,
+		folder,
+		sourcePath: index.sourcePath,
+		recordingId: index.recordingId,
+		captureDate: Number.isNaN(captureDate.getTime()) ? new Date(0) : captureDate,
+		createdAt: new Date(newest.createdAt),
+		activeVariantId: index.activeVariantId,
+		variants: index.variants,
+	}
+}
+
+/** The index a freshly saved single-variant meeting carries. */
+export function indexForNewMeeting(name: string, sourcePath: string, record: { createdAt?: string }, variant: TranscriptVariant): MeetingIndex {
+	const captureDate = captureDateOf(record)
+	return {
+		version: MEETING_VERSION,
+		id: meetingIdFor(sourcePath, captureDate),
+		name,
+		sourcePath,
+		captureDate,
+		activeVariantId: variant.id,
+		variants: [variant],
+	}
+}

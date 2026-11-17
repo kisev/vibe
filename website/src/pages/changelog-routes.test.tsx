@@ -25,9 +25,9 @@ Object.defineProperty(globalThis, 'localStorage', {
 })
 
 /**
- * The production route table for the changelog, as `App.tsx` builds it for
- * `siteRouter() === 'browser'`: no hash, everything after the `/vibe` basename.
- * Rendering it here proves what a deploy serves without a deploy.
+ * The site's route table for the changelog, as `App.tsx` builds it: no hash,
+ * everything after the `/vibe` basename. Rendering it here proves what a deploy
+ * serves without a deploy.
  */
 function renderAt(path: string) {
 	window.history.replaceState({}, '', path)

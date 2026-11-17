@@ -1,5 +1,13 @@
 import * as pathApi from '@tauri-apps/api/path'
 import * as fs from '@tauri-apps/plugin-fs'
+import {
+	indexForNewMeeting,
+	MEETING_INDEX_FILENAME,
+	newVariantId,
+	TRANSCRIPT_EXTENSION as TRANSCRIPT_EXTENSION_CONST,
+	variantFileName,
+	type TranscriptVariant,
+} from './meeting-model'
 import type { SpeakerMemory, SpeakerNameSources, StoredSpeakerEmbeddings } from './speaker-memory'
 import type { Segment, SpeakerNames } from './transcript'
 
@@ -20,11 +28,26 @@ import type { Segment, SpeakerNames } from './transcript'
  */
 
 export const TRANSCRIPTS_FOLDER = 'Vibe'
-export const TRANSCRIPT_EXTENSION = '.vibe.json'
+export const TRANSCRIPT_EXTENSION = TRANSCRIPT_EXTENSION_CONST
 /** Name of the record inside a project folder. */
 export const TRANSCRIPT_FILENAME = `transcript${TRANSCRIPT_EXTENSION}`
+/** Meeting variants live in this subfolder of the meeting's project folder. */
+export const MEETING_VARIANTS_FOLDER = 'transcripts'
 
 export const TRANSCRIPT_VERSION = 1
+
+/** One per-device capture stored in the project, next to the mixed `audio.*` file. */
+export interface RecordingTrack {
+	/** Path relative to the project folder, e.g. `tracks/1-USB Mic.wav`. */
+	file: string
+	/** The device the track belongs to. */
+	name: string
+	/** The device disappeared mid-recording, so this track ends before the others. */
+	truncated?: boolean
+}
+
+/** Folder inside a project holding one PCM track per captured device, beside the mixed audio. */
+export const TRACKS_FOLDER = 'tracks'
 
 export interface TranscriptRecord {
 	version: number
@@ -36,6 +59,8 @@ export interface TranscriptRecord {
 	modelPath?: string | null
 	/** Filename of the media copy inside the project folder, relative to it (e.g. `audio.mp3`). */
 	audioFile?: string
+	/** Per-device tracks of a recording made from several devices. */
+	tracks?: RecordingTrack[]
 	segments: Segment[]
 	/** Names the user gave the diarized speakers, by zero-based speaker index. */
 	speakerNames?: SpeakerNames
@@ -85,6 +110,8 @@ export interface SaveTranscriptInput {
 	projectsPath?: string | null
 	/** Vibe-created media is removed only after its project copy and metadata are durable. */
 	moveSourceMedia?: boolean
+	/** Vibe-created per-device tracks, staged in the temp folder. */
+	tracks?: { path: string; name: string; truncated?: boolean }[]
 	segments: Segment[]
 	language?: string
 	modelPath?: string | null
@@ -101,6 +128,10 @@ export interface SaveTranscriptResult {
 	recordPath: string
 	/** Stable playback path: the project media copy when one was made, otherwise the source. */
 	mediaPath: string
+	/** The meeting this save created or joined; every save is the first variant of one. */
+	meetingFolder: string
+	meetingId: string
+	variantId: string
 }
 
 function pad(value: number, length = 2) {
@@ -189,14 +220,42 @@ function parseSpeakerNames(value: unknown): SpeakerNames | undefined {
 	return Object.keys(names).length ? names : undefined
 }
 
-function serialize(record: TranscriptRecord) {
+/** Keep only numeric keys; the value is trusted once the caller validates its shape. */
+function numericEntries<T>(value: unknown, valid: (entry: unknown) => entry is T): Record<number, T> | undefined {
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+	const result: Record<number, T> = {}
+	for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+		const index = Number(key)
+		if (Number.isInteger(index) && index >= 0 && valid(entry)) result[index] = entry
+	}
+	return Object.keys(result).length ? result : undefined
+}
+
+function isSpeakerNameSource(value: unknown): value is SpeakerNameSources[number] {
+	return value === 'user' || value === 'auto' || value === 'confirm'
+}
+
+function isSpeakerMemoryEntry(value: unknown): value is SpeakerMemory[number] {
+	return typeof value === 'object' && value !== null && typeof (value as SpeakerMemory[number]).confidence === 'number'
+}
+
+function isSpeakerEmbedding(value: unknown): value is StoredSpeakerEmbeddings[number] {
+	const entry = value as Partial<StoredSpeakerEmbeddings[number]> | null
+	return typeof entry === 'object' && entry !== null && typeof entry.embedding === 'string' && typeof entry.dims === 'number'
+}
+
+function isExcerptPath(value: unknown): value is string {
+	return typeof value === 'string' && value.length > 0
+}
+
+function serialize(record: object) {
 	return JSON.stringify(record, null, '\t')
 }
 
 let temporaryFileCounter = 0
 
 /** Publish a complete JSON record without exposing a partially written target. */
-async function writeRecordAtomic(target: string, record: TranscriptRecord) {
+async function writeRecordAtomic(target: string, record: object) {
 	temporaryFileCounter += 1
 	const temporary = `${target}.tmp-${Date.now()}-${temporaryFileCounter}`
 	const backup = `${target}.bak-${Date.now()}-${temporaryFileCounter}`
@@ -275,6 +334,55 @@ async function copySourceMedia(projectFolder: string, sourcePath: string): Promi
 	return { audioFile, path: target }
 }
 
+/** A device name is not a filename: strip separators, control characters and trailing dots. */
+function sanitizeTrackStem(value: string) {
+	const forbidden = new Set(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
+	const cleaned = Array.from(value)
+		.map((character) => (forbidden.has(character) || character.charCodeAt(0) < 0x20 ? '_' : character))
+		.join('')
+	return cleaned.trim().replace(/[. ]+$/g, '') || 'device'
+}
+
+/** Keep only well-formed track entries that stay inside the project's `tracks/` folder. */
+function parseRecordingTracks(value: unknown): RecordingTrack[] | undefined {
+	if (!Array.isArray(value)) return undefined
+	const tracks = value.filter(
+		(entry): entry is RecordingTrack =>
+			typeof entry === 'object' &&
+			entry !== null &&
+			typeof (entry as RecordingTrack).file === 'string' &&
+			(entry as RecordingTrack).file.startsWith(`${TRACKS_FOLDER}/`) &&
+			!((entry as RecordingTrack).file.includes('../') || (entry as RecordingTrack).file.includes('..\\')) &&
+			typeof (entry as RecordingTrack).name === 'string',
+	)
+	return tracks.length > 0 ? tracks : undefined
+}
+
+/**
+ * Copy the staged per-device tracks under `tracks/` in the project. They are copied, not moved:
+ * the temp files are removed only after the project record is durable, so a failed save never
+ * costs the evidence.
+ */
+async function copyRecordingTracks(projectFolder: string, tracks: SaveTranscriptInput['tracks']): Promise<RecordingTrack[]> {
+	if (!tracks?.length) return []
+	const folder = await pathApi.join(projectFolder, TRACKS_FOLDER)
+	await fs.mkdir(folder, { recursive: true })
+	const saved: RecordingTrack[] = []
+	let index = 0
+	for (const track of tracks) {
+		index += 1
+		const extension = extensionOf(track.path) || 'wav'
+		const file = `${TRACKS_FOLDER}/${pad(index)}-${sanitizeTrackStem(track.name)}.${extension}`
+		try {
+			await fs.copyFile(track.path, await pathApi.join(projectFolder, file))
+			saved.push({ file, name: track.name, ...(track.truncated ? { truncated: true } : {}) })
+		} catch (error) {
+			console.warn('failed to copy a recording track; the mix and the other tracks are kept:', track.path, error)
+		}
+	}
+	return saved
+}
+
 /**
  * Write one transcript into the store as a project folder holding the record and a copy of its
  * media.
@@ -287,7 +395,10 @@ export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTr
 		const createdAt = input.createdAt ?? new Date()
 		const folder = await transcriptsFolder(input.projectsPath)
 		projectFolder = await reserveProjectFolder(folder, input.name, createdAt)
-		const target = await pathApi.join(projectFolder, TRANSCRIPT_FILENAME)
+		const variantsFolder = await pathApi.join(projectFolder, MEETING_VARIANTS_FOLDER)
+		await fs.mkdir(variantsFolder, { recursive: true })
+		const variantId = newVariantId(createdAt)
+		const target = await pathApi.join(variantsFolder, variantFileName(variantId))
 		const baseRecord: TranscriptRecord = {
 			version: TRANSCRIPT_VERSION,
 			name: input.name,
@@ -312,12 +423,25 @@ export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTr
 		}
 		if (input.moveSourceMedia && !media) throw new Error(`Vibe-created media has no usable extension: ${input.sourcePath}`)
 
+		const tracks = await copyRecordingTracks(projectFolder, input.tracks)
 		const record: TranscriptRecord = {
 			...baseRecord,
 			...(media ? { audioFile: media.audioFile } : {}),
+			...(tracks.length > 0 ? { tracks } : {}),
 			...(input.moveSourceMedia && media ? { sourcePath: media.path } : {}),
 		}
 		await writeRecordAtomic(target, record)
+
+		// The meeting index is what the list reads; the record is one of its variants.
+		const variant: TranscriptVariant = {
+			id: variantId,
+			createdAt: createdAt.toISOString(),
+			modelPath: input.modelPath ?? null,
+			language: input.language,
+			file: variantFileName(variantId),
+		}
+		const index = indexForNewMeeting(input.name, record.sourcePath, record, variant)
+		await writeRecordAtomic(await pathApi.join(projectFolder, MEETING_INDEX_FILENAME), index)
 
 		if (input.moveSourceMedia) {
 			try {
@@ -326,8 +450,16 @@ export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTr
 				// The final project is complete; leaving a staged duplicate is safer than hiding it.
 				console.warn('failed to remove staged media after publishing its project:', input.sourcePath, error)
 			}
+			// The project now holds its own copies; the staged tracks are only duplicates.
+			for (const track of input.tracks ?? []) await fs.remove(track.path).catch(() => undefined)
 		}
-		return { recordPath: target, mediaPath: media?.path ?? input.sourcePath }
+		return {
+			recordPath: target,
+			mediaPath: media?.path ?? input.sourcePath,
+			meetingFolder: projectFolder,
+			meetingId: index.id,
+			variantId,
+		}
 	} catch (error) {
 		console.warn('failed to save transcript:', error)
 		if (projectFolder) await removeFolderBestEffort(projectFolder)
@@ -382,10 +514,15 @@ export async function readTranscript(path: string): Promise<TranscriptRecord | n
 			language: typeof parsed.language === 'string' ? parsed.language : undefined,
 			modelPath: typeof parsed.modelPath === 'string' ? parsed.modelPath : null,
 			audioFile: typeof parsed.audioFile === 'string' && parsed.audioFile ? basename(parsed.audioFile) : undefined,
+			tracks: parseRecordingTracks(parsed.tracks),
 			segments: parsed.segments.filter(
 				(segment): segment is Segment => typeof segment === 'object' && segment !== null && typeof (segment as Segment).text === 'string',
 			),
 			speakerNames: parseSpeakerNames(parsed.speakerNames),
+			speakerNameSources: numericEntries(parsed.speakerNameSources, isSpeakerNameSource),
+			speakerMemory: numericEntries(parsed.speakerMemory, isSpeakerMemoryEntry),
+			speakerEmbeddings: numericEntries(parsed.speakerEmbeddings, isSpeakerEmbedding),
+			speakerExcerpts: numericEntries(parsed.speakerExcerpts, isExcerptPath),
 			summary: typeof parsed.summary === 'string' ? parsed.summary : undefined,
 			thread: parseThread(parsed.thread),
 		}
@@ -403,7 +540,11 @@ export async function readTranscript(path: string): Promise<TranscriptRecord | n
 export async function resolveProjectAudio(jsonPath: string, record: TranscriptRecord): Promise<string | null> {
 	try {
 		if (!record.audioFile) return null
-		const audioPath = await pathApi.join(await pathApi.dirname(jsonPath), record.audioFile)
+		// A meeting variant lives in `<meeting>/transcripts/` but keeps its media beside the
+		// meeting, so the record's relative `audioFile` resolves from one level up.
+		let base = await pathApi.dirname(jsonPath)
+		if (basename(base) === MEETING_VARIANTS_FOLDER) base = await pathApi.dirname(base)
+		const audioPath = await pathApi.join(base, record.audioFile)
 		return (await fs.exists(audioPath)) ? audioPath : null
 	} catch (error) {
 		console.warn('failed to resolve the transcript media copy:', jsonPath, error)

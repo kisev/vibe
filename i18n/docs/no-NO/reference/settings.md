@@ -1,4 +1,4 @@
-<!-- source: dd9e41dac7e3 -->
+<!-- source: 4cb308f56fcf -->
 
 # Innstillinger og konfigurasjon
 
@@ -21,7 +21,7 @@ Mappen beholder sin oppstrømsidentifikator, så navnet er uendret fra tidligere
 | Generelt | Visningsspråk, tema, oppdateringer, lukk til systemstatusfeltet, start ved pålogging, hindre dvale |
 | Personvern | Om prosjekter lagres, og personvernerklæringen |
 | Transkripsjon | Språk, automatisk eksport, lyd ved fullføring og fokus, prosjektmappe |
-| Modeller | CPU/GPU-valg, GPU-enhet, modellkatalog, talergjenkjenningsmodell |
+| Modeller | CPU/GPU-valg, GPU-enhet og én katalog hver for tale til tekst, talergjenkjenning og stemmeprofiler |
 | Finjustering | Whisper-alternativer, lydbehandling, modellminne og tidsgrense for frigjøring |
 | Opptak | Møtenettleser, møtegjenkjenning, automatisk transkripsjon, opptakshurtigtast, tillatelser på macOS |
 | Diktering | Dikteringshurtigtast og aktiveringsmodus |

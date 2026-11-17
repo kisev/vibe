@@ -22,6 +22,35 @@ export interface LegacyLlmConfig {
 
 export type AiPlatform = 'ollama' | 'claude' | 'openai'
 
+/** Where the live assistant sends its hint prompts. */
+export type AssistantProviderKind = 'claude' | 'openai' | 'cli'
+
+/**
+ * The live assistant is its own connection: it runs during a meeting and must be able to point at
+ * a small local model without changing what summaries use. `remote` is derived from the endpoint,
+ * never stored, so a moved base URL cannot keep a stale "stays on this machine" claim.
+ */
+export interface AssistantSettings {
+	/** Opt-in: off by default, so nothing is requested until the person turns it on. */
+	enabled: boolean
+	provider: AssistantProviderKind
+	/** Model for the API providers; the CLI adapter uses its own configured model. */
+	model: string
+	claudeApiKey: string
+	openaiBaseUrl: string
+	openaiApiKey: string
+	/** Executable run directly (no shell) with the prompt on stdin. */
+	cliCommand: string
+	/** Arguments passed as an array; one argument per entry, never split by the app. */
+	cliArgs: string[]
+	/** True when the executable talks only to something on this machine. */
+	cliLocal: boolean
+	/** Hard ceiling for one CLI run; a hung process is killed at this point. */
+	cliTimeoutSeconds: number
+	/** Per-session request cap, the cost guard shown in the panel. */
+	maxRequests: number
+}
+
 export interface AiConnection {
 	platform: AiPlatform
 	model: string
@@ -41,6 +70,7 @@ export interface AiTask {
 
 export interface AiSettings {
 	connection: AiConnection
+	assistant: AssistantSettings
 	tasks: {
 		summary: AiTask & { autoOnFinish: boolean }
 		dictation: AiTask
@@ -120,15 +150,68 @@ export const DEFAULT_AI: AiSettings = {
 		openaiBaseUrl: 'https://api.openai.com/v1',
 		openaiApiKey: '',
 	},
+	assistant: {
+		enabled: false,
+		provider: 'claude',
+		model: defaultModel('claude'),
+		claudeApiKey: '',
+		// A local OpenAI-compatible server is the privacy-preserving default: nothing leaves the box.
+		openaiBaseUrl: 'http://localhost:11434/v1',
+		openaiApiKey: '',
+		cliCommand: 'claude',
+		cliArgs: ['-p'],
+		// `claude`, `codex` and `opencode` normally reach a hosted model, so remote is the honest default.
+		cliLocal: false,
+		cliTimeoutSeconds: 30,
+		maxRequests: 120,
+	},
 	tasks: {
 		summary: { enabled: false, autoOnFinish: false, preset: 'summary', prompt: presetPrompt('summary') },
 		dictation: { enabled: false, preset: 'punctuation', prompt: presetPrompt('punctuation') },
 	},
 }
 
+/**
+ * Fill in settings an older build wrote before a field existed. The config file is read once at
+ * boot, so a missing `assistant` object would otherwise reach the panel as `undefined`.
+ */
+export function normalizeAiSettings(stored: Partial<AiSettings> | null | undefined): AiSettings {
+	const tasks = stored?.tasks ?? DEFAULT_AI.tasks
+	return {
+		connection: { ...DEFAULT_AI.connection, ...stored?.connection },
+		assistant: { ...DEFAULT_AI.assistant, ...stored?.assistant },
+		tasks: {
+			summary: { ...DEFAULT_AI.tasks.summary, ...tasks.summary },
+			dictation: { ...DEFAULT_AI.tasks.dictation, ...tasks.dictation },
+		},
+	}
+}
+
+/** The field that still needs a value before a live session can start, or null when ready. */
+export type AssistantSetupIssue = 'model' | 'claudeKey' | 'baseUrl' | 'cliCommand' | null
+
+export function assistantSetupIssue(settings: AssistantSettings): AssistantSetupIssue {
+	if (!settings.model.trim() && settings.provider !== 'cli') return 'model'
+	if (settings.provider === 'claude') return settings.claudeApiKey.trim() ? null : 'claudeKey'
+	if (settings.provider === 'openai') {
+		try {
+			new URL(settings.openaiBaseUrl)
+			return null
+		} catch {
+			return 'baseUrl'
+		}
+	}
+	return settings.cliCommand.trim() ? null : 'cliCommand'
+}
+
 /** The default model for a platform, so switching platforms never leaves a Claude model on Ollama. */
 export function defaultModel(platform: AiPlatform) {
 	return platform === 'ollama' ? 'gemma4:e2b' : platform === 'openai' ? 'gpt-5.6-luna' : 'claude-sonnet-5'
+}
+
+/** The assistant's default model per provider; the CLI brings its own. */
+export function defaultAssistantModel(provider: AssistantProviderKind) {
+	return provider === 'cli' ? '' : defaultModel(provider)
 }
 
 /** Old `%s` prompts become `{transcript}` or `{text}`; anything else is left alone. */
@@ -157,6 +240,7 @@ export function migrateLegacy(legacy: LegacyLlmConfig | null | undefined, autoSu
 			openaiBaseUrl: legacy.openaiBaseUrl || DEFAULT_AI.connection.openaiBaseUrl,
 			openaiApiKey: legacy.openaiApiKey ?? '',
 		},
+		assistant: DEFAULT_AI.assistant,
 		tasks: {
 			summary: {
 				enabled: Boolean(legacy.enabled),

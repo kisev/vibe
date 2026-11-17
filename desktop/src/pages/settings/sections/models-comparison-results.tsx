@@ -40,6 +40,17 @@ function wordCount(parts: DiffPart[], kind: DiffPart['kind']): number {
 	return parts.filter((part) => part.kind === kind).reduce((count, part) => count + tokenize(part.text).length, 0)
 }
 
+/**
+ * The note beside the time: whether it included reading the model or the model
+ * was already warm. Unknown is its own state so a missing answer never implies
+ * either one, which would change how the number reads.
+ */
+function residencyNote(residency: ComparisonRun['residency']): string {
+	if (residency === 'resident') return m.compareTimingResident()
+	if (residency === 'loaded') return m.compareTimingLoaded()
+	return m.compareTimingUnknown()
+}
+
 /** Highlighting for the two kinds of change, so the render stays a single condition. */
 const DIFF_CLASS: Record<'added' | 'removed', string> = {
 	added: 'rounded-[2px] bg-emerald-500/25 text-emerald-800 dark:text-emerald-200',
@@ -161,7 +172,8 @@ export function ModelsComparisonResults({ input, runs, open, onOpenChange }: Com
 										<div className="flex flex-wrap items-center justify-between gap-2">
 											<span className="truncate text-sm font-semibold">{run.model.name}</span>
 											<span className="text-xs text-muted-foreground">
-												{run.seconds ?? 0}s · {m.compareWordCount({ count: words })}
+												{run.seconds ?? 0}s · <span>{residencyNote(run.residency)}</span> ·{' '}
+												{m.compareWordCount({ count: words })}
 												{!isBaseline &&
 													(diff?.complete ? (
 														<span className="ms-2 tabular-nums">

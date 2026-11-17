@@ -1,4 +1,4 @@
-<!-- source: dd9e41dac7e3 -->
+<!-- source: 4cb308f56fcf -->
 
 # Configuración y ajustes
 
@@ -21,7 +21,7 @@ El directorio conserva su identificador de origen, así que el nombre no cambió
 | General | Idioma de la interfaz, tema, actualizaciones, mantener en la bandeja, iniciar al arrancar, impedir que se suspenda |
 | Privacidad | Si se guardan los proyectos y la política de privacidad |
 | Transcripción | Idioma, exportación automática, sonido y foco al terminar, carpeta de proyectos |
-| Modelos | Elección de CPU/GPU, dispositivo GPU, catálogo de modelos, modelo de separación de hablantes |
+| Modelos | Elección de CPU/GPU, dispositivo GPU y un catálogo para voz a texto, diarización y perfiles de voz |
 | Ajuste fino | Opciones de Whisper, procesamiento de audio, memoria del modelo y tiempo de espera antes de descargarlo |
 | Grabación | Navegador de reuniones, detección de reuniones, transcripción automática, atajo de grabación, permisos en macOS |
 | Dictado | Atajo de dictado y modo de activación |

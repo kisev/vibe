@@ -178,14 +178,18 @@ describe('browser chrome', () => {
 		const microphone = await screen.findByRole('combobox', { name: m.microphone() })
 
 		// A native select: its options are drawn by the platform, not by a popup inside the chrome.
-		// The whole device list is offered, so nothing is cut off at the toolbar's edge.
-		expect([...microphone.querySelectorAll('option')].map((option) => option.textContent)).toEqual([m.noRecord(), 'Camera Mic', 'USB Mic'])
+		// The whole device list is offered, so nothing is cut off at the toolbar's edge; the check
+		// mark tells which devices are in the captured set.
+		expect([...microphone.querySelectorAll('option')].map((option) => option.textContent)).toEqual([m.noRecord(), '✓ Camera Mic', 'USB Mic'])
 		const systemAudio = screen.getByRole('combobox', { name: m.systemAudio() })
-		expect([...systemAudio.querySelectorAll('option')].map((option) => option.textContent)).toEqual([m.noRecord(), 'Speakers', 'Headphones'])
+		expect([...systemAudio.querySelectorAll('option')].map((option) => option.textContent)).toEqual([m.noRecord(), '✓ Speakers', 'Headphones'])
 
 		await userEvent.selectOptions(microphone, 'USB Mic')
 
-		await waitFor(() => expect(mocks.writeConfig).toHaveBeenCalledWith(CONFIG_KEYS.inputDeviceName, 'USB Mic'))
+		await waitFor(() =>
+			expect(mocks.writeConfig).toHaveBeenCalledWith(CONFIG_KEYS.inputDeviceNames, ['Camera Mic', 'USB Mic']),
+		)
+		await waitFor(() => expect(mocks.writeConfig).toHaveBeenCalledWith(CONFIG_KEYS.inputDeviceName, 'Camera Mic'))
 		await waitFor(() => expect(screen.getByRole('combobox', { name: m.microphone() }).textContent).toContain('USB Mic'))
 	})
 
@@ -248,6 +252,78 @@ describe('browser chrome', () => {
 
 		// The error modal opened in the main window, which the person in the meeting cannot see.
 		expect(await screen.findByText(m.meetingBrowserStartFailed())).toBeTruthy()
+	})
+
+	it('starts and stops a local video capture from the bar', async () => {
+		mocks.invoke.mockImplementation(async (command: string) => {
+			if (command === 'meeting_browser_session') return session
+			if (command === 'get_audio_devices') return devices
+			if (command === 'get_browser_policy') return 'strict'
+			if (command === 'browser_blocked_hosts') return []
+			if (command === 'video_capture_status') return { supported: true, backend: 'x11grab', reason: null }
+			if (command === 'video_recording_state') {
+				return { session: 7, recording: false, startedAt: null, path: null, error: null }
+			}
+			if (command === 'start_video_recording') {
+				return { session: 7, recording: true, startedAt: 1_700_000_000_000, path: '/projects/Video.mp4', error: null }
+			}
+			if (command === 'stop_video_recording') {
+				return { session: 7, recording: false, startedAt: 1_700_000_000_000, path: '/projects/Video.mp4', error: null }
+			}
+			return undefined
+		})
+		render(<BrowserWindow session={7} />)
+
+		await userEvent.click(await screen.findByRole('button', { name: m.meetingBrowserRecordVideo() }))
+		await waitFor(() =>
+			expect(mocks.invoke).toHaveBeenCalledWith('start_video_recording', {
+				session: 7,
+				projectsPath: null,
+				recordingName: null,
+			}),
+		)
+
+		const stop = await screen.findByRole('button', { name: m.meetingBrowserStopVideo() })
+		await userEvent.click(stop)
+		await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('stop_video_recording', { session: 7 }))
+		expect(await screen.findByRole('button', { name: m.meetingBrowserRecordVideo() })).toBeDefined()
+	})
+
+	it('mirrors a video capture started or stopped elsewhere', async () => {
+		render(<BrowserWindow session={7} />)
+		await screen.findByLabelText(m.meetingBarAddress())
+
+		act(() =>
+			mocks.listeners.get('video-recording-state')?.({
+				payload: { session: 7, recording: true, startedAt: Date.now(), path: '/projects/Video.mp4', error: null },
+			}),
+		)
+		expect(await screen.findByRole('button', { name: m.meetingBrowserStopVideo() })).toBeDefined()
+
+		act(() =>
+			mocks.listeners.get('video-recording-state')?.({
+				payload: { session: 7, recording: false, startedAt: null, path: '/projects/Video.mp4', error: null },
+			}),
+		)
+		expect(await screen.findByRole('button', { name: m.meetingBrowserRecordVideo() })).toBeDefined()
+	})
+
+	it('disables video with the platform reason when no backend exists', async () => {
+		mocks.invoke.mockImplementation(async (command: string) => {
+			if (command === 'meeting_browser_session') return session
+			if (command === 'get_audio_devices') return devices
+			if (command === 'get_browser_policy') return 'strict'
+			if (command === 'browser_blocked_hosts') return []
+			if (command === 'video_capture_status') {
+				return { supported: false, backend: null, reason: 'Wayland does not expose window capture.' }
+			}
+			return undefined
+		})
+		render(<BrowserWindow session={7} />)
+
+		const button = await screen.findByRole('button', { name: m.meetingBrowserRecordVideo() })
+		await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(true))
+		expect(button.getAttribute('title')).toBe('Wayland does not expose window capture.')
 	})
 })
 

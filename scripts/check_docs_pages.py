@@ -2,7 +2,7 @@
 """Fail when the site's docs page list and the audit's expected list diverge.
 
 The site (`website/src/lib/docs.ts`) and `scripts/content_i18n.py` each name the
-18 Diátaxis pages. Two copies drift silently: the audit can pass against a page
+19 Diátaxis pages. Two copies drift silently: the audit can pass against a page
 set the site no longer renders. This check parses both and compares them.
 
     uv run scripts/check_docs_pages.py
@@ -20,14 +20,14 @@ DOCS_TS = ROOT / "website/src/lib/docs.ts"
 sys.path.insert(0, str(ROOT / "scripts"))
 from content_i18n import DOC_RELATIVE  # noqa: E402
 
-ENTRY = re.compile(r"\{\s*category:\s*'([^']+)',\s*slug:\s*'([^']+)'\s*\}")
+ENTRY = re.compile(r"\{\s*category:\s*'([^']+)',\s*slug:\s*'([^']+)'(?:,\s*file:\s*'([^']+)')?\s*\}")
 
 
 def main() -> int:
     text = DOCS_TS.read_text()
     start = text.index("export const pageOrder")
     end = text.index("] as const", start)
-    site = {f"{category}/{slug}.md" for category, slug in ENTRY.findall(text[start:end])}
+    site = {f"{category}/{file or slug}.md" for category, slug, file in ENTRY.findall(text[start:end])}
 
     expected = set(DOC_RELATIVE)
     missing = sorted(expected - site)

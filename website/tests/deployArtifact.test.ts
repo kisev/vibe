@@ -1,73 +1,81 @@
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
+import { developmentLinks } from '~/lib/site'
 
 /**
- * One deploy publishes both builds, so the assembly step is what makes the dev
- * preview reachable next to the release site. These tests run the real script
- * against stand-in builds instead of the Vite output, which is not built here.
+ * One deploy publishes one build, from `main`, at `/vibe/`. The dev channel is
+ * linked, not rebuilt: the Development page points at the files on `dev` in
+ * GitHub, so its content is visible without a site deploy.
  *
- * They live outside `src/` because the website's `tsc` pass has no Node types.
+ * These tests run in Node: they read the deploy inputs and the built artifact
+ * (when a build is present) instead of spinning up Vite.
  */
-const script = fileURLToPath(new URL('../../scripts/website_assemble.sh', import.meta.url))
+const SITE = fileURLToPath(new URL('..', import.meta.url))
+const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 
-let work: string
-let prod: string
-let dev: string
-let site: string
-
-function build(dir: string, marker: string) {
-	mkdirSync(dir, { recursive: true })
-	writeFileSync(path.join(dir, 'index.html'), `<html><body>${marker}</body></html>`)
-	writeFileSync(path.join(dir, '404.html'), `<html><body>${marker} 404</body></html>`)
+function read(path: string): string {
+	return readFileSync(path, 'utf8')
 }
 
-function assemble() {
-	return execFileSync('bash', [script], {
-		encoding: 'utf8',
-		env: { ...process.env, WEBSITE_PROD_DIR: prod, WEBSITE_DEV_DIR: dev, WEBSITE_SITE_DIR: site },
-	})
-}
+const workflow = read(join(ROOT, '.github/workflows/website.yml'))
+const buildScript = read(join(ROOT, 'scripts/website_build.sh'))
+const viteConfig = read(join(SITE, 'vite.config.ts'))
+const packageJSON = JSON.parse(read(join(SITE, 'package.json'))) as { scripts: Record<string, string> }
 
-beforeEach(() => {
-	work = mkdtempSync(path.join(tmpdir(), 'vibe-site-'))
-	prod = path.join(work, 'dist')
-	dev = path.join(work, 'dist-dev')
-	site = path.join(work, 'dist-site')
+describe('the deploy publishes one build', () => {
+	it('builds and uploads only the production output', () => {
+		expect(workflow).toContain('path: website/dist\n')
+		expect(workflow).toContain('task website:build')
+		expect(workflow).not.toMatch(/dev-src|dist-dev|dist-site|website:assemble|build:dev/)
+		expect(workflow).not.toMatch(/Checkout dev|Build dev site|Assemble the deploy artifact/)
+		expect(workflow).toContain('Require a main ref')
+	})
+
+	it('no longer carries the assembly script or a dev variant', () => {
+		expect(existsSync(join(ROOT, 'scripts/website_assemble.sh'))).toBe(false)
+		expect(packageJSON.scripts['build:dev']).toBeUndefined()
+		expect(buildScript).not.toMatch(/VITE_SITE_BASE|VITE_SITE_ROUTER|build:dev|dist-dev/)
+		expect(viteConfig).not.toMatch(/VITE_SITE_BASE|VITE_SITE_ROUTER/)
+	})
+
+	it('ships no dev/ directory in the built artifact', () => {
+		const dist = join(SITE, 'dist')
+		// The artifact is not built in every test run, so the static inputs above
+		// carry the contract; when a build is present, check the output directly.
+		if (existsSync(dist)) {
+			expect(existsSync(join(dist, 'dev'))).toBe(false)
+			expect(existsSync(join(dist, 'index.html'))).toBe(true)
+		}
+	})
+
+	it('removes the hash-router surface from the app', () => {
+		for (const file of ['src/App.tsx', 'src/pages/Docs.tsx', 'src/pages/Changelog.tsx', 'src/components/DocViewer.tsx', 'src/components/Layout.tsx']) {
+			expect(read(join(SITE, file)), file).not.toMatch(/HashRouter|siteRouter|VITE_SITE_ROUTER|DevBanner/)
+		}
+	})
 })
 
-afterEach(() => {
-	rmSync(work, { recursive: true, force: true })
-})
+describe('the dev channel is linked', () => {
+	it('opens the unreleased notes, the changes and the commits on dev', () => {
+		const byKey = Object.fromEntries(developmentLinks.map((link) => [link.key, link.href]))
 
-describe('deploy artifact assembly', () => {
-	it('puts the production build at the root and the dev build under dev/', () => {
-		build(prod, 'production')
-		build(dev, 'development')
-		assemble()
-
-		expect(readFileSync(path.join(site, 'index.html'), 'utf8')).toContain('production')
-		expect(readFileSync(path.join(site, 'dev', 'index.html'), 'utf8')).toContain('development')
-		// Pages serves exactly one root 404.html; it must keep falling back to production.
-		expect(readFileSync(path.join(site, '404.html'), 'utf8')).toBe(readFileSync(path.join(prod, '404.html'), 'utf8'))
+		expect(byKey.changelog).toBe('https://github.com/kisev/vibe/blob/dev/i18n/changelog/unreleased.md')
+		expect(byKey.changes).toBe('https://github.com/kisev/vibe/tree/dev/openspec/changes')
+		expect(byKey.commits).toBe('https://github.com/kisev/vibe/commits/dev')
 	})
 
-	it('refuses to publish half a pair', () => {
-		build(prod, 'production')
-
-		expect(() => assemble()).toThrow()
-		expect(existsSync(site)).toBe(false)
+	it('links the generated dev updater manifest where it is published', () => {
+		// `scripts/dev_manifest.py` writes `website/public/updater/dev.json` at build
+		// time; it is generated, never committed to `dev`, so the manifest's live
+		// address is the deployed one.
+		expect(developmentLinks.find((link) => link.key === 'manifest')?.href).toBe('/vibe/updater/dev.json')
 	})
 
-	it('refuses a production build with no root fallback', () => {
-		build(prod, 'production')
-		rmSync(path.join(prod, '404.html'))
-		build(dev, 'development')
-
-		expect(() => assemble()).toThrow()
-		expect(existsSync(site)).toBe(false)
+	it('never links the removed /vibe/dev/ preview', () => {
+		for (const link of developmentLinks) {
+			expect(link.href, link.key).not.toContain('/vibe/dev/')
+		}
 	})
 })

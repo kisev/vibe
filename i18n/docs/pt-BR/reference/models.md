@@ -1,8 +1,18 @@
-<!-- source: 0397a625828c -->
+<!-- source: e576a0eaf975 -->
 
 # Modelos
 
 O Vibe executa modelos GGUF pelo motor transcribe.cpp incluído. Escolha um no catálogo em **Configurações → Modelos** ou cole um link direto de download desta página nas configurações. [Importar um modelo personalizado](/vibe/docs#use-a-custom-model) cobre URLs e arquivos locais.
+
+## Papéis dos modelos
+
+A página de modelos tem uma seção por papel, cada uma com seu próprio catálogo e um modelo ativo:
+
+- **Fala para texto** — o modelo de transcrição acima. Ele transforma áudio em texto e é o único papel usado por toda gravação.
+- **Diarização** — decide quem falou e quando. O NVIDIA Nemotron-3-Diarization Q8_0 suporta até 8 falantes e é o padrão; o Streaming Sortformer 4-Speaker v2.1 Q8_0 é a alternativa, útil em uma reunião em que o Nemotron se reduz a uma única voz. O modelo selecionado adiciona rótulos de falante a cada transcrição com diarização.
+- **Perfis de voz** — o NVIDIA TitaNet-Large transforma cada voz com diarização em um embedding local, para que um falante possa ser nomeado uma vez e reconhecido em gravações posteriores. O embedding nunca sai do dispositivo.
+
+Cada papel tem exatamente um modelo ativo, e alterá-lo vale para a próxima transcrição sem reiniciar. A escolha é global para o app, não por gravação: cada nova execução usa os modelos selecionados de fala para texto e diarização, e a memória de vozes usa o modelo de embedding selecionado.
 
 ## Gravações longas
 

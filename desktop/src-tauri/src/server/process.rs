@@ -1,4 +1,4 @@
-use super::{ReadySignal, ServerProcess, StderrTail};
+use super::{ModelResidency, ReadySignal, ServerProcess, StderrTail};
 use crate::cmd::config::CpuVariant;
 use eyre::{bail, Context, ContextCompat, Result};
 use std::io::BufRead;
@@ -23,6 +23,13 @@ const EXIT_GRACE: Duration = Duration::from_secs(2);
 const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const TCP_KEEPALIVE: Duration = Duration::from_secs(15);
+
+/// The `/v1/models/load` body as far as the desktop reads it. `residency` is
+/// absent on older servers, which deserializes to `None`.
+#[derive(serde::Deserialize)]
+struct LoadModelResponse {
+    residency: Option<ModelResidency>,
+}
 
 /// How the child died, in the most diagnostic terms the platform offers. On Unix
 /// the termination signal is the single most useful bit (SIGKILL is the OOM
@@ -360,7 +367,10 @@ impl ServerProcess {
         Some(message)
     }
 
-    pub async fn load_model(&mut self, path: &str, gpu_device: Option<i32>, no_gpu: bool) -> Result<()> {
+    /// Ask the server to load a model. The returned residency is `None` when the
+    /// server predates the field, which callers must report as unknown rather
+    /// than guess at.
+    pub async fn load_model(&mut self, path: &str, gpu_device: Option<i32>, no_gpu: bool) -> Result<Option<ModelResidency>> {
         let url = format!("{}/v1/models/load", self.base_url());
         let mut body = serde_json::json!({"path": path});
         if let Some(device) = gpu_device {
@@ -381,8 +391,16 @@ impl ServerProcess {
             }
             match self.client.post(&url).json(&body).send().await {
                 Ok(response) if response.status().is_success() => {
+                    // Best effort: the load itself succeeded, so a body that does
+                    // not parse (or an older server's body without the field)
+                    // leaves residency unknown instead of failing the load.
+                    let residency = response
+                        .json::<LoadModelResponse>()
+                        .await
+                        .ok()
+                        .and_then(|body| body.residency);
                     tracing::debug!("vibe-server model loaded: {path}");
-                    return Ok(());
+                    return Ok(residency);
                 }
                 Ok(response) => {
                     return Err(eyre::eyre!(

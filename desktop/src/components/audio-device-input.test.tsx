@@ -6,13 +6,11 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { AudioDevice } from '~/lib/audio'
 import AudioDeviceInput from './audio-device-input'
 
-// The picker's open list is radix-driven; its content is covered by the
-// deviceMenuEntries unit tests. What matters at the DOM level is what the closed
-// trigger promises: the selected device, or the pinned device flagged unavailable —
-// never a silent fall back to "None".
+// The picker is a popover of checkable rows; its selection semantics are what matter at the DOM
+// level, while the trigger must always say what the set is (names, count, or an absent pin).
 afterEach(cleanup)
 
-// jsdom has no pointer-capture API; Radix's select calls it on the trigger.
+// jsdom lacks the APIs Radix's popover/trigger touch.
 beforeAll(() => {
 	Element.prototype.hasPointerCapture ??= () => false
 	Element.prototype.releasePointerCapture ??= () => {}
@@ -27,90 +25,79 @@ const devices: AudioDevice[] = [
 
 describe('AudioDeviceInput trigger', () => {
 	it('shows the selected device name', () => {
-		render(
-			<AudioDeviceInput type="input" devices={devices} device={devices[0]} setDevice={vi.fn()} />,
-		)
+		render(<AudioDeviceInput type="input" devices={devices} selected={[devices[0]]} onChange={vi.fn()} />)
 		expect(screen.getByRole('combobox').textContent).toContain('Camera Mic')
 	})
 
+	it('names how many devices are selected', () => {
+		render(<AudioDeviceInput type="input" devices={devices} selected={devices} onChange={vi.fn()} />)
+		expect(screen.getByRole('combobox').textContent).toContain('2 devices')
+	})
+
 	it('flags a missing pinned device instead of falling back to none', () => {
-		render(
-			<AudioDeviceInput type="input" devices={devices} device={null} unavailableName="Bluetooth" setDevice={vi.fn()} />,
-		)
+		render(<AudioDeviceInput type="input" devices={devices} selected={[]} unavailableNames={['Bluetooth']} onChange={vi.fn()} />)
 		const trigger = screen.getByRole('combobox').textContent ?? ''
 		expect(trigger).toContain('Bluetooth')
 		expect(trigger).toContain('unavailable')
 	})
 
-	it('shows none when nothing is pinned', () => {
-		render(<AudioDeviceInput type="input" devices={devices} device={null} setDevice={vi.fn()} />)
+	it('shows none when nothing is selected', () => {
+		render(<AudioDeviceInput type="input" devices={devices} selected={[]} onChange={vi.fn()} />)
 		expect(screen.getByRole('combobox').textContent).not.toContain('Camera Mic')
+	})
+})
+
+describe('AudioDeviceInput multi-select', () => {
+	it('adds a device to the set instead of replacing the first', async () => {
+		const onChange = vi.fn()
+		const user = userEvent.setup()
+		render(<AudioDeviceInput type="input" devices={devices} selected={[devices[0]]} onChange={onChange} />)
+		await user.click(screen.getByRole('combobox'))
+		await user.click(await screen.findByRole('checkbox', { name: 'Bluetooth' }))
+		expect(onChange).toHaveBeenCalledWith([devices[0], devices[1]])
+	})
+
+	it('removes a device that is already in the set', async () => {
+		const onChange = vi.fn()
+		const user = userEvent.setup()
+		render(<AudioDeviceInput type="input" devices={devices} selected={devices} onChange={onChange} />)
+		await user.click(screen.getByRole('combobox'))
+		await user.click(await screen.findByRole('checkbox', { name: 'Camera Mic' }))
+		expect(onChange).toHaveBeenCalledWith([devices[1]])
+	})
+
+	it('clears the set with None', async () => {
+		const onChange = vi.fn()
+		const user = userEvent.setup()
+		render(<AudioDeviceInput type="input" devices={devices} selected={devices} onChange={onChange} />)
+		await user.click(screen.getByRole('combobox'))
+		await user.click(await screen.findByRole('option'))
+		expect(onChange).toHaveBeenCalledWith([])
+	})
+
+	it('refuses an output that exposes no loopback', async () => {
+		const onChange = vi.fn()
+		const user = userEvent.setup()
+		const outputs: AudioDevice[] = [{ id: '9', name: 'Line Out', isInput: false, isDefault: true, supportsLoopback: false }]
+		render(<AudioDeviceInput type="output" devices={outputs} selected={[]} onChange={onChange} />)
+		await user.click(screen.getByRole('combobox'))
+		const row = await screen.findByRole('checkbox', { name: /Line Out/ })
+		expect((row as HTMLButtonElement).disabled).toBe(true)
+		await user.click(row)
+		expect(onChange).not.toHaveBeenCalled()
 	})
 })
 
 describe('AudioDeviceInput hide interaction', () => {
 	it('hides the device from the eye button without selecting it', async () => {
 		const onHide = vi.fn()
-		const setDevice = vi.fn()
+		const onChange = vi.fn()
 		const user = userEvent.setup()
-		render(
-			<AudioDeviceInput
-				type="input"
-				devices={devices}
-				device={devices[0]}
-				setDevice={setDevice}
-				onHide={onHide}
-				hiddenNames={[]}
-			/>,
-		)
+		render(<AudioDeviceInput type="input" devices={devices} selected={[devices[0]]} onChange={onChange} onHide={onHide} hiddenNames={[]} />)
 		await user.click(screen.getByRole('combobox'))
 		const eye = await screen.findByLabelText('Hide Bluetooth')
 		await user.click(eye)
 		expect(onHide).toHaveBeenCalledWith(devices[1])
-		expect(setDevice).not.toHaveBeenCalledWith(devices[1])
-	})
-
-	it('hides the device from the hide button by keyboard without selecting it', async () => {
-		const onHide = vi.fn()
-		const setDevice = vi.fn()
-		const user = userEvent.setup()
-		render(
-			<AudioDeviceInput
-				type="input"
-				devices={devices}
-				device={devices[0]}
-				setDevice={setDevice}
-				onHide={onHide}
-				hiddenNames={[]}
-			/>,
-		)
-		await user.click(screen.getByRole('combobox'))
-		const eye = await screen.findByLabelText('Hide Bluetooth')
-		eye.focus()
-		await user.keyboard('{Enter}')
-		expect(onHide).toHaveBeenCalledWith(devices[1])
-		expect(setDevice).not.toHaveBeenCalledWith(devices[1])
-	})
-
-	it('hides the focused device with Delete, without reaching the nested button', async () => {
-		const onHide = vi.fn()
-		const setDevice = vi.fn()
-		const user = userEvent.setup()
-		render(
-			<AudioDeviceInput
-				type="input"
-				devices={devices}
-				device={devices[0]}
-				setDevice={setDevice}
-				onHide={onHide}
-				hiddenNames={[]}
-			/>,
-		)
-		await user.click(screen.getByRole('combobox'))
-		const option = await screen.findByRole('option', { name: /Bluetooth/ })
-		option.focus()
-		await user.keyboard('{Delete}')
-		expect(onHide).toHaveBeenCalledWith(devices[1])
-		expect(setDevice).not.toHaveBeenCalledWith(devices[1])
+		expect(onChange).not.toHaveBeenCalledWith([devices[0], devices[1]])
 	})
 })

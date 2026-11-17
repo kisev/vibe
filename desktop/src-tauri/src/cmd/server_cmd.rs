@@ -96,6 +96,37 @@ pub async fn load_model(
     unload_timeout_minutes: u32,
     no_gpu: Option<bool>,
 ) -> CommandResult<String> {
+    // The command's historical contract is a plain string; keep it for every
+    // caller that only cares about a CPU fallback.
+    let model = model_path.clone();
+    let outcome = load_model_impl(app_handle, model_path, gpu_device, unload_timeout_minutes, no_gpu).await?;
+    if outcome.gpu_fallback {
+        Ok("gpu_fallback".to_string())
+    } else {
+        Ok(model)
+    }
+}
+
+/// The load call as the comparison lab needs it: the same behavior as
+/// `load_model`, plus whether the model actually had to be read.
+#[tauri::command]
+pub async fn load_model_with_residency(
+    app_handle: tauri::AppHandle,
+    model_path: String,
+    gpu_device: Option<i32>,
+    unload_timeout_minutes: u32,
+    no_gpu: Option<bool>,
+) -> CommandResult<crate::server::ModelLoadOutcome> {
+    load_model_impl(app_handle, model_path, gpu_device, unload_timeout_minutes, no_gpu).await
+}
+
+async fn load_model_impl(
+    app_handle: tauri::AppHandle,
+    model_path: String,
+    gpu_device: Option<i32>,
+    unload_timeout_minutes: u32,
+    no_gpu: Option<bool>,
+) -> CommandResult<crate::server::ModelLoadOutcome> {
     // Absent means "use the GPU": the setting is opt-in, and older callers do not send it.
     let no_gpu = no_gpu.unwrap_or(false);
     let server_state: State<'_, Mutex<ServerState>> = app_handle.state();
@@ -169,8 +200,8 @@ pub async fn load_model(
     }
 
     // Asking for the CPU is a choice rather than a failure, so there is nothing to fall back to.
-    let gpu_fallback = match load_result {
-        Ok(()) => false,
+    let (residency, gpu_fallback) = match load_result {
+        Ok(residency) => (residency, false),
         Err(e) if no_gpu => return Err(e.into()),
         Err(e) => {
             tracing::warn!("model load failed with GPU enabled, falling back to CPU: {:#}", e);
@@ -183,15 +214,11 @@ pub async fn load_model(
             state_guard.process = Some(process);
 
             let server = state_guard.process.as_mut().unwrap();
-            server.load_model(&model_path, gpu_device, true).await?;
-            true
+            let residency = server.load_model(&model_path, gpu_device, true).await?;
+            (residency, true)
         }
     };
-    if gpu_fallback {
-        Ok("gpu_fallback".to_string())
-    } else {
-        Ok(model_path)
-    }
+    Ok(crate::server::ModelLoadOutcome { residency, gpu_fallback })
 }
 
 #[tauri::command]

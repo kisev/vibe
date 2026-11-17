@@ -5,6 +5,11 @@ pub(crate) fn current_usage() -> MicUsage {
     platform::current_usage()
 }
 
+/// True when the platform can only report that a capture device is in use, not which process.
+pub(crate) fn signal_is_approximate() -> bool {
+    platform::signal_is_approximate()
+}
+
 #[cfg(any(target_os = "linux", test))]
 fn process_from_properties(properties: &serde_json::Map<String, serde_json::Value>) -> crate::ProcessInfo {
     let string = |key: &str| properties.get(key).and_then(serde_json::Value::as_str);
@@ -124,6 +129,44 @@ fn parse_pactl_text(input: &str) -> Option<MicUsage> {
     Some(MicUsage { active, processes })
 }
 
+/// Parse `pw-dump` output: PipeWire's own JSON view, for hosts whose PulseAudio adapter is
+/// missing but which still run PipeWire. A capture stream is a node of class
+/// `Stream/Input/Audio`; `state == "running"` is what "the microphone is open" means here.
+#[cfg(any(target_os = "linux", test))]
+fn parse_pw_dump(input: &str) -> Option<MicUsage> {
+    let objects = serde_json::from_str::<serde_json::Value>(input).ok()?.as_array()?.clone();
+    let mut processes = Vec::new();
+    let mut active = false;
+    for object in objects {
+        let Some(object) = object.as_object() else { continue };
+        let Some(info) = object.get("info").and_then(serde_json::Value::as_object) else {
+            continue;
+        };
+        let Some(properties) = info.get("props").and_then(serde_json::Value::as_object) else {
+            continue;
+        };
+        let Some(class) = properties.get("media.class").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        if !class.eq_ignore_ascii_case("Stream/Input/Audio") {
+            continue;
+        }
+        let running = info
+            .get("state")
+            .and_then(serde_json::Value::as_str)
+            .is_none_or(|state| state.eq_ignore_ascii_case("running"));
+        if !running {
+            continue;
+        }
+        active = true;
+        let process = process_from_properties(properties);
+        if !processes.contains(&process) {
+            processes.push(process);
+        }
+    }
+    Some(MicUsage { active, processes })
+}
+
 #[cfg(any(target_os = "windows", test))]
 fn decode_windows_executable_key(key: &str) -> String {
     key.replace('#', "\\")
@@ -134,6 +177,13 @@ mod platform {
     use crate::{MicUsage, ProcessInfo};
     use std::path::Path;
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    use windows::core::Interface;
+    use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+    use windows::Win32::Media::Audio::{
+        eCapture, eConsole, AudioSessionStateActive, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
+        MMDeviceEnumerator,
+    };
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
     const CONSENT_STORE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
@@ -174,61 +224,92 @@ mod platform {
         }
     }
 
-    /// Resolve pids by matching image paths against the process list.
-    ///
-    /// Enumerating every process is by far the most expensive thing this module does, so it is
-    /// confined to the one case that needs the result: matching a browser window title to find
-    /// Meet. Zoom and Teams are identified by the consent-store key alone, and an idle machine
-    /// never pays for it at all.
-    ///
-    /// A browser runs its executable once per tab and helper, and only one of those owns the
-    /// window, so a browser owner becomes one entry per matching pid.
-    fn attach_pids(processes: &mut Vec<ProcessInfo>) {
-        let is_browser = |owner: &ProcessInfo| {
-            owner.executable.is_some() && crate::process::source(owner) == Some(crate::ProcessKind::Browser)
-        };
-        if !processes.iter().any(is_browser) {
-            return;
+    /// Resolve a pid to the process identity the service map understands.
+    fn resolve_pids(pids: &[u32]) -> Vec<ProcessInfo> {
+        if pids.is_empty() {
+            return Vec::new();
         }
-
         let mut system = System::new();
         system.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
             ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
         );
-        for owner in std::mem::take(processes) {
-            let Some(expected) = owner.executable.as_deref().filter(|_| is_browser(&owner)) else {
-                processes.push(owner);
+        let mut processes = Vec::new();
+        for &pid in pids {
+            let Some(process) = system.process(sysinfo::Pid::from_u32(pid)) else {
                 continue;
             };
-            let pids: Vec<u32> = system
-                .processes()
-                .values()
-                .filter_map(|process| {
-                    let actual = process.exe()?.to_string_lossy();
-                    actual.eq_ignore_ascii_case(expected).then(|| process.pid().as_u32())
-                })
-                .collect();
-            let Some((last, rest)) = pids.split_last() else {
-                processes.push(owner);
-                continue;
-            };
-            // The owner itself becomes the last pid's entry, so only the others need a clone.
-            processes.extend(rest.iter().map(|&pid| ProcessInfo {
+            let info = ProcessInfo {
                 pid: Some(pid),
-                ..owner.clone()
-            }));
-            processes.push(ProcessInfo {
-                pid: Some(*last),
-                ..owner
-            });
+                name: process.name().to_string_lossy().into_owned(),
+                executable: process.exe().map(|path| path.to_string_lossy().into_owned()),
+                bundle_id: None,
+            };
+            if !processes.contains(&info) {
+                processes.push(info);
+            }
+        }
+        processes
+    }
+
+    /// Pids of the active capture sessions on the default input device.
+    ///
+    /// This is the audio stack naming the process that holds the microphone, rather than a
+    /// Windows-only registry entry. An empty result falls back to the consent store below, so a
+    /// backend where every session reports pid 0 still detects the same calls as before.
+    fn capture_session_pids() -> Vec<u32> {
+        // SAFETY: every COM result is checked. `CoInitializeEx` failing with RPC_E_CHANGED_MODE
+        // means another library already initialized the apartment, which is fine; the objects
+        // created here are released before returning.
+        unsafe {
+            let initialized = CoInitializeEx(None, COINIT_MULTITHREADED);
+            if initialized.is_err() && initialized != RPC_E_CHANGED_MODE {
+                return Vec::new();
+            }
+            let Ok(enumerator) =
+                CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None::<&windows::core::IUnknown>, CLSCTX_ALL)
+            else {
+                return Vec::new();
+            };
+            let Ok(device) = enumerator.GetDefaultAudioEndpoint(eCapture, eConsole) else {
+                return Vec::new();
+            };
+            let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+                return Vec::new();
+            };
+            let Ok(sessions) = manager.GetSessionEnumerator() else {
+                return Vec::new();
+            };
+            let count = sessions.GetCount().unwrap_or(0);
+            let mut pids = Vec::new();
+            for index in 0..count {
+                let Ok(session) = sessions.GetSession(index) else {
+                    continue;
+                };
+                // Sessions linger after a call; only an active one is using the device now.
+                if session.GetState().ok() != Some(AudioSessionStateActive) {
+                    continue;
+                }
+                let Ok(control) = session.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
+                let Ok(pid) = control.GetProcessId() else {
+                    continue;
+                };
+                if pid != 0 && pid != std::process::id() && !pids.contains(&pid) {
+                    pids.push(pid);
+                }
+            }
+            pids
         }
     }
 
-    pub(super) fn current_usage() -> MicUsage {
+    /// Registry fallback: the consent store still names applications whose audio session reports
+    /// no pid, and keeps the historical behaviour when the session API is unavailable.
+    fn consent_store_processes() -> Vec<ProcessInfo> {
         let Ok(store) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(CONSENT_STORE) else {
-            return MicUsage::default();
+            return Vec::new();
         };
         let mut processes = Vec::new();
         for child_name in store.enum_keys().flatten() {
@@ -246,11 +327,24 @@ mod platform {
                 });
             }
         }
-        attach_pids(&mut processes);
+        processes
+    }
+
+    pub(super) fn current_usage() -> MicUsage {
+        let pids = capture_session_pids();
+        let processes = resolve_pids(&pids);
+        if !processes.is_empty() {
+            return MicUsage { active: true, processes };
+        }
+        let processes = consent_store_processes();
         MicUsage {
             active: !processes.is_empty(),
             processes,
         }
+    }
+
+    pub(super) fn signal_is_approximate() -> bool {
+        false
     }
 }
 
@@ -259,8 +353,8 @@ mod platform {
     use crate::MicUsage;
     use std::process::Command;
 
-    fn output(args: &[&str]) -> Option<String> {
-        let output = Command::new("pactl").args(args).output().ok()?;
+    fn output(command: &str, args: &[&str]) -> Option<String> {
+        let output = Command::new(command).args(args).output().ok()?;
         output
             .status
             .success()
@@ -268,16 +362,27 @@ mod platform {
     }
 
     pub(super) fn current_usage() -> MicUsage {
-        if let Some(usage) = output(&["-f", "json", "list", "source-outputs"])
+        if let Some(usage) = output("pactl", &["-f", "json", "list", "source-outputs"])
             .as_deref()
             .and_then(super::parse_pactl_json)
         {
             return usage;
         }
-        output(&["list", "source-outputs"])
+        if let Some(usage) = output("pactl", &["list", "source-outputs"])
             .as_deref()
             .and_then(super::parse_pactl_text)
+        {
+            return usage;
+        }
+        // PipeWire hosts without the PulseAudio adapter still expose capture streams here.
+        output("pw-dump", &[])
+            .as_deref()
+            .and_then(super::parse_pw_dump)
             .unwrap_or_default()
+    }
+
+    pub(super) fn signal_is_approximate() -> bool {
+        false
     }
 }
 
@@ -287,16 +392,28 @@ mod platform {
     use coreaudio_sys::{
         kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyElementMain,
         kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject, AudioDeviceID, AudioObjectGetPropertyData,
-        AudioObjectPropertyAddress,
+        AudioObjectGetPropertyDataSize, AudioObjectPropertyAddress,
     };
     use std::{ffi::c_void, mem::size_of, ptr};
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
-    unsafe fn property<T: Copy>(object: u32, selector: u32, value: &mut T) -> bool {
-        let address = AudioObjectPropertyAddress {
+    /// Four-char CoreAudio selectors for process objects (macOS 14.2+). They are declared locally
+    /// because `coreaudio-sys` generates its bindings from the build host's SDK, which may predate
+    /// them; an OS that does not know them fails the size query and takes the fallback path.
+    const PROCESS_OBJECT_LIST: u32 = u32::from_be_bytes(*b"prs#");
+    const PROCESS_PID: u32 = u32::from_be_bytes(*b"ppid");
+    const PROCESS_IS_RUNNING_INPUT: u32 = u32::from_be_bytes(*b"piri");
+
+    fn address(selector: u32) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress {
             mSelector: selector,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain,
-        };
+        }
+    }
+
+    unsafe fn property<T: Copy>(object: u32, selector: u32, value: &mut T) -> bool {
+        let address = address(selector);
         let mut size = size_of::<T>() as u32;
         unsafe {
             AudioObjectGetPropertyData(object, &address, 0, ptr::null(), &mut size, value as *mut T as *mut c_void) == 0
@@ -304,7 +421,81 @@ mod platform {
         }
     }
 
-    pub(super) fn current_usage() -> MicUsage {
+    /// Read an array-of-u32 property, or `None` when the selector is unknown to this OS.
+    unsafe fn array(object: u32, selector: u32) -> Option<Vec<u32>> {
+        let address = address(selector);
+        let mut size = 0_u32;
+        if unsafe { AudioObjectGetPropertyDataSize(object, &address, 0, ptr::null(), &mut size) } != 0 {
+            return None;
+        }
+        let mut values = vec![0_u32; (size as usize) / size_of::<u32>()];
+        if values.is_empty() {
+            return Some(values);
+        }
+        let mut written = size;
+        if unsafe {
+            AudioObjectGetPropertyData(
+                object,
+                &address,
+                0,
+                ptr::null(),
+                &mut written,
+                values.as_mut_ptr() as *mut c_void,
+            )
+        } != 0
+        {
+            return None;
+        }
+        values.truncate((written as usize) / size_of::<u32>());
+        Some(values)
+    }
+
+    fn resolve_pids(pids: &[u32]) -> Vec<crate::ProcessInfo> {
+        if pids.is_empty() {
+            return Vec::new();
+        }
+        let mut system = System::new();
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
+        );
+        pids.iter()
+            .filter_map(|&pid| {
+                let process = system.process(sysinfo::Pid::from_u32(pid))?;
+                Some(crate::ProcessInfo {
+                    pid: Some(pid),
+                    name: process.name().to_string_lossy().into_owned(),
+                    executable: process.exe().map(|path| path.to_string_lossy().into_owned()),
+                    bundle_id: None,
+                })
+            })
+            .collect()
+    }
+
+    /// Pids of the process objects whose input is running, on an OS that offers process objects.
+    /// `None` means this macOS predates the API or the query failed.
+    fn process_object_pids() -> Option<Vec<u32>> {
+        // SAFETY: CoreAudio property reads are checked; the property list is an array of
+        // AudioObjectIDs, each owned by the system, and no pointer outlives the call.
+        unsafe {
+            let objects = array(kAudioObjectSystemObject, PROCESS_OBJECT_LIST)?;
+            let mut pids = Vec::new();
+            for object in objects {
+                let mut running: u32 = 0;
+                if !property(object, PROCESS_IS_RUNNING_INPUT, &mut running) || running == 0 {
+                    continue;
+                }
+                let mut pid: u32 = 0;
+                if property(object, PROCESS_PID, &mut pid) && pid != 0 && !pids.contains(&pid) {
+                    pids.push(pid);
+                }
+            }
+            Some(pids)
+        }
+    }
+
+    fn microphone_is_live() -> bool {
         let mut device: AudioDeviceID = 0;
         if !unsafe {
             property(
@@ -314,13 +505,43 @@ mod platform {
             )
         } || device == 0
         {
-            return MicUsage::default();
+            return false;
         }
         let mut running: u32 = 0;
-        let active = unsafe { property(device, kAudioDevicePropertyDeviceIsRunningSomewhere, &mut running) } && running != 0;
+        unsafe { property(device, kAudioDevicePropertyDeviceIsRunningSomewhere, &mut running) }
+        &&running != 0
+    }
+
+    pub(super) fn current_usage() -> MicUsage {
+        // The cheap device flag first: no capture device is open, so nothing else needs asking.
+        if !microphone_is_live() {
+            return MicUsage::default();
+        }
+        if let Some(pids) = process_object_pids() {
+            let processes = resolve_pids(&pids);
+            // The API exists, so an empty list is a real answer: nothing is capturing input.
+            return MicUsage {
+                active: !processes.is_empty(),
+                processes,
+            };
+        }
         MicUsage {
-            active,
+            active: true,
             processes: Vec::new(),
+        }
+    }
+
+    /// Whether this OS can name the input-owning processes; false means the signal is approximate.
+    pub(super) fn signal_is_approximate() -> bool {
+        !process_object_pids_available()
+    }
+
+    fn process_object_pids_available() -> bool {
+        // SAFETY: a size query on the system object, with no buffers involved.
+        unsafe {
+            let address = address(PROCESS_OBJECT_LIST);
+            let mut size = 0_u32;
+            AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &address, 0, ptr::null(), &mut size) == 0
         }
     }
 }
@@ -331,6 +552,10 @@ mod platform {
 
     pub(super) fn current_usage() -> MicUsage {
         MicUsage::default()
+    }
+
+    pub(super) fn signal_is_approximate() -> bool {
+        false
     }
 }
 
@@ -374,6 +599,35 @@ Source Output #18
         assert_eq!(usage.processes[0].name, "Microsoft Teams");
         assert_eq!(usage.processes[0].pid, Some(501));
         assert!(parse_pactl_text("garbage").is_none());
+    }
+
+    #[test]
+    fn parses_pipewire_capture_streams_and_ignores_suspended_ones() {
+        let input = r#"[
+          {"id": 40, "type": "PipeWire:Interface:Node", "info": {
+            "state": "running",
+            "props": {
+              "media.class": "Stream/Input/Audio",
+              "application.name": "Telegram Desktop",
+              "application.process.binary": "telegram-desktop",
+              "application.process.id": 77
+            }
+          }},
+          {"id": 41, "type": "PipeWire:Interface:Node", "info": {
+            "state": "suspended",
+            "props": {"media.class": "Stream/Input/Audio", "application.name": "Suspended"}
+          }},
+          {"id": 42, "type": "PipeWire:Interface:Node", "info": {
+            "state": "running",
+            "props": {"media.class": "Stream/Output/Audio", "application.name": "Speaker"}
+          }}
+        ]"#;
+        let usage = parse_pw_dump(input).unwrap();
+        assert!(usage.active);
+        assert_eq!(usage.processes.len(), 1);
+        assert_eq!(usage.processes[0].name, "Telegram Desktop");
+        assert_eq!(usage.processes[0].pid, Some(77));
+        assert!(parse_pw_dump("not json").is_none());
     }
 
     #[test]

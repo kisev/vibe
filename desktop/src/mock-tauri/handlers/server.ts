@@ -170,6 +170,9 @@ function runTranscribe(
 	})
 }
 
+/** The path the mock server last loaded, so a repeat reports it as resident. */
+let mockLoadedModel: string | null = null
+
 export const serverHandlers: CommandHandlerMap = {
 	get_models_folder: () => MODELS_FOLDER,
 
@@ -194,6 +197,16 @@ export const serverHandlers: CommandHandlerMap = {
 	load_model: async () => {
 		await sleep(300)
 		return 'ok'
+	},
+
+	// The comparison asks the server whether the model was warm. Repeating the
+	// same path reports it as resident, which is what the real server does.
+	load_model_with_residency: async (args) => {
+		await sleep(300)
+		const path = String(args.modelPath ?? '')
+		const residency = mockLoadedModel === path ? 'resident' : 'loaded'
+		mockLoadedModel = path
+		return { residency, gpu_fallback: false }
 	},
 
 	transcribe: (args) => {

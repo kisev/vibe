@@ -81,15 +81,23 @@ export const diarizeModelFilename = 'nemotron-3-diarization-Q8_0.gguf'
 
 /** Voice memory defaults: the shipped embedding model and the two naming thresholds. */
 export const defaultEmbeddingModelId = 'nvidia-titanet-large'
+/**
+ * Catalog id of the diarization model a fresh or migrated install selects. It is the
+ * Nemotron entry, whose Q8_0 file is exactly `diarizeModelFilename` — so an install
+ * that used the fixed constant before keeps the same file after the upgrade.
+ */
+export const defaultDiarizationModelId = 'nemotron-3-diarization'
 export const defaultAutoNameAt = 75
 export const defaultAskAt = 50
-export const diarizeModelUrl = 'https://huggingface.co/vibe-app/nemotron-3-diarization-gguf/resolve/main/nemotron-3-diarization-Q8_0.gguf'
+export const diarizeModelUrl =
+	'https://huggingface.co/vibe-app/nemotron-3-diarization-gguf/resolve/d14499eb418d31d9a6d02f585705d4787f42243d/nemotron-3-diarization-Q8_0.gguf'
 /** Superseded diarization artifacts the migration cleans up once the replacement above downloads.
  * Listed here also keeps the old GGUFs from showing up as transcription models meanwhile. */
 export const legacyDiarizationFilenames = [
 	'diar_streaming_sortformer_4spk-v2.q8_0.gguf',
 	'diar_streaming_sortformer_4spk-v2.1.onnx',
-	'diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf',
+	// Sortformer v2.1 Q8_0 is a supported catalog choice now, not a leftover: it must stay
+	// on disk when the sweep runs, or selecting it would delete the file it just selected.
 	'wespeaker_en_voxceleb_CAM++.onnx',
 	'segmentation-3.0.onnx',
 ]

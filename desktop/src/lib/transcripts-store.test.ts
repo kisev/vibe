@@ -73,7 +73,8 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
 	readDir: async () => [],
 }))
 
-import { readTranscript, renameTranscript, resolveProjectAudio, saveTranscript } from './transcripts-store'
+import { renameMeeting, variantRecordPath } from './meeting-store'
+import { readTranscript, resolveProjectAudio, saveTranscript } from './transcripts-store'
 
 const createdAt = new Date(2026, 7, 26, 10, 20, 30)
 const segments = [{ start: 0, stop: 100, text: 'Hello' }]
@@ -117,7 +118,7 @@ describe('project media ownership', () => {
 			segments,
 		})
 
-		expect(recordPath?.recordPath).toBe('/media/projects/Record-capture-20260826-102030/transcript.vibe.json')
+		expect(recordPath?.recordPath).toMatch(/^\/media\/projects\/Record-capture-20260826-102030\/transcripts\/.+\.vibe\.json$/)
 		expect(recordPath?.mediaPath).toBe('/media/projects/Record-capture-20260826-102030/audio.wav')
 		expect(disk.files.has('/temp/capture.wav')).toBe(false)
 		const record = await readTranscript(recordPath!.recordPath)
@@ -205,14 +206,13 @@ describe('project media ownership', () => {
 		])
 
 		expect(first?.recordPath).not.toBe(second?.recordPath)
-		expect(new Set([first?.recordPath, second?.recordPath])).toEqual(
-			new Set(['/media/projects/Meeting-20260826-102030/transcript.vibe.json', '/media/projects/Meeting-2-20260826-102030/transcript.vibe.json']),
-		)
+		const folders = [first, second].map((saved) => saved?.recordPath.replace(/\/transcripts\/.+$/, ''))
+		expect(new Set(folders)).toEqual(new Set(['/media/projects/Meeting-20260826-102030', '/media/projects/Meeting-2-20260826-102030']))
 	})
 
 	it('renames project media paths and avoids an occupied target', async () => {
 		disk.files.set('/temp/capture.wav', new Uint8Array([1]))
-		const saved = await saveTranscript({
+		await saveTranscript({
 			name: 'Original',
 			sourcePath: '/temp/capture.wav',
 			projectsPath: '/media/projects',
@@ -222,12 +222,13 @@ describe('project media ownership', () => {
 		})
 		disk.directories.add('/media/projects/Renamed-20260826-102030')
 
-		const renamed = await renameTranscript(saved!.recordPath, 'Renamed')
-		const record = await readTranscript(renamed!.path)
+		const renamed = await renameMeeting('/media/projects/Original-20260826-102030', 'Renamed')
+		const variant = renamed!.variants[0]!
+		const record = await readTranscript(await variantRecordPath(renamed!.folder, variant))
 
-		expect(renamed?.path).toBe('/media/projects/Renamed-2-20260826-102030/transcript.vibe.json')
+		expect(renamed?.folder).toBe('/media/projects/Renamed-2-20260826-102030')
 		expect(record?.sourcePath).toBe('/media/projects/Renamed-2-20260826-102030/audio.wav')
-		expect(renamed?.mediaPath).toBe(record?.sourcePath)
+		expect(record?.name).toBe('Renamed')
 	})
 
 	it('rolls the project folder back when renamed metadata cannot be written', async () => {
@@ -242,8 +243,38 @@ describe('project media ownership', () => {
 		})
 		disk.failWrites = 1
 
-		expect(await renameTranscript(saved!.recordPath, 'Broken')).toBeNull()
+		expect(await renameMeeting('/media/projects/Original-20260826-102030', 'Broken')).toBeNull()
 		expect(await readTranscript(saved!.recordPath)).not.toBeNull()
 		expect(disk.directories.has('/media/projects/Broken-20260826-102030')).toBe(false)
+	})
+
+	it('keeps one track per device under tracks/ and moves the staged files', async () => {
+		disk.files.set('/temp/mix.wav', new Uint8Array([1]))
+		disk.files.set('/temp/track-a.wav', new Uint8Array([2]))
+		disk.files.set('/temp/track-b.wav', new Uint8Array([3]))
+
+		const saved = await saveTranscript({
+			name: 'Record-meeting',
+			sourcePath: '/temp/mix.wav',
+			projectsPath: '/media/projects',
+			moveSourceMedia: true,
+			createdAt,
+			segments: [],
+			tracks: [
+				{ path: '/temp/track-a.wav', name: 'USB Mic' },
+				{ path: '/temp/track-b.wav', name: 'Line Out', truncated: true },
+			],
+		})
+
+		const record = await readTranscript(saved!.recordPath)
+		expect(record?.tracks?.map((track) => track.name)).toEqual(['USB Mic', 'Line Out'])
+		expect(record?.tracks?.[0]?.file).toMatch(/^tracks\/01-USB Mic\.wav$/)
+		expect(record?.tracks?.[1]).toMatchObject({ truncated: true })
+		for (const track of record?.tracks ?? []) {
+			expect(disk.files.has(`/media/projects/Record-meeting-20260826-102030/${track.file}`)).toBe(true)
+		}
+		// The project holds its own copies; the staged temp tracks are gone.
+		expect(disk.files.has('/temp/track-a.wav')).toBe(false)
+		expect(disk.files.has('/temp/track-b.wav')).toBe(false)
 	})
 })

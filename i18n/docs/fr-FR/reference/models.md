@@ -1,8 +1,18 @@
-<!-- source: 0397a625828c -->
+<!-- source: e576a0eaf975 -->
 
 # Modèles
 
 Vibe exécute les modèles GGUF via le moteur transcribe.cpp intégré. Choisissez-en un dans le catalogue sous **Paramètres → Modèles**, ou collez dans les paramètres un lien de téléchargement direct depuis cette page. [Importer un modèle personnalisé](/vibe/docs#use-a-custom-model) couvre les URL et les fichiers locaux.
+
+## Rôles des modèles
+
+La page des modèles comporte une section par rôle, chacune avec son propre catalogue et un modèle actif :
+
+- **Parole vers texte** — le modèle de transcription ci-dessus. Il transforme l’audio en texte et c’est le seul rôle utilisé par chaque enregistrement.
+- **Diarisation** — détermine qui a parlé et quand. NVIDIA Nemotron-3-Diarization Q8_0 gère jusqu’à 8 locuteurs et constitue le choix par défaut ; Streaming Sortformer 4-Speaker v2.1 Q8_0 est l’alternative, utile lors d’une réunion où Nemotron se réduit à une seule voix. Le modèle sélectionné ajoute des étiquettes de locuteur à chaque transcription diarisée.
+- **Profils vocaux** — NVIDIA TitaNet-Large transforme chaque voix diarisée en un embedding local, afin qu’un locuteur puisse être nommé une fois et reconnu dans les enregistrements ultérieurs. L’embedding ne quitte jamais l’appareil.
+
+Chaque rôle a exactement un modèle actif, et le changer s’applique à la transcription suivante sans redémarrage. Le choix est global pour l’application, pas par enregistrement : chaque nouvelle exécution utilise les modèles sélectionnés de parole vers texte et de diarisation, et la mémoire des voix utilise le modèle d’embedding sélectionné.
 
 ## Enregistrements longs
 

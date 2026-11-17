@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { ArrowLeft, ArrowRight, ExternalLink, Mic, RotateCw, ShieldAlert, Square, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ExternalLink, Mic, RotateCw, ShieldAlert, Square, Video, X } from 'lucide-react'
 import RecordingIndicator from '~/components/recording-feedback'
 import { RECORDING_START_FAILED_EVENT } from '~/components/meeting-browser-record-gate'
 import { Button } from '~/components/ui/button'
@@ -24,6 +24,8 @@ import {
 	getBrowserBlockedHosts,
 	getBrowserPolicy,
 	getMeetingBrowserSession,
+	getVideoCaptureStatus,
+	getVideoRecordingState,
 	isRecordingActive,
 	navigateMeetingBrowser,
 	openMeetingBrowserExternal,
@@ -32,16 +34,21 @@ import {
 	resolveMeetingAddress,
 	readRecordingDeviceState,
 	setBrowserChromeExpanded,
+	startVideoRecording,
+	stopVideoRecording,
 	writeRecordingDeviceSelection,
 	RECORDING_STATE_EVENT,
 	RECORDING_STATE_REQUEST_EVENT,
 	RECORDING_TOGGLE_EVENT,
+	VIDEO_RECORDING_STATE_EVENT,
 	type BrowserNavigationAction,
 	type BrowserNavigationBlocked,
 	type BrowserPolicy,
 	type BrowserSessionInfo,
 	type RecordingDeviceState,
 	type RecordingStatePayload,
+	type VideoCaptureStatus,
+	type VideoRecordingState,
 } from '~/lib/meeting-browser'
 import { m } from '~/paraglide/messages.js'
 import { getLocale, getTextDirection, isLocale, setLocale } from '~/paraglide/runtime.js'
@@ -78,64 +85,77 @@ function DevicePicker({
 	type,
 	label,
 	devices,
-	device,
-	unavailableName,
+	selected,
+	unavailableNames,
 	hiddenNames,
 	disabled,
-	recordedName,
+	recordedNames,
 	onPick,
 }: {
 	type: 'input' | 'output'
 	label: string
 	devices: AudioDevice[]
-	device: AudioDevice | null
-	unavailableName: string | null
+	selected: AudioDevice[]
+	unavailableNames: string[]
 	hiddenNames: string[]
 	disabled: boolean
-	/** The device the running recording actually captures; undefined when idle or unreported. */
-	recordedName?: string | null
+	/** The devices the running recording actually captures; undefined when idle or unreported. */
+	recordedNames?: string[]
 	onPick: (entry: DeviceMenuEntry) => void
 }) {
-	const entries = deviceMenuEntries(devices, type, hiddenNames, unavailableName)
+	const entries = deviceMenuEntries(devices, type, hiddenNames, unavailableNames)
+	const selectedNames = new Set(selected.map((device) => device.name))
 	// While a recording runs the picker names what it captures, which need not be what the shared
 	// config says now: the run resolved its devices when it started, possibly in another window.
 	const shownDevice =
-		recordedName === undefined
-			? device
-			: (devices.find((candidate) => candidate.name === recordedName && candidate.isInput === (type === 'input')) ?? null)
+		recordedNames === undefined
+			? (selected[0] ?? null)
+			: (devices.find((candidate) => candidate.name === recordedNames[0] && candidate.isInput === (type === 'input')) ?? null)
 	/** Recorded run: its own device, the last-resort "recorded" id, or "none" when it captured nothing. */
 	function pickerValue(): string {
-		if (recordedName === undefined) return device?.id ?? (unavailableName ? 'unavailable' : 'none')
+		if (recordedNames === undefined) return shownDevice?.id ?? (unavailableNames[0] ? `unavailable:${unavailableNames[0]}` : 'none')
 		if (shownDevice) return shownDevice.id
-		return recordedName ? 'recorded' : 'none'
+		return recordedNames.length > 0 ? 'recorded' : 'none'
 	}
 	const value = pickerValue()
+	const capturedNames = recordedNames ?? selected.map((device) => device.name)
 	const triggerLabel =
-		recordedName === undefined
-			? (device?.name ?? (unavailableName ? m.deviceUnavailable({ name: unavailableName }) : m.noRecord()))
-			: (recordedName ?? m.noRecord())
+		capturedNames.length > 0
+			? capturedNames.join(', ')
+			: recordedNames === undefined && unavailableNames[0]
+				? m.deviceUnavailable({ name: unavailableNames[0] })
+				: m.noRecord()
+	// With several devices the native select cannot show them all through one selected option, so
+	// it carries a synthetic option whose label is the whole set.
+	const selectionValue = capturedNames.length > 1 ? '__selection__' : value
+	const selectedValue = selectionValue === '__selection__' ? '__selection__' : value
 
 	return (
 		// A native select on purpose: its popup is drawn by the platform, so the device list is not
-		// clipped by the 104-pixel chrome webview, which sits above the page.
+		// clipped by the 104-pixel chrome webview, which sits above the page. Choosing a device
+		// toggles it in the set; the check mark marks the members and the trigger names them.
 		<select
 			aria-label={label}
 			title={disabled ? m.recordingDevicesLocked() : triggerLabel}
-			value={value}
+			value={selectedValue}
 			disabled={disabled}
 			onChange={(event) => {
 				const entry = entries.find((candidate) => candidate.value === event.target.value)
 				if (entry) onPick(entry)
 			}}
 			className={cn('h-8 w-36 shrink-0 truncate rounded-lg border border-input/60 bg-muted/40 px-2 text-xs text-foreground', disabled && 'opacity-60')}>
+			{selectionValue === '__selection__' && <option value="__selection__">{triggerLabel}</option>}
 			{entries
 				.filter((entry) => entry.kind !== 'hidden')
 				.map((entry) => (
-					<option key={entry.value} value={entry.value}>
-						{entryLabel(entry)}
+					<option key={entry.value} value={entry.value} disabled={entry.loopbackUnavailable}>
+						{entry.kind === 'device' && selectedNames.has(entry.label) ? `✓ ${entryLabel(entry)}` : entryLabel(entry)}
+						{entry.loopbackUnavailable ? ` — ${m.noLoopback()}` : ''}
 					</option>
 				))}
-			{value !== 'none' && !entries.some((entry) => entry.value === value) && <option value={value}>{triggerLabel}</option>}
+			{value !== 'none' && selectionValue !== '__selection__' && !entries.some((entry) => entry.value === value) && (
+				<option value={value}>{triggerLabel}</option>
+			)}
 		</select>
 	)
 }
@@ -180,7 +200,14 @@ export default function BrowserWindow({ session }: { session: number }) {
 	const [recordingSources, setRecordingSources] = useState<('microphone' | 'system')[]>(['microphone', 'system'])
 	const [recordingDevices, setRecordingDevices] = useState<RecordingDeviceState | null>(null)
 	/** The devices the running recording reports; null when idle or when the reporter omitted them. */
-	const [recordedDevices, setRecordedDevices] = useState<{ input: string | null; output: string | null } | null>(null)
+	const [recordedDevices, setRecordedDevices] = useState<{ input: string[]; output: string[] } | null>(null)
+	/** Whether this platform can capture the window, and why not when it cannot. */
+	const [videoStatus, setVideoStatus] = useState<VideoCaptureStatus | null>(null)
+	/** This session's video capture, mirrored from Rust. */
+	const [video, setVideo] = useState<VideoRecordingState | null>(null)
+	/** The projects folder the MP4 lands in; the Rust side has the same default when null. */
+	const [projectsPath] = usePersisted<string | null>(CONFIG_KEYS.projectsPath, null)
+	const videoAvailable = videoStatus?.supported !== false
 
 	/** Hidden with no hosts to show, or when the policy leaves resources unfiltered. */
 	const showBlockedList = policy === 'strict' && blockedHosts.length > 0
@@ -268,8 +295,11 @@ export default function BrowserWindow({ session }: { session: number }) {
 			// Several surfaces report the same run. One that did not resolve its devices omits the
 			// fields, so an absent report keeps what a surface that did know already said.
 			if (!event.payload.recording) setRecordedDevices(null)
-			else if (event.payload.inputName !== undefined || event.payload.outputName !== undefined) {
-				setRecordedDevices({ input: event.payload.inputName ?? null, output: event.payload.outputName ?? null })
+			else if (event.payload.inputName !== undefined || event.payload.outputName !== undefined || event.payload.inputNames !== undefined || event.payload.outputNames !== undefined) {
+				setRecordedDevices({
+					input: event.payload.inputNames ?? (event.payload.inputName != null ? [event.payload.inputName] : []),
+					output: event.payload.outputNames ?? (event.payload.outputName != null ? [event.payload.outputName] : []),
+				})
 			}
 		}).then((fn) => {
 			if (active) unlisteners.push(fn)
@@ -290,6 +320,43 @@ export default function BrowserWindow({ session }: { session: number }) {
 			for (const unlisten of unlisteners) unlisten()
 		}
 	}, [session, refreshDevices, setChromeExpanded])
+
+	// Video capture is driven by Rust: the bar asks, and Rust reports every start, stop and
+	// failure — including one caused by the window closing or the audio recording stopping.
+	useEffect(() => {
+		let active = true
+		getVideoCaptureStatus()
+			.then((status) => {
+				if (active && status) setVideoStatus(status)
+			})
+			.catch((reason) => console.error('could not read the video capture status:', reason))
+		getVideoRecordingState(session)
+			.then((state) => {
+				if (active && state) setVideo(state)
+			})
+			.catch((reason) => console.error('could not read the video recording state:', reason))
+
+		const unlisten = listen<VideoRecordingState>(VIDEO_RECORDING_STATE_EVENT, (event) => {
+			if (event.payload.session !== session) return
+			setVideo(event.payload)
+			if (event.payload.error) setError(m.meetingBrowserVideoFailed({ reason: event.payload.error }))
+		})
+		return () => {
+			active = false
+			unlisten.then((fn) => fn())
+		}
+	}, [session])
+
+	/** Start or stop the content-window capture; the returned state also arrives as an event. */
+	async function toggleVideo() {
+		await run(async () => {
+			const next = video?.recording
+				? await stopVideoRecording(session)
+				: await startVideoRecording(session, { projectsPath })
+			if (next) setVideo(next)
+			if (next?.error) setError(m.meetingBrowserVideoFailed({ reason: next.error }))
+		})
+	}
 
 	// Nothing left to show (every host allowed, or trusted-site): hide and restore the toolbar.
 	useEffect(() => {
@@ -354,21 +421,41 @@ export default function BrowserWindow({ session }: { session: number }) {
 
 	/**
 	 * A pick is written under the main window's keys; the config store carries it across windows.
+	 * Picking a device toggles it in the set, so several microphones or loopbacks can be captured.
 	 * Hidden entries are filtered out of the select, so a device un-hidden from here is not
 	 * reachable: the main window's picker is where a hidden device is restored.
 	 */
 	function pickDevice(type: 'input' | 'output', entry: DeviceMenuEntry) {
 		if (entry.kind === 'unavailable' || entry.kind === 'hidden') return
-		writeRecordingDeviceSelection(type, entry.kind === 'none' ? null : entry.label)
+		const current = type === 'input' ? (recordingDevices?.inputs ?? []) : (recordingDevices?.outputs ?? [])
+		if (entry.kind === 'none') {
+			writeRecordingDeviceSelection(type, [])
+		} else {
+			const device = entry.device
+			if (!device) return
+			const selected = current.some((candidate) => candidate.name === device.name)
+			writeRecordingDeviceSelection(
+				type,
+				selected
+					? current.filter((candidate) => candidate.name !== device.name).map((candidate) => candidate.name)
+					: [...current.map((candidate) => candidate.name), device.name],
+			)
+		}
 		void refreshDevices()
 	}
 
 	// While the running recording reports its devices, they win over the shared config: the config
 	// may have moved since the run started, and a source it does not capture is not any device.
-	const recordedInputName = recording && recordedDevices ? recordedDevices.input : undefined
-	const recordedOutputName = recording && recordedDevices ? recordedDevices.output : undefined
-	const microphoneName = recordedInputName !== undefined ? (recordedInputName ?? m.noRecord()) : (recordingDevices?.input?.name ?? m.noRecord())
-	const systemName = recordedOutputName !== undefined ? (recordedOutputName ?? m.noRecord()) : (recordingDevices?.output?.name ?? m.noRecord())
+	const recordedInputNames = recording && recordedDevices ? recordedDevices.input : undefined
+	const recordedOutputNames = recording && recordedDevices ? recordedDevices.output : undefined
+	const microphoneName =
+		recordedInputNames !== undefined
+			? (recordedInputNames.join(', ') || m.noRecord())
+			: (recordingDevices?.inputs.map((device) => device.name).join(', ') || m.noRecord())
+	const systemName =
+		recordedOutputNames !== undefined
+			? (recordedOutputNames.join(', ') || m.noRecord())
+			: (recordingDevices?.outputs.map((device) => device.name).join(', ') || m.noRecord())
 
 	return (
 		<div className="flex h-screen w-screen flex-col bg-background text-sm">
@@ -437,22 +524,22 @@ export default function BrowserWindow({ session }: { session: number }) {
 							type="input"
 							label={m.microphone()}
 							devices={recordingDevices?.devices ?? []}
-							device={recordingDevices?.input ?? null}
-							unavailableName={recordingDevices?.inputUnavailableName ?? null}
+							selected={recordingDevices?.inputs ?? []}
+							unavailableNames={recordingDevices?.inputUnavailableNames ?? []}
 							hiddenNames={recordingDevices?.hiddenInputDevices ?? []}
 							disabled={recording}
-							recordedName={recordedInputName}
+							recordedNames={recordedInputNames}
 							onPick={(entry) => pickDevice('input', entry)}
 						/>
 						<DevicePicker
 							type="output"
 							label={m.systemAudio()}
 							devices={recordingDevices?.devices ?? []}
-							device={recordingDevices?.output ?? null}
-							unavailableName={recordingDevices?.outputUnavailableName ?? null}
+							selected={recordingDevices?.outputs ?? []}
+							unavailableNames={recordingDevices?.outputUnavailableNames ?? []}
 							hiddenNames={recordingDevices?.hiddenOutputDevices ?? []}
 							disabled={recording}
-							recordedName={recordedOutputName}
+							recordedNames={recordedOutputNames}
 							onPick={(entry) => pickDevice('output', entry)}
 						/>
 					</div>
@@ -467,6 +554,23 @@ export default function BrowserWindow({ session }: { session: number }) {
 							{m.meetingBrowserRecord()}
 						</Button>
 					)}
+					{/* Video can run with the audio recorder or on its own: the window picture is captured locally and the MP4 lands in the projects folder. */}
+					<Button
+						size="sm"
+						variant={video?.recording ? 'secondary' : 'outline'}
+						disabled={!videoAvailable}
+						aria-label={video?.recording ? m.meetingBrowserStopVideo() : m.meetingBrowserRecordVideo()}
+						title={
+							videoAvailable
+								? video?.recording
+									? (video.path ?? m.meetingBrowserRecordingVideo())
+									: m.meetingBrowserRecordVideo()
+								: (videoStatus?.reason ?? m.meetingBrowserVideoUnavailable())
+						}
+						onClick={() => void toggleVideo()}>
+						{video?.recording ? <Square /> : <Video />}
+						{video?.recording ? m.meetingBrowserStopVideo() : m.meetingBrowserVideo()}
+					</Button>
 					{recording && (
 						<RecordingIndicator
 							compact

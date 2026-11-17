@@ -1,4 +1,4 @@
-<!-- source: dd9e41dac7e3 -->
+<!-- source: 4cb308f56fcf -->
 
 # Configurações e arquivo de configuração
 
@@ -21,7 +21,7 @@ O diretório mantém seu identificador upstream, então o nome não mudou em rel
 | Geral | Idioma de exibição, tema, atualizações, manter na bandeja do sistema, iniciar com o sistema, impedir suspensão |
 | Privacidade | Se os projetos são salvos e a política de privacidade |
 | Transcrição | Idioma, exportação automática, som e foco ao terminar, pasta de projetos |
-| Modelos | Escolha de CPU/GPU, dispositivo GPU, catálogo de modelos, modelo de separação de falantes |
+| Modelos | Escolha de CPU/GPU, dispositivo GPU e um catálogo para fala para texto, diarização e perfis de voz |
 | Ajustes finos | Opções do Whisper, processamento de áudio, memória do modelo e tempo limite para descarregar |
 | Gravação | Navegador de reuniões, detecção de reuniões, transcrição automática, atalho de gravação, permissões no macOS |
 | Ditado | Atalho de ditado e modo de ativação |

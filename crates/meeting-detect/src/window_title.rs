@@ -1,35 +1,81 @@
-use crate::ProcessInfo;
+use crate::{ProcessInfo, Source};
 
-pub(crate) fn meet_process(browsers: &[ProcessInfo]) -> Option<ProcessInfo> {
-    platform::meet_process(browsers)
+/// A browser meeting recognised from its window title, in the same data table style as the
+/// process map. Titles are the only portable browser signal: no browser exposes the meeting URL
+/// to another process without automation APIs.
+pub(crate) struct TitleRule {
+    pub(crate) source: Source,
+    /// Titles that mean the service on their own.
+    pub(crate) exact: &'static [&'static str],
+    /// Titles that start with one of these; the rest names the meeting.
+    pub(crate) prefixes: &'static [&'static str],
+}
+
+pub(crate) const TITLE_RULES: &[TitleRule] = &[
+    TitleRule {
+        source: Source::Meet,
+        exact: &["Google Meet"],
+        prefixes: &["Meet – ", "Meet - "],
+    },
+    TitleRule {
+        // The web client titles a call "Zoom Meeting", or prefixes the meeting topic with "Zoom".
+        source: Source::Zoom,
+        exact: &["Zoom"],
+        prefixes: &["Zoom Meeting", "Zoom – ", "Zoom - "],
+    },
+    TitleRule {
+        source: Source::Teams,
+        exact: &["Microsoft Teams"],
+        prefixes: &["Microsoft Teams", "Teams - ", "Teams – ", "Teams | "],
+    },
+    TitleRule {
+        source: Source::Telemost,
+        exact: &["Telemost", "Telemost — видеовстречи", "Телемост"],
+        prefixes: &["Telemost – ", "Telemost - ", "Telemost | ", "Телемост – ", "Телемост - "],
+    },
+    TitleRule {
+        // Keep the vendor name: a tab titled just "Stream" is far too common to attribute.
+        source: Source::Stream,
+        exact: &["Microsoft Stream"],
+        prefixes: &["Microsoft Stream – ", "Microsoft Stream - ", "Microsoft Stream | "],
+    },
+];
+
+/// The service a window title identifies, if any.
+pub(crate) fn title_source(title: &str) -> Option<Source> {
+    let title = title.trim();
+    TITLE_RULES.iter().find_map(|rule| {
+        (rule.exact.contains(&title) || rule.prefixes.iter().any(|prefix| title.starts_with(prefix))).then_some(rule.source)
+    })
+}
+
+pub(crate) fn meeting_process(browsers: &[ProcessInfo]) -> Option<(ProcessInfo, Source)> {
+    platform::meeting_process(browsers)
 }
 
 #[cfg(target_os = "macos")]
 pub(crate) use platform::{request_screen_recording, screen_recording_granted};
 
-pub(crate) fn is_meet_title(title: &str) -> bool {
-    let title = title.trim();
-    title == "Google Meet" || title.starts_with("Meet – ") || title.starts_with("Meet - ")
-}
-
-fn matching_browser(browsers: &[ProcessInfo], pid: u32, title: &str) -> Option<ProcessInfo> {
-    if !is_meet_title(title) {
-        return None;
-    }
-    browsers.iter().find(|browser| browser.pid == Some(pid)).cloned()
+fn matching_browser(browsers: &[ProcessInfo], pid: u32, title: &str) -> Option<(ProcessInfo, Source)> {
+    let source = title_source(title)?;
+    browsers
+        .iter()
+        .find(|browser| browser.pid == Some(pid))
+        .cloned()
+        .map(|browser| (browser, source))
 }
 
 #[cfg(target_os = "windows")]
 mod platform {
     use super::matching_browser;
-    use crate::ProcessInfo;
+    use crate::{ProcessInfo, Source};
     use windows::core::BOOL;
     use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible};
 
     struct Search<'a> {
         browsers: &'a [ProcessInfo],
-        found: Option<ProcessInfo>,
+        found: Option<(ProcessInfo, Source)>,
     }
 
     unsafe extern "system" fn inspect_window(window: HWND, parameter: LPARAM) -> BOOL {
@@ -59,7 +105,7 @@ mod platform {
         }
     }
 
-    pub(super) fn meet_process(browsers: &[ProcessInfo]) -> Option<ProcessInfo> {
+    pub(super) fn meeting_process(browsers: &[ProcessInfo]) -> Option<(ProcessInfo, Source)> {
         let mut search = Search { browsers, found: None };
         let parameter = LPARAM((&mut search as *mut Search<'_>) as isize);
         // Stopping enumeration after a match reports an error, so the result itself is intentionally
@@ -72,7 +118,7 @@ mod platform {
 #[cfg(target_os = "linux")]
 mod platform {
     use super::matching_browser;
-    use crate::ProcessInfo;
+    use crate::{ProcessInfo, Source};
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{Atom, AtomEnum, ConnectionExt, Window};
 
@@ -124,8 +170,12 @@ mod platform {
         Some(reply.value.into_iter().map(char::from).collect())
     }
 
-    pub(super) fn meet_process(browsers: &[ProcessInfo]) -> Option<ProcessInfo> {
-        if browsers.is_empty() || environment_is_wayland() {
+    pub(super) fn meeting_process(browsers: &[ProcessInfo]) -> Option<(ProcessInfo, Source)> {
+        if browsers.is_empty() {
+            return None;
+        }
+        if environment_is_wayland() {
+            tracing::debug!("Wayland session; browser window titles cannot be read, so browser meetings are not detected");
             return None;
         }
 
@@ -149,8 +199,8 @@ mod platform {
             let title = property(&connection, window, name_atom, utf8_string)
                 .and_then(utf8_title)
                 .or_else(|| property(&connection, window, AtomEnum::WM_NAME.into(), AtomEnum::ANY.into()).and_then(legacy_title));
-            if let Some(browser) = title.and_then(|title| matching_browser(browsers, pid, &title)) {
-                return Some(browser);
+            if let Some(found) = title.and_then(|title| matching_browser(browsers, pid, &title)) {
+                return Some(found);
             }
         }
         None
@@ -160,7 +210,7 @@ mod platform {
 #[cfg(target_os = "macos")]
 mod platform {
     use super::matching_browser;
-    use crate::ProcessInfo;
+    use crate::{ProcessInfo, Source};
     use core_foundation::base::{CFType, TCFType};
     use core_foundation::dictionary::CFDictionary;
     use core_foundation::number::CFNumber;
@@ -198,14 +248,14 @@ mod platform {
         ScreenCaptureAccess.request()
     }
 
-    pub(super) fn meet_process(browsers: &[ProcessInfo]) -> Option<ProcessInfo> {
+    pub(super) fn meeting_process(browsers: &[ProcessInfo]) -> Option<(ProcessInfo, Source)> {
         if browsers.is_empty() {
             return None;
         }
         if !ScreenCaptureAccess.preflight() {
             // Without this permission the window list comes back with no titles at all, which is
             // indistinguishable from "no meeting" — so say it out loud rather than return silence.
-            tracing::warn!("screen recording permission missing; Google Meet cannot be detected");
+            tracing::warn!("screen recording permission missing; browser meetings cannot be detected");
             return None;
         }
 
@@ -221,8 +271,8 @@ mod platform {
             let Some((pid, title)) = window_identity(&dictionary) else {
                 continue;
             };
-            if let Some(browser) = matching_browser(browsers, pid, &title) {
-                return Some(browser);
+            if let Some(found) = matching_browser(browsers, pid, &title) {
+                return Some(found);
             }
         }
         None
@@ -231,9 +281,9 @@ mod platform {
 
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 mod platform {
-    use crate::ProcessInfo;
+    use crate::{ProcessInfo, Source};
 
-    pub(super) fn meet_process(_browsers: &[ProcessInfo]) -> Option<ProcessInfo> {
+    pub(super) fn meeting_process(_browsers: &[ProcessInfo]) -> Option<(ProcessInfo, Source)> {
         None
     }
 }
@@ -252,12 +302,33 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_only_meet_window_titles() {
-        assert!(is_meet_title("Meet – Daily standup"));
-        assert!(is_meet_title("Meet - Daily standup"));
-        assert!(is_meet_title("  Google Meet  "));
-        assert!(!is_meet_title("Google Meet - Google Chrome"));
-        assert!(!is_meet_title("Inbox - Google Chrome"));
+    fn recognizes_meet_window_titles() {
+        assert!(title_source("Meet – Daily standup") == Some(Source::Meet));
+        assert!(title_source("Meet - Daily standup") == Some(Source::Meet));
+        assert!(title_source("  Google Meet  ") == Some(Source::Meet));
+        assert_eq!(title_source("Google Meet - Google Chrome"), None);
+        assert_eq!(title_source("Inbox - Google Chrome"), None);
+    }
+
+    #[test]
+    fn recognizes_a_browser_title_per_supported_service() {
+        for (title, source) in [
+            ("Zoom Meeting", Source::Zoom),
+            ("Zoom – Weekly sync", Source::Zoom),
+            ("Microsoft Teams", Source::Teams),
+            ("Teams | Contoso", Source::Teams),
+            ("Telemost", Source::Telemost),
+            ("Телемост – Команда", Source::Telemost),
+            ("Microsoft Stream", Source::Stream),
+        ] {
+            assert_eq!(title_source(title), Some(source), "{title}");
+        }
+    }
+
+    #[test]
+    fn a_generic_stream_or_zoom_title_is_not_a_meeting() {
+        assert_eq!(title_source("Stream"), None);
+        assert_eq!(title_source("Zoom docs - Google Chrome"), None);
     }
 
     #[test]
@@ -265,7 +336,7 @@ mod tests {
         let browsers = [browser(Some(42), "chrome"), browser(None, "firefox")];
         assert_eq!(
             matching_browser(&browsers, 42, "Meet – Daily standup"),
-            Some(browsers[0].clone())
+            Some((browsers[0].clone(), Source::Meet))
         );
         assert_eq!(matching_browser(&browsers, 7, "Google Meet"), None);
         assert_eq!(matching_browser(&browsers, 42, "Inbox"), None);

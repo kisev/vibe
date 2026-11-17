@@ -42,13 +42,23 @@ import {
 	updateTranscriptThread,
 	type AiThreadEntry,
 	type TranscriptRecord,
-	type SaveTranscriptResult,
 	type TranscriptEntry,
 } from '~/lib/transcripts-store'
 import type { NamedPath, ProjectSource } from '~/lib/types'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { hidesStableTimestamps, isModelFileUsable, withoutUnsupportedOptions } from '~/lib/model'
 import { type Preference, usePreferenceProvider } from '~/providers/preference'
+import {
+	appendTranscriptVariant,
+	deleteMeetingVariant,
+	ensureMeeting,
+	readMeetingVariant,
+	renameMeeting,
+	resolveMeetingVariantAudio,
+	variantRecordPath,
+	type MeetingTarget,
+	type TranscriptVariant,
+} from '~/lib/meeting-store'
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled'
 
@@ -56,6 +66,12 @@ export type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled'
 export interface EnqueueItem extends NamedPath {
 	/** Title of the project this input came from; used verbatim, without a source prefix. */
 	projectName?: string
+	/** Append the result to this meeting instead of creating a project of its own. */
+	meeting?: MeetingTarget
+	/** Per-run overrides; the queue falls back to the current preferences. */
+	language?: string
+	modelPath?: string | null
+	options?: Record<string, unknown>
 }
 
 export interface Job {
@@ -75,6 +91,15 @@ export interface Job {
 	savedPath?: string
 	/** true when the job was loaded from the store rather than transcribed in this session */
 	hydrated?: boolean
+	/** The meeting whose active variant this job shows; absent for a not-yet-saved run. */
+	meeting?: MeetingTarget
+	/** Every variant of that meeting, newest first as stored. */
+	variants?: TranscriptVariant[]
+	activeVariantId?: string
+	/** The model and language this run used (a re-run can differ from the preferences). */
+	runModelPath?: string | null
+	runLanguage?: string
+	runOptions?: Record<string, unknown>
 	/** Last AI summary of this transcript, when one was made. */
 	summary?: string
 	/** Questions asked about this transcript and their answers, oldest first. */
@@ -132,7 +157,19 @@ export interface TranscribeQueue {
 	 * `audioPath` is the media copy kept in the project folder, when it still has one; it becomes the
 	 * job's path so the player keeps working after the original file moved away.
 	 */
-	hydrate: (record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource) => string | null
+	hydrate: (
+		record: TranscriptRecord,
+		savedPath: string,
+		audioPath?: string | null,
+		source?: ProjectSource,
+		meeting?: { target: MeetingTarget; variants: TranscriptVariant[]; activeVariantId: string },
+	) => string | null
+	/** Show another variant of the job's meeting; the job id and row stay put. */
+	selectVariant: (jobId: string, variantId: string) => Promise<boolean>
+	/** Remove one variant; the last one removes the meeting and closes the job. */
+	deleteVariant: (jobId: string, variantId: string) => Promise<boolean>
+	/** Transcribe the meeting's audio again and append the result as a variant. */
+	rerunMeeting: (jobId: string, choices: { modelPath: string | null; language: string; options?: Record<string, unknown> }) => Promise<boolean>
 	/** Inline edit of one segment's text. Persists to the job's saved file when it has one. */
 	updateSegmentText: (jobId: string, segmentIndex: number, text: string) => void
 	/** Rename the visible project and its persisted record, when one exists. */
@@ -194,13 +231,11 @@ export async function buildSharedOptions(preference: Preference) {
 			: null
 	// A preference can be on while the model is not on disk yet (it is the default, and the
 	// download is a separate step); sending a missing path would fail the whole transcription.
-	// Null it out when the model is not usable, so the type itself carries the invariant and the
-	// spread below cannot send a path that failed the check.
-	let diarizeModel = preference.diarizeEnabled && modelsFolder ? `${modelsFolder}/${config.diarizeModelFilename}` : null
-	// The check is a guard, not a gate: if it cannot run, behave as before and send the path.
-	if (diarizeModel && !(await isModelFileUsable(diarizeModel).catch(() => true))) {
+	// Resolve the chosen catalog entry to a file and null it out when the check fails, so the
+	// type itself carries the invariant and the spread below cannot send an unusable path.
+	const diarizeModel = await resolveDiarizationModel(preference, modelsFolder)
+	if (preference.diarizeEnabled && !diarizeModel) {
 		// Running without speakers while the switch is on reads as a broken feature, so say why.
-		diarizeModel = null
 		toast.warning(m.diarizationMigratedOff(), { position: 'bottom-center' })
 	}
 	const embeddingModel = await resolveEmbeddingModel(preference, modelsFolder)
@@ -214,6 +249,24 @@ export async function buildSharedOptions(preference: Preference) {
 		...(stableTimestamps ? { stable_timestamps: true } : {}),
 		...(chunkSeconds != null ? { chunk_seconds: chunkSeconds } : {}),
 	}
+}
+
+/**
+ * The diarization file to send: the active catalog entry's preferred quant, or
+ * null when the switch is off, no entry matches, or the file is not usable. An
+ * unknown or missing id falls back to the default entry, which is the file
+ * older builds always used.
+ */
+async function resolveDiarizationModel(preference: Preference, modelsFolder: string | null): Promise<string | null> {
+	if (!preference.diarizeEnabled || !modelsFolder) return null
+	const wanted = preference.diarizationModelId || config.defaultDiarizationModelId
+	const entry =
+		CATALOG.models.find((model) => model.id === wanted && model.role === 'diarize') ??
+		CATALOG.models.find((model) => model.id === config.defaultDiarizationModelId && model.role === 'diarize')
+	const file = entry ? entry.files[defaultQuant(entry)] : undefined
+	if (!file) return null
+	const path = `${modelsFolder}/${file.filename}`
+	return (await isModelFileUsable(path).catch(() => true)) ? path : null
 }
 
 /**
@@ -254,10 +307,10 @@ function errorParts(error: unknown) {
 /** Re-read the live title after every rename so slow disk I/O can never restore a stale draft. */
 export async function reconcileProjectName(
 	initialName: string,
-	saved: SaveTranscriptResult,
+	saved: { recordPath: string; mediaPath: string },
 	latestName: () => string | undefined,
 	rename: (path: string, name: string) => Promise<TranscriptEntry | null> = renameTranscript,
-	onRenamed?: (saved: SaveTranscriptResult) => void,
+	onRenamed?: (saved: { recordPath: string; mediaPath: string }) => void,
 ) {
 	let current = saved
 	let appliedName = initialName
@@ -405,36 +458,94 @@ export function useTranscribeQueue(): TranscribeQueue {
 			const current = preferenceRef.current
 			if (!current.saveTranscripts || segments.length === 0) return
 			const latest = jobsRef.current.find((candidate) => candidate.id === job.id) ?? job
+			const runLanguage = job.runLanguage ?? current.modelOptions.lang
+			const runModelPath = job.runModelPath ?? current.modelPath
+			const speakerState = {
+				speakerNames: latest.speakerNames,
+				speakerNameSources: latest.speakerNameSources,
+				speakerMemory: latest.speakerMemory,
+				speakerEmbeddings: latest.speakerEmbeddings,
+				speakerExcerpts: latest.speakerExcerpts,
+			}
+
+			/** Follow a rename made while the write was in flight, then announce the new row. */
+			const reconcileMeeting = (folder: string, variantId: string, mediaFallback: string) =>
+				serializeProjectOperation(job.id, async () => {
+					let currentFolder = folder
+					let currentVariantId = variantId
+					let applied = job.name
+					for (;;) {
+						const desired = jobsRef.current.find((candidate) => candidate.id === job.id)?.name
+						if (!desired || desired === applied) break
+						const renamed = await renameMeeting(currentFolder, desired)
+						if (!renamed) break
+						applied = desired
+						currentFolder = renamed.folder
+						const variant = renamed.variants.find((candidate) => candidate.id === currentVariantId) ?? renamed.variants[0]
+						if (!variant) break
+						currentVariantId = variant.id
+						patch(job.id, {
+							name: desired,
+							savedPath: await variantRecordPath(currentFolder, variant),
+							path: (await resolveMeetingVariantAudio(currentFolder, variant)) ?? mediaFallback,
+							meeting: { folder: currentFolder, id: renamed.id, name: desired },
+							variants: renamed.variants,
+							activeVariantId: variant.id,
+						})
+					}
+					notifyTranscriptsChanged()
+				})
+
+			const meeting = job.meeting
+			if (meeting) {
+				// A re-run: append a variant and leave the meeting row and its other variants alone.
+				void appendTranscriptVariant({
+					folder: meeting.folder,
+					name: job.name,
+					sourcePath: job.path,
+					segments,
+					language: runLanguage,
+					modelPath: runModelPath,
+					options: job.runOptions,
+					...speakerState,
+				}).then((saved) => {
+					if (!saved) return
+					patch(job.id, {
+						savedPath: saved.recordPath,
+						path: saved.mediaPath,
+						activeVariantId: saved.variant.id,
+						variants: saved.index.variants,
+						runLanguage,
+						runModelPath,
+					})
+					notifyTranscriptsChanged()
+				})
+				return
+			}
+
 			void saveTranscript({
 				name: job.name,
 				sourcePath: job.path,
 				projectsPath: current.projectsPath,
 				moveSourceMedia: job.source === 'record' || job.source === 'url',
 				segments,
-				language: current.modelOptions.lang,
-				modelPath: current.modelPath,
-				speakerNames: latest.speakerNames,
-				speakerNameSources: latest.speakerNameSources,
-				speakerMemory: latest.speakerMemory,
-				speakerEmbeddings: latest.speakerEmbeddings,
-				speakerExcerpts: latest.speakerExcerpts,
+				language: runLanguage,
+				modelPath: runModelPath,
+				...speakerState,
 			}).then((saved) => {
 				if (!saved) return
 				// Vibe-owned staging media may be gone now; switch playback to the durable project copy
 				// immediately, before any slower title reconciliation.
-				patch(job.id, { savedPath: saved.recordPath, path: saved.mediaPath })
-				void serializeProjectOperation(job.id, async () => {
-					const final = await reconcileProjectName(
-						job.name,
-						saved,
-						() => jobsRef.current.find((candidate) => candidate.id === job.id)?.name,
-						renameTranscript,
-						(step) => patch(job.id, { savedPath: step.recordPath, path: step.mediaPath }),
-					)
-
-					patch(job.id, { savedPath: final.recordPath, path: final.mediaPath })
-					notifyTranscriptsChanged()
+				patch(job.id, { savedPath: saved.recordPath, path: saved.mediaPath, activeVariantId: saved.variantId, runLanguage, runModelPath })
+				void ensureMeeting(saved.meetingFolder).then((meeting) => {
+					if (!meeting) return
+					patch(job.id, {
+						meeting: { folder: meeting.folder, id: meeting.id, name: job.name },
+						variants: meeting.variants,
+						activeVariantId: saved.variantId,
+					})
 				})
+				void reconcileMeeting(saved.meetingFolder, saved.variantId, saved.mediaPath)
 			})
 		},
 		[patch, serializeProjectOperation],
@@ -461,7 +572,10 @@ export function useTranscribeQueue(): TranscribeQueue {
 
 		try {
 			const current = preferenceRef.current
-			if (!current.modelPath) {
+			// A meeting re-run carries its own model; the preference only has to answer when the
+			// run does not.
+			const initialModel = current.modelPath ?? jobsRef.current.find((job) => job.status === 'queued' && job.runModelPath)?.runModelPath ?? null
+			if (!initialModel) {
 				failPending(m.noModelSelected())
 				toast.error(m.noModelSelected(), { position: 'bottom-center' })
 				return
@@ -470,11 +584,12 @@ export function useTranscribeQueue(): TranscribeQueue {
 			// Once the GPU runs out of memory the rest of the run stays on the CPU, and so does
 			// this model on every later launch: a loaded model that fits can still overflow once
 			// the working buffers of a long file or diarization arrive.
-			let onCpu = current.noGpu || gpuOutOfMemoryBefore(current.modelPath)
+			let onCpu = current.noGpu || gpuOutOfMemoryBefore(initialModel)
+			let loadedModelPath = initialModel
 			let shared: Record<string, unknown>
 			try {
 				const loadResult = await invoke<string>('load_model', {
-					modelPath: current.modelPath,
+					modelPath: initialModel,
 					gpuDevice: current.gpuDevice,
 					noGpu: onCpu,
 					unloadTimeoutMinutes: current.unloadTimeoutMinutes,
@@ -499,11 +614,30 @@ export function useTranscribeQueue(): TranscribeQueue {
 				abortCurrentRef.current = false
 
 				const startedAt = performance.now()
+				const jobModelPath = next.runModelPath ?? current.modelPath
 				try {
+					// A re-run may name its own model. Load it once, when the queue moves on to that job.
+					if (jobModelPath && jobModelPath !== loadedModelPath) {
+						await invoke<string>('load_model', {
+							modelPath: jobModelPath,
+							gpuDevice: current.gpuDevice,
+							noGpu: onCpu,
+							unloadTimeoutMinutes: current.unloadTimeoutMinutes,
+						})
+						loadedModelPath = jobModelPath
+					}
+					// A model other than the preferred one has no metadata here, so send only the
+					// options every engine shares rather than whisper-only decoding knobs.
+					const perRunModel = Boolean(next.runModelPath && next.runModelPath !== current.modelPath)
+					const translate = next.runOptions?.translate
+					const perRunOptions = typeof translate === 'boolean' ? { translate } : {}
+					const modelOptions = perRunModel
+						? { lang: next.runLanguage ?? current.modelOptions.lang, ...perRunOptions }
+						: { ...current.modelOptions, ...(next.runLanguage ? { lang: next.runLanguage } : {}), ...perRunOptions }
 					const result = await invoke<Transcript>('transcribe', {
 						options: {
 							path: next.path,
-							...withoutUnsupportedOptions(preferenceRef.current.modelOptions, preferenceRef.current.modelMetadata?.capabilities),
+							...withoutUnsupportedOptions(modelOptions, perRunModel ? null : current.modelMetadata?.capabilities),
 							...shared,
 						},
 					})
@@ -556,9 +690,9 @@ export function useTranscribeQueue(): TranscribeQueue {
 						patch(next.id, { status: 'cancelled', progress: 0 })
 					} else {
 						const { code, message } = errorParts(error)
-						if (!onCpu && isGpuOutOfMemory(code, message) && (await reloadOnCpu(current))) {
+						if (!onCpu && jobModelPath && isGpuOutOfMemory(code, message) && (await reloadOnCpu({ ...current, modelPath: jobModelPath }))) {
 							onCpu = true
-							rememberGpuOutOfMemory(current.modelPath)
+							rememberGpuOutOfMemory(jobModelPath)
 							toast.warning(m.gpuFallbackToCpu(), { position: 'bottom-center', duration: 8000 })
 							// Back to the queue for one more try; on the CPU an overflow is the plain error.
 							patch(next.id, { status: 'queued', progress: 0 })
@@ -684,6 +818,10 @@ export function useTranscribeQueue(): TranscribeQueue {
 				status: 'queued',
 				progress: 0,
 				segments: [],
+				...(file.meeting ? { meeting: file.meeting } : {}),
+				...(file.language ? { runLanguage: file.language } : {}),
+				...(file.modelPath ? { runModelPath: file.modelPath } : {}),
+				...(file.options ? { runOptions: file.options } : {}),
 			}))
 			commit([...jobsRef.current, ...created])
 			if (!selectedIdRef.current) select(created[0].id)
@@ -740,7 +878,13 @@ export function useTranscribeQueue(): TranscribeQueue {
 
 	/** Load a saved transcript as the whole session: one finished job the done view can render. */
 	const hydrate = useCallback(
-		(record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource) => {
+		(
+			record: TranscriptRecord,
+			savedPath: string,
+			audioPath?: string | null,
+			source?: ProjectSource,
+			meeting?: { target: MeetingTarget; variants: TranscriptVariant[]; activeVariantId: string },
+		) => {
 			// Opening an older Recent while a run is active remains disallowed. A recording finish is
 			// different: its durable project must enter the session even if another job is running.
 			if (runningRef.current && source !== 'record') return null
@@ -763,6 +907,15 @@ export function useTranscribeQueue(): TranscribeQueue {
 				speakerMemory: record.speakerMemory,
 				speakerEmbeddings: record.speakerEmbeddings,
 				speakerExcerpts: record.speakerExcerpts,
+				...(meeting
+					? {
+							meeting: meeting.target,
+							variants: meeting.variants,
+							activeVariantId: meeting.activeVariantId,
+							runLanguage: record.language,
+							runModelPath: record.modelPath,
+						}
+					: {}),
 			}
 			pinnedRef.current = true
 			commit(runningRef.current ? [...jobsRef.current, job] : [job])
@@ -773,6 +926,82 @@ export function useTranscribeQueue(): TranscribeQueue {
 			return id
 		},
 		[commit, select],
+	)
+
+	/** Swap the visible transcript for another variant of the same meeting. */
+	const selectVariant = useCallback(
+		async (jobId: string, variantId: string) => {
+			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+			const variant = job?.meeting ? job.variants?.find((candidate) => candidate.id === variantId) : undefined
+			if (!job?.meeting || !variant) return false
+			const record = await readMeetingVariant(job.meeting.folder, variant)
+			if (!record) return false
+			patch(jobId, {
+				segments: record.segments,
+				savedPath: await variantRecordPath(job.meeting.folder, variant),
+				activeVariantId: variant.id,
+				summary: record.summary,
+				thread: record.thread,
+				speakerNames: record.speakerNames,
+				speakerNameSources: record.speakerNameSources,
+				speakerMemory: record.speakerMemory,
+				speakerEmbeddings: record.speakerEmbeddings,
+				speakerExcerpts: record.speakerExcerpts,
+				runLanguage: record.language,
+				runModelPath: record.modelPath,
+			})
+			if (record.speakerEmbeddings) void reapplyVoiceMemory(jobId)
+			return true
+		},
+		[patch, reapplyVoiceMemory],
+	)
+
+	/** Delete one variant; when it was the last one the meeting is gone and the job closes. */
+	const deleteVariant = useCallback(
+		async (jobId: string, variantId: string) => {
+			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+			if (!job?.meeting) return false
+			if (!(await deleteMeetingVariant(job.meeting.folder, variantId))) return false
+			const meeting = await ensureMeeting(job.meeting.folder)
+			if (!meeting) {
+				commit(jobsRef.current.filter((candidate) => candidate.id !== jobId))
+				if (selectedIdRef.current === jobId) select(jobsRef.current.find((candidate) => candidate.id !== jobId)?.id ?? null)
+				notifyTranscriptsChanged()
+				return true
+			}
+			patch(jobId, {
+				meeting: { folder: meeting.folder, id: meeting.id, name: meeting.name },
+				variants: meeting.variants,
+				activeVariantId: meeting.activeVariantId,
+			})
+			if (meeting.activeVariantId !== job.activeVariantId) await selectVariant(jobId, meeting.activeVariantId)
+			notifyTranscriptsChanged()
+			return true
+		},
+		[commit, patch, select, selectVariant],
+	)
+
+	/** Run the meeting's audio again with another model or language; the result appends a variant. */
+	const rerunMeeting = useCallback(
+		async (jobId: string, choices: { modelPath: string | null; language: string; options?: Record<string, unknown> }) => {
+			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+			if (!job?.meeting) return false
+			const active = job.variants?.find((variant) => variant.id === job.activeVariantId) ?? job.variants?.[0]
+			const source = (active && (await resolveMeetingVariantAudio(job.meeting.folder, active))) || job.path
+			enqueue([
+				{
+					name: job.name,
+					path: source,
+					projectName: job.name,
+					meeting: job.meeting,
+					language: choices.language,
+					modelPath: choices.modelPath,
+					options: choices.options,
+				},
+			])
+			return true
+		},
+		[enqueue],
 	)
 
 	/**
@@ -814,6 +1043,22 @@ export function useTranscribeQueue(): TranscribeQueue {
 				if (!job) return false
 				if (!job.savedPath) {
 					patch(jobId, { name: next })
+					return true
+				}
+				if (job.meeting) {
+					const renamed = await renameMeeting(job.meeting.folder, next)
+					if (!renamed) return false
+					const variant = renamed.variants.find((candidate) => candidate.id === job.activeVariantId) ?? renamed.variants[0]
+					if (!variant) return false
+					patch(jobId, {
+						name: renamed.name,
+						savedPath: await variantRecordPath(renamed.folder, variant),
+						path: (await resolveMeetingVariantAudio(renamed.folder, variant)) ?? job.path,
+						meeting: { folder: renamed.folder, id: renamed.id, name: renamed.name },
+						variants: renamed.variants,
+						activeVariantId: variant.id,
+					})
+					notifyTranscriptsChanged()
 					return true
 				}
 				const renamed = await renameTranscript(job.savedPath, next)
@@ -1063,6 +1308,9 @@ export function useTranscribeQueue(): TranscribeQueue {
 		enqueue,
 		transcribeJob,
 		hydrate,
+		selectVariant,
+		deleteVariant,
+		rerunMeeting,
 		updateSegmentText,
 		renameJob,
 		previewJobName,

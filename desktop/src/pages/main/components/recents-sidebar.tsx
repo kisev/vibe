@@ -1,6 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { invoke } from '@tauri-apps/api/core'
-import * as pathApi from '@tauri-apps/api/path'
 import * as dialog from '@tauri-apps/plugin-dialog'
 import * as fs from '@tauri-apps/plugin-fs'
 import { Download, MoreHorizontal, Plus, Search, Settings, Smartphone } from 'lucide-react'
@@ -10,14 +9,18 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
 import { cn } from '~/lib/style'
 import {
-	deleteTranscript,
-	listTranscripts,
-	readTranscript,
-	renameTranscript,
-	resolveProjectAudio,
-	TRANSCRIPTS_CHANGED_EVENT,
-	type TranscriptEntry,
-} from '~/lib/transcripts-store'
+	deleteMeeting,
+	listMeetings,
+	meetingMediaPath,
+	readMeetingVariant,
+	renameMeeting,
+	resolveMeetingVariantAudio,
+	variantRecordPath,
+	variantsWithAvailability,
+	type MeetingEntry,
+	type MeetingTarget,
+} from '~/lib/meeting-store'
+import { TRANSCRIPTS_CHANGED_EVENT } from '~/lib/transcripts-store'
 
 import { openSettingsSection } from '~/lib/app'
 import { TOGGLE_SIDEBAR_EVENT } from '~/components/layout'
@@ -141,6 +144,10 @@ function relativeDate(date: Date) {
 	return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) })
 }
 
+function meetingTargetOf(entry: MeetingEntry): MeetingTarget {
+	return { folder: entry.folder, id: entry.id, name: entry.name }
+}
+
 interface RowMenuState {
 	/** media to re-transcribe: the original file, else the project folder's copy; null when neither */
 	sourcePath: string | null
@@ -155,7 +162,7 @@ function RecentRow({
 	onDeleted,
 	onRenamed,
 }: {
-	entry: TranscriptEntry
+	entry: MeetingEntry
 	active: boolean
 	disabled: boolean
 	onOpen: () => void
@@ -172,28 +179,25 @@ function RecentRow({
 	// menu opens — to decide whether "Re-transcribe" can do anything. The original file wins; the
 	// project folder's copy keeps re-transcribing possible once the original is gone.
 	const loadSource = useCallback(async () => {
-		const record = await readTranscript(entry.path)
-		if (!record) {
-			setMenu({ sourcePath: null, sourceExists: false })
-			return
-		}
+		const active = entry.variants.find((variant) => variant.id === entry.activeVariantId) ?? entry.variants[0]
+		const record = active ? await readMeetingVariant(entry.folder, active) : null
 		let sourceExists = false
 		try {
-			sourceExists = !!record.sourcePath && (await fs.exists(record.sourcePath))
+			sourceExists = !!record?.sourcePath && (await fs.exists(record.sourcePath))
 		} catch (error) {
 			console.warn('failed to check source file:', error)
 		}
-		if (sourceExists) {
+		if (record && sourceExists) {
 			setMenu({ sourcePath: record.sourcePath, sourceExists: true })
 			return
 		}
-		const copy = await resolveProjectAudio(entry.path, record)
-		setMenu({ sourcePath: copy ?? (record.sourcePath || null), sourceExists: !!copy })
-	}, [entry.path])
+		const copy = await meetingMediaPath(entry.folder)
+		setMenu({ sourcePath: copy ?? (record?.sourcePath || null), sourceExists: !!copy })
+	}, [entry.folder, entry.variants, entry.activeVariantId])
 
 	async function reveal() {
 		try {
-			await invoke('open_path', { path: await pathApi.dirname(entry.path) })
+			await invoke('open_path', { path: entry.folder })
 		} catch (error) {
 			console.warn('failed to reveal transcript:', error)
 		}
@@ -205,20 +209,21 @@ function RecentRow({
 			kind: 'warning',
 		})
 		if (!confirmed) return
-		await deleteTranscript(entry.path)
+		await deleteMeeting(entry.folder)
 		onDeleted()
 	}
 
 	function retranscribe() {
 		if (!menu.sourcePath || !menu.sourceExists) return
-		queue.enqueue([{ name: entry.name, path: menu.sourcePath, projectName: entry.name }])
+		// Re-transcribing appends a variant to this meeting instead of creating another row.
+		queue.enqueue([{ name: entry.name, path: menu.sourcePath, projectName: entry.name, meeting: meetingTargetOf(entry) }])
 	}
 
 	async function commitRename() {
 		const next = draftName.trim()
 		setRenaming(false)
 		if (!next || next === entry.name) return
-		if (await renameTranscript(entry.path, next)) onRenamed()
+		if (await renameMeeting(entry.folder, next)) onRenamed()
 	}
 
 	if (renaming) {
@@ -250,7 +255,10 @@ function RecentRow({
 				title={entry.name}
 				className="min-w-0 flex-1 cursor-pointer px-3 py-2 text-start disabled:cursor-default disabled:opacity-50">
 				<p className="truncate text-[13px] font-medium text-foreground">{entry.name}</p>
-				<p className="mt-0.5 truncate text-[11px] text-muted-foreground">{relativeDate(entry.createdAt)}</p>
+				<p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+					{relativeDate(entry.createdAt)}
+					{entry.variants.length > 1 ? ` · ${m.variantCount({ count: String(entry.variants.length) })}` : ''}
+				</p>
 			</button>
 
 			<DropdownMenu
@@ -324,17 +332,17 @@ function SessionRow({ job, active, onOpen }: { job: Job; active: boolean; onOpen
  */
 function RecentsList({
 	entries,
-	activePath,
+	activeFolder,
 	activeName,
 	disabled,
 	onOpen,
 	onChanged,
 }: {
-	entries: TranscriptEntry[]
-	activePath: string | null
+	entries: MeetingEntry[]
+	activeFolder: string | null
 	activeName: string | null
 	disabled: boolean
-	onOpen: (entry: TranscriptEntry) => void
+	onOpen: (entry: MeetingEntry) => void
 	onChanged: () => void
 }) {
 	const scrollRef = useRef<HTMLDivElement>(null)
@@ -342,7 +350,7 @@ function RecentsList({
 		count: entries.length,
 		getScrollElement: () => scrollRef.current,
 		estimateSize: () => ROW_HEIGHT,
-		getItemKey: (index) => entries[index]?.path ?? index,
+		getItemKey: (index) => entries[index]?.folder ?? index,
 		// A row grows when its name wraps, and shrinks while it is being renamed.
 		measureElement: (element) => element.getBoundingClientRect().height,
 		overscan: 8,
@@ -354,7 +362,7 @@ function RecentsList({
 				{virtualizer.getVirtualItems().map((item) => {
 					const entry = entries[item.index]
 					if (!entry) return null
-					const active = entry.path === activePath
+					const active = entry.folder === activeFolder
 					return (
 						<div
 							key={item.key}
@@ -382,11 +390,11 @@ export default function RecentsSidebar() {
 	const { queue, startNew, preference } = useSession()
 	const { updateApp, availableUpdate } = useContext(UpdaterContext)
 	const { width, dragging, handleProps } = useResizableWidth()
-	const [entries, setEntries] = useState<TranscriptEntry[]>([])
+	const [entries, setEntries] = useState<MeetingEntry[]>([])
 	const [query, setQuery] = useState('')
 
 	const refresh = useCallback(() => {
-		void listTranscripts(preference.projectsPath).then(setEntries)
+		void listMeetings(preference.projectsPath).then(setEntries)
 	}, [preference.projectsPath])
 
 	useEffect(() => {
@@ -406,16 +414,24 @@ export default function RecentsSidebar() {
 		return entries.filter((entry) => entry.name.toLowerCase().includes(needle))
 	}, [entries, query])
 
-	const activePath = queue.selectedJob?.savedPath ?? null
+	const activeFolder = queue.selectedJob?.meeting?.folder ?? null
 
-	async function open(entry: TranscriptEntry) {
-		const record = await readTranscript(entry.path)
+	async function open(entry: MeetingEntry) {
+		// Availability is checked here so a variant whose record disappeared is skipped instead
+		// of opening a blank pane; the selector still lists it as unavailable.
+		const variants = await variantsWithAvailability(entry.folder, entry.variants)
+		const active = variants.find((variant) => variant.id === entry.activeVariantId && variant.available) ?? variants.find((variant) => variant.available)
+		if (!active) return
+		const record = await readMeetingVariant(entry.folder, active)
 		if (!record) return
-		// The folder entry is the canonical project title. Older records may still contain the
-		// original media extension even though the sidebar and project folder do not.
+		// The meeting title is canonical. Older records may still carry another name.
 		const projectRecord = record.name === entry.name ? record : { ...record, name: entry.name }
 		// Resolved here rather than in the queue so `hydrate` stays synchronous.
-		queue.hydrate(projectRecord, entry.path, await resolveProjectAudio(entry.path, record))
+		queue.hydrate(projectRecord, await variantRecordPath(entry.folder, active), await resolveMeetingVariantAudio(entry.folder, active), undefined, {
+			target: meetingTargetOf(entry),
+			variants,
+			activeVariantId: active.id,
+		})
 	}
 
 	return (
@@ -472,7 +488,7 @@ export default function RecentsSidebar() {
 			) : (
 				<RecentsList
 					entries={filtered}
-					activePath={activePath}
+					activeFolder={activeFolder}
 					activeName={queue.selectedJob?.name ?? null}
 					// Loading another transcript mid-run would fight the queue for the view.
 					disabled={queue.running}

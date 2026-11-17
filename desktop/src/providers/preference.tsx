@@ -11,7 +11,7 @@ import { ModifyState } from '~/lib/types'
 import { supportedLanguages } from '~/lib/i18n'
 import { getLocale, getTextDirection, setLocale } from '~/paraglide/runtime.js'
 import { m } from '~/paraglide/messages.js'
-import { DEFAULT_AI, migrateLegacy, type AiSettings } from '~/lib/ai'
+import { DEFAULT_AI, migrateLegacy, normalizeAiSettings, type AiSettings } from '~/lib/ai'
 import { readConfig } from '~/lib/config-store'
 import { message } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
@@ -104,6 +104,9 @@ export interface Preference {
 
 	diarizeEnabled: boolean
 	setDiarizeEnabled: ModifyState<boolean>
+	/** Catalog id of the active diarization model. */
+	diarizationModelId: string
+	setDiarizationModelId: ModifyState<string>
 	/** Match diarized speakers against local voice profiles when the model is installed. */
 	voiceMemoryEnabled: boolean
 	setVoiceMemoryEnabled: ModifyState<boolean>
@@ -230,7 +233,7 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	const [projectsPath, setProjectsPath] = usePersisted<string | null>(CONFIG_KEYS.projectsPath, null)
 	const [autoExport, setAutoExport] = usePersisted<AutoExportSettings>(CONFIG_KEYS.autoExport, DEFAULT_AUTO_EXPORT)
 	// The pre-3.2 `summarize.llm` object is read once when `ai` is missing, so nobody loses a key or a prompt.
-	const [ai, setAi] = usePersisted<AiSettings>(
+	const [storedAi, setAi] = usePersisted<AiSettings>(
 		CONFIG_KEYS.ai,
 		useMemo(
 			() =>
@@ -241,6 +244,9 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 			[],
 		),
 	)
+	// Older builds wrote `ai` without the assistant block; fill it in once here so every reader
+	// sees a complete object and a persisted edit still starts from the file's real values.
+	const ai = useMemo(() => normalizeAiSettings(storedAi), [storedAi])
 	useEffect(() => {
 		// Once, at boot: writes the migrated shape so the file carries it from now on.
 		if (readConfig(CONFIG_KEYS.ai, null) === null && readConfig(CONFIG_KEYS.legacyLlmConfig, null) !== null) setAi(ai)
@@ -260,6 +266,12 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	// fresh install keeps the flag on without downloading anything; until the switch is toggled,
 	// buildSharedOptions drops the missing model and transcribes without speakers.
 	const [diarizeEnabled, setDiarizeEnabled] = usePersisted<boolean>(CONFIG_KEYS.diarizeEnabled, true)
+	// The default entry publishes the same Q8_0 file the app used before this became a choice,
+	// so an existing install keeps its downloaded model without a migration write.
+	const [diarizationModelId, setDiarizationModelId] = usePersisted<string>(
+		CONFIG_KEYS.diarizationModelId,
+		config.defaultDiarizationModelId,
+	)
 	const [stableTimestampsEnabled, setStableTimestampsEnabled] = usePersisted<boolean>(CONFIG_KEYS.stableTimestampsEnabled, false)
 	// Voice memory follows the same rule as diarization: on by default, but the
 	// model has to be on disk before a request carries it.
@@ -487,6 +499,8 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 		setRecentLanguages,
 		diarizeEnabled,
 		setDiarizeEnabled,
+		diarizationModelId,
+		setDiarizationModelId,
 		voiceMemoryEnabled,
 		setVoiceMemoryEnabled,
 		embeddingModelId,

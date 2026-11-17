@@ -22,6 +22,7 @@ mod setup;
 mod transcript;
 mod tray;
 mod updater;
+mod video_recorder;
 use tauri::Emitter;
 
 #[cfg(target_os = "macos")]
@@ -103,6 +104,9 @@ async fn main() -> Result<()> {
             cmd::app::get_cargo_features,
             cmd::config::write_config_atomically,
             cmd::config::get_config_path,
+            diagnostics::prepare_issue_report,
+            diagnostics::prepare_debug_bundle,
+            diagnostics::debug_bundle_contents,
             cmd::skill::install_agent_skill,
             cmd::skill::get_agent_paths,
             tray::set_tray,
@@ -114,6 +118,7 @@ async fn main() -> Result<()> {
             cmd::download::check_model_files,
             cmd::download::cleanup_partial_downloads,
             cmd::server_cmd::load_model,
+            cmd::server_cmd::load_model_with_residency,
             cmd::server_cmd::get_gpu_devices,
             cmd::server_cmd::get_model_metadata,
             cmd::server_cmd::get_api_base_url,
@@ -131,8 +136,12 @@ async fn main() -> Result<()> {
             cmd::files::get_argv,
             cmd::files::get_default_projects_path,
             cmd::audio::get_audio_devices,
+            cmd::audio::validate_recording_devices,
+            cmd::audio::estimate_recording_disk_use,
             cmd::audio::start_record,
             cmd::audio::recording_active,
+            cmd::assistant::run_assistant_cli,
+            cmd::assistant::cancel_assistant_cli,
             cmd::app::get_models_folder,
             cmd::app::get_logs_folder,
             cmd::app::show_log_path,
@@ -181,9 +190,14 @@ async fn main() -> Result<()> {
             meeting_browser::set_meeting_schemes_enabled,
             meeting_prompt::get_meeting_detection_enabled,
             meeting_prompt::set_meeting_detection_enabled,
+            meeting_prompt::meeting_detection_status,
             meeting_prompt::get_meeting_prompt_state,
             meeting_prompt::dismiss_meeting_prompt,
             meeting_prompt::meeting_prompt_ready,
+            video_recorder::video_capture_status,
+            video_recorder::video_recording_state,
+            video_recorder::start_video_recording,
+            video_recorder::stop_video_recording,
             updater::update_check,
             updater::update_download,
             updater::update_install

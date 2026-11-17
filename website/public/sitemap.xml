@@ -21,6 +21,11 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://kisev.github.io/vibe/development</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
     <loc>https://kisev.github.io/vibe/changelog</loc>
     <changefreq>weekly</changefreq>
     <priority>0.6</priority>

@@ -75,11 +75,12 @@ pub(in crate::server) async fn load_model(State(state): State<AppState>, Json(re
     let mut model = state.unload_timeout.acquire(state.inner.clone()).await;
     let gpu_device = request.gpu_device.unwrap_or(-1);
     match model.load_model(&request.path, gpu_device, request.no_gpu) {
-        Ok(()) => (
+        Ok(residency) => (
             StatusCode::OK,
             Json(ModelStatusResponse {
                 status: "loaded",
                 model: model.model_name.clone(),
+                residency,
             }),
         )
             .into_response(),

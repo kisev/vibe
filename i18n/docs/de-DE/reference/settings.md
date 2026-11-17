@@ -1,4 +1,4 @@
-<!-- source: dd9e41dac7e3 -->
+<!-- source: 4cb308f56fcf -->
 
 # Einstellungen und Konfiguration
 
@@ -21,7 +21,7 @@ Das Verzeichnis behält seine Upstream-Kennung, daher ist der Name gegenüber fr
 | Allgemein | Anzeigesprache, Thema, Updates, Weiterlaufen im Infobereich, Start bei Anmeldung, Ruhezustand verhindern |
 | Datenschutz | Ob Projekte gespeichert werden, und die Datenschutzerklärung |
 | Transkription | Sprache, automatischer Export, Ton und Fokus bei Abschluss, Projektordner |
-| Modelle | CPU/GPU-Wahl, GPU-Gerät, Modellkatalog, Sprechertrennungsmodell |
+| Modelle | CPU/GPU-Wahl, GPU-Gerät und je ein Katalog für Sprache zu Text, Diarisierung und Stimmprofile |
 | Feinabstimmung | Whisper-Optionen, Audioverarbeitung, Modellspeicher und Entlade-Timeout |
 | Aufnahme | Besprechungsbrowser, Besprechungserkennung, automatisches Transkribieren, Aufnahme-Kurzbefehl, Berechtigungen unter macOS |
 | Diktat | Diktat-Kurzbefehl und Aktivierungsmodus |
