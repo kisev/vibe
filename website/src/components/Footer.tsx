@@ -1,6 +1,6 @@
 import { m } from '../paraglide/messages.js'
 import { Link } from 'react-router-dom'
-import { githubIssuesURL, githubRepoURL } from '~/lib/site'
+import { githubIssuesURL, githubRepoURL, upstreamAuthorURL, upstreamRepoURL } from '~/lib/site'
 import Github from '~/icons/Github'
 import Logo from '~/icons/Logo'
 
@@ -27,6 +27,17 @@ export default function Footer({ onOpenPrivacyPolicy }: FooterProps) {
 						<span className="text-[15px] font-semibold tracking-[-0.03em]">Vibe</span>
 					</Link>
 					<p className="max-w-[36ch] text-start text-sm text-muted-foreground">{m.title()}</p>
+					<p className="max-w-[36ch] text-start text-xs text-muted-foreground">
+						{m.creditUpstream({ project: 'Vibe', author: m.creditAuthor() })}
+					</p>
+					<div className="flex items-center gap-3 text-xs">
+						<a className="underline hover:text-foreground" href={upstreamRepoURL} target="_blank" rel="noreferrer">
+							Vibe
+						</a>
+						<a className="underline hover:text-foreground" href={upstreamAuthorURL} target="_blank" rel="noreferrer">
+							{m.creditAuthor()}
+						</a>
+					</div>
 					<div className="flex items-center gap-2">
 						<a className={iconClass} href={githubRepoURL} target="_blank" rel="noreferrer" aria-label="GitHub">
 							<Github width="16" height="16" />

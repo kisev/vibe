@@ -132,6 +132,18 @@ export function GeneralSection({ vm }: { vm: SettingsViewModel }) {
 				</div>
 			</section>
 
+			<p className="px-1 text-xs text-muted-foreground">
+				{m.creditUpstream({ project: 'Vibe', author: '@thewh1teagle' })}
+			</p>
+			<p className="flex flex-wrap gap-3 px-1 text-xs">
+				<button type="button" className="underline hover:text-foreground" onClick={() => void openUrl(config.upstreamURL)}>
+					Vibe
+				</button>
+				<button type="button" className="underline hover:text-foreground" onClick={() => void openUrl(config.upstreamAuthorURL)}>
+					@thewh1teagle
+				</button>
+			</p>
+
 			<ReportPreview report={vm.issueReport} onClose={vm.closeIssueReport} />
 			<DebugBundleDialog
 				contents={vm.bundleContents}

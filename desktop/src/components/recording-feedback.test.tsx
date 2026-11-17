@@ -81,6 +81,12 @@ describe('recording indicator', () => {
 		expect(screen.getByRole('timer').textContent).toBe('01:06')
 	})
 
+	it('hides the aggregate meters when the screen owns the per-device list', () => {
+		render(<RecordingIndicator startedAt={Date.now()} microphoneName="Camera Mic" systemName="Speakers" showMeters={false} />)
+		expect(screen.queryAllByRole('meter')).toHaveLength(0)
+		expect(screen.getByRole('timer')).toBeTruthy()
+	})
+
 	it('drives one independent meter per source', async () => {
 		render(<RecordingIndicator startedAt={Date.now()} microphoneName="Camera Mic" systemName="Speakers" />)
 		await settle()

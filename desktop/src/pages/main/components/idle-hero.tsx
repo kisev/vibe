@@ -51,6 +51,10 @@ function formatBytes(bytes: number): string {
 	return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`
 }
 
+function deviceRow(device: { name: string; isInput: boolean }) {
+	return { name: device.name, role: device.isInput ? ('microphone' as const) : ('system' as const) }
+}
+
 function RecordPanel() {
 	const { recording, preference } = useSession()
 	/** Expected size of an hour of recording, resolved by opening each selected device's format. */
@@ -87,12 +91,13 @@ function RecordPanel() {
 	}, [recording.isRecording, selectedKey])
 
 	if (recording.isRecording) {
-		// A run adopted from another surface may not know its devices; fall back to the configured
-		// set only when this hook actually opened it.
-		const activeNames =
-			recording.recordingDevices.length > 0 ? recording.recordingDevices.map((device) => device.name) : selectedNames
-		const inputNames = recording.inputDevices.map((device) => device.name)
-		const outputNames = recording.outputDevices.map((device) => device.name)
+		// The recorder's own list is authoritative: `record_level` events carry these names, and the
+		// pickers may re-resolve on focus while the run keeps capturing its original set.
+		const activeDevices =
+			recording.ownsRecording && recording.recordingDevices.length > 0 ? recording.recordingDevices : recording.selectedDevices
+		const activeRows = activeDevices.map(deviceRow)
+		const inputNames = activeDevices.filter((device) => device.isInput).map((device) => device.name)
+		const outputNames = activeDevices.filter((device) => !device.isInput).map((device) => device.name)
 		return (
 			<div className="flex w-full flex-col items-center gap-4 py-2.5">
 				<RecordingIndicator
@@ -100,9 +105,10 @@ function RecordPanel() {
 					microphoneName={inputNames.length ? inputNames.join(', ') : m.noRecord()}
 					systemName={outputNames.length ? outputNames.join(', ') : m.noRecord()}
 					sources={[...(inputNames.length ? (['microphone'] as const) : []), ...(outputNames.length ? (['system'] as const) : [])]}
+					showMeters={false}
 				/>
-				<RecordingDeviceLevels active names={activeNames} />
-				<p className="text-[12px] text-muted-foreground">{m.recordingTrackCount({ count: String(activeNames.length) })}</p>
+				<RecordingDeviceLevels active devices={activeRows} />
+				<p className="text-[12px] text-muted-foreground">{m.recordingTrackCount({ count: String(activeRows.length) })}</p>
 				<Button onClick={() => recording.stopRecord()} className="h-10 w-full rounded-xl">
 					<Square className="h-3.5 w-3.5 fill-current" />
 					{m.stopRecording()}
@@ -145,7 +151,7 @@ function RecordPanel() {
 			</div>
 			{selectedNames.length > 0 && (
 				<div className="space-y-2 rounded-xl border border-border/60 bg-background/40 p-3">
-					<RecordingDeviceLevels active={false} names={selectedNames} />
+					<RecordingDeviceLevels active={false} devices={recording.selectedDevices.map(deviceRow)} />
 					<div className="flex items-baseline justify-between gap-3 text-[12px] text-muted-foreground">
 						<span>{m.recordingTrackCount({ count: String(selectedNames.length) })}</span>
 						{diskUse !== null && <span>{m.estimatedDiskUse({ size: formatBytes(diskUse) })}</span>}

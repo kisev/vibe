@@ -259,6 +259,17 @@ export function useRecording(onBeforeStart: () => void) {
 		setIsRecording(active)
 		setRecordingStartedAt((previous) => (active ? (previous ?? startedAt) : null))
 		setOwnsRecording(false)
+		if (!active) setRecordingDevices([])
+	}, [])
+
+	/** One way for a surface to end a run: the recorder's own list must not outlive it. */
+	const setRecordingActive = useCallback((value: boolean) => {
+		setIsRecording(value)
+		if (!value) {
+			setRecordingDevices([])
+			setOwnsRecording(false)
+			setRecordingStartedAt(null)
+		}
 	}, [])
 
 	/** False when the backend refused the stop, so the caller can drop its own pending state. */
@@ -296,7 +307,7 @@ export function useRecording(onBeforeStart: () => void) {
 		/** Re-enumerate and re-resolve the selection; returns the fresh devices, or null on failure. */
 		refreshDevices: loadAudioDevices,
 		isRecording,
-		setIsRecording,
+		setIsRecording: setRecordingActive,
 		/** True while this hook's own run (not one adopted from another surface) is active. */
 		ownsRecording: isRecording && ownsRecording,
 		/** Epoch ms the running recording began; null when idle. */

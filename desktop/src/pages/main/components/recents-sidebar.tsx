@@ -157,19 +157,17 @@ interface RowMenuState {
 function RecentRow({
 	entry,
 	active,
-	disabled,
 	onOpen,
 	onDeleted,
 	onRenamed,
 }: {
 	entry: MeetingEntry
 	active: boolean
-	disabled: boolean
 	onOpen: () => void
 	onDeleted: () => void
 	onRenamed: () => void
 }) {
-	const { queue } = useSession()
+	const { queue, preference } = useSession()
 	const [menu, setMenu] = useState<RowMenuState>({ sourcePath: null, sourceExists: false })
 	const [renaming, setRenaming] = useState(false)
 	const [retranscribing, setRetranscribing] = useState(false)
@@ -215,6 +213,13 @@ function RecentRow({
 
 	function retranscribe() {
 		if (!menu.sourcePath || !menu.sourceExists) return
+		// A meeting that is already open grows a variant in place, so the bar above the transcript
+		// updates. Only a meeting outside the session needs a queue row of its own.
+		const open = queue.jobs.find((job) => job.meeting?.folder === entry.folder)
+		if (open) {
+			void queue.rerunMeeting(open.id, { modelPath: preference.modelPath ?? null, language: preference.modelOptions.lang })
+			return
+		}
 		// Re-transcribing appends a variant to this meeting instead of creating another row.
 		queue.enqueue([{ name: entry.name, path: menu.sourcePath, projectName: entry.name, meeting: meetingTargetOf(entry) }])
 	}
@@ -251,9 +256,8 @@ function RecentRow({
 			<button
 				type="button"
 				onClick={onOpen}
-				disabled={disabled}
 				title={entry.name}
-				className="min-w-0 flex-1 cursor-pointer px-3 py-2 text-start disabled:cursor-default disabled:opacity-50">
+				className="min-w-0 flex-1 cursor-pointer px-3 py-2 text-start">
 				<p className="truncate text-[13px] font-medium text-foreground">{entry.name}</p>
 				<p className="mt-0.5 truncate text-[11px] text-muted-foreground">
 					{relativeDate(entry.createdAt)}
@@ -277,7 +281,7 @@ function RecentRow({
 					</button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-48">
-					<DropdownMenuItem disabled={disabled || !menu.sourceExists} onSelect={() => setRetranscribing(true)}>
+					<DropdownMenuItem disabled={!menu.sourceExists} onSelect={() => setRetranscribing(true)}>
 						{m.reTranscribe()}
 					</DropdownMenuItem>
 					<DropdownMenuItem
@@ -334,14 +338,12 @@ function RecentsList({
 	entries,
 	activeFolder,
 	activeName,
-	disabled,
 	onOpen,
 	onChanged,
 }: {
 	entries: MeetingEntry[]
 	activeFolder: string | null
 	activeName: string | null
-	disabled: boolean
 	onOpen: (entry: MeetingEntry) => void
 	onChanged: () => void
 }) {
@@ -373,7 +375,6 @@ function RecentsList({
 							<RecentRow
 								entry={active && activeName ? { ...entry, name: activeName } : entry}
 								active={active}
-								disabled={disabled}
 								onOpen={() => onOpen(entry)}
 								onDeleted={onChanged}
 								onRenamed={onChanged}
@@ -490,8 +491,6 @@ export default function RecentsSidebar() {
 					entries={filtered}
 					activeFolder={activeFolder}
 					activeName={queue.selectedJob?.name ?? null}
-					// Loading another transcript mid-run would fight the queue for the view.
-					disabled={queue.running}
 					onOpen={(entry) => void open(entry)}
 					onChanged={refresh}
 				/>

@@ -3,6 +3,12 @@ import { productionBase } from './siteBase'
 /** The fork's repository — the one GitHub address the site publishes. */
 export const githubRepoURL = 'https://github.com/kisev/vibe'
 
+/** The original project this fork continues, credited on every surface a visitor meets first. */
+export const upstreamRepoURL = 'https://github.com/thewh1teagle/vibe'
+
+/** The original author's profile. */
+export const upstreamAuthorURL = 'https://github.com/thewh1teagle'
+
 /** Where a visitor reports a problem or asks a question. */
 export const githubIssuesURL = `${githubRepoURL}/issues`
 

@@ -21,6 +21,7 @@ export function SettingsGroup({
 	children,
 	className,
 	sticky,
+	tone = 'card',
 }: {
 	title?: ReactNode
 	description?: ReactNode
@@ -28,6 +29,8 @@ export function SettingsGroup({
 	className?: string
 	/** Keep the header visible while a long catalog scrolls under it. */
 	sticky?: boolean
+	/** `plain` drops the card fill and rounds further, for the long model catalogs. */
+	tone?: 'card' | 'plain'
 }) {
 	return (
 		<section className="space-y-2">
@@ -37,7 +40,14 @@ export function SettingsGroup({
 					{description && <p className="text-xs text-muted-foreground">{description}</p>}
 				</div>
 			)}
-			<div className={cn('divide-y divide-border/45 overflow-hidden rounded-xl border border-border/60 bg-card', className)}>{children}</div>
+			<div
+				className={cn(
+					'divide-y divide-border/45 overflow-hidden border',
+					tone === 'card' ? 'rounded-xl border-border/60 bg-card' : 'rounded-2xl border-border/45 bg-transparent',
+					className,
+				)}>
+				{children}
+			</div>
 		</section>
 	)
 }

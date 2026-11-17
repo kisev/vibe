@@ -71,11 +71,11 @@ export function ModelsSection({ vm }: { vm: SettingsViewModel }) {
 				</SettingsGroup>
 			)}
 
-			<ModelsAsrSection vm={vm} />
 			<ModelsDiarizationSection />
 			<ModelsVoiceProfilesSection />
 			<p className="px-1 text-xs text-muted-foreground">{m.modelsChoiceGlobal()}</p>
 			<ModelsComparisonSection vm={vm} />
+			<ModelsAsrSection vm={vm} />
 		</div>
 	)
 }

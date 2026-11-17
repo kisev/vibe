@@ -55,15 +55,30 @@ export default function MeetingVariantsBar({ job, onCompare }: { job: Job | null
 
 	function label(variant: TranscriptVariant) {
 		const model = variant.modelPath ? (preference.modelDisplayNames[variant.modelPath] ?? getModelDisplayName(variant.modelPath.split(/[/\\]/).pop() ?? '')) : m.selectModel()
-		const parts = [model, variant.language, variantDate(variant.createdAt)].filter(Boolean)
+		const when = variantDate(variant.createdAt)
+		// The date is when this transcription was made, not when the meeting took place: say so,
+		// otherwise switching variants reads as if the meeting's own date had changed.
+		const parts = [model, variant.language, when ? m.variantTranscribedOn({ date: when }) : ''].filter(Boolean)
 		return `${parts.join(' · ')}${variant.id === activeVariantId ? ` · ${m.variantActive()}` : ''}${variant.available === false ? ` · ${m.variantUnavailable()}` : ''}`
 	}
 
+	// A queued or running re-run owns this transcript: switching or deleting a variant underneath
+	// it would fight the run. Every other transcript in the queue is unaffected.
+	const busy = job.status === 'running' || job.status === 'queued'
+
 	return (
 		<div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background/60 px-4 py-2">
-			<span className="text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">{m.meetingVariants()}</span>
+			<Tooltip>
+				<TooltipTrigger asChild>
+					<span tabIndex={0} className="cursor-help text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
+						{m.variantSelector()}
+					</span>
+				</TooltipTrigger>
+				<TooltipContent>{m.variantSelectorInfo()}</TooltipContent>
+			</Tooltip>
 			<Select
 				value={active?.id}
+				disabled={busy}
 				onValueChange={(variantId) => {
 					if (variantId !== job.activeVariantId) void queue.selectVariant(job.id, variantId)
 				}}>
@@ -86,7 +101,7 @@ export default function MeetingVariantsBar({ job, onCompare }: { job: Job | null
 						size="sm"
 						className="rounded-full px-3 text-[12px] font-medium"
 						onClick={() => setRerunning(true)}
-						disabled={queue.running}>
+						disabled={busy}>
 						<RotateCcw className="h-3.5 w-3.5" />
 						{m.rerunMeeting()}
 					</Button>
@@ -110,7 +125,7 @@ export default function MeetingVariantsBar({ job, onCompare }: { job: Job | null
 				className="rounded-full text-muted-foreground hover:text-destructive"
 				aria-label={m.deleteVariant()}
 				title={m.deleteVariant()}
-				disabled={!active || queue.running}
+				disabled={!active || busy}
 				onClick={async () => {
 					if (!active) return
 					const confirmed = await dialog.ask(m.deleteVariantBody(), { title: m.deleteVariant(), kind: 'warning' })

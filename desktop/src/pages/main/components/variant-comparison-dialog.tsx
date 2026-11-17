@@ -12,7 +12,8 @@ function variantLabel(variant: TranscriptVariant) {
 	const model = variant.modelPath?.split(/[/\\]/).pop() ?? m.selectModel()
 	const date = new Date(variant.createdAt)
 	const when = Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-	return [model, variant.language, when].filter(Boolean).join(' · ')
+	// Name the date as the transcription's own, so it cannot read as the meeting's date.
+	return [model, variant.language, when ? m.variantTranscribedOn({ date: when }) : ''].filter(Boolean).join(' · ')
 }
 
 function Side({ segment }: { segment?: { text: string } }) {

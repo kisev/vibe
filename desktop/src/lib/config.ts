@@ -1,5 +1,9 @@
 export const aboutURL = 'https://kisev.github.io/vibe/'
 export const repoURL = 'https://github.com/kisev/vibe'
+/** The original project this fork continues, credited in Settings → General. */
+export const upstreamURL = 'https://github.com/thewh1teagle/vibe'
+/** The original author's profile. */
+export const upstreamAuthorURL = 'https://github.com/thewh1teagle'
 export const modelsDocURL = 'https://kisev.github.io/vibe/docs#models'
 /**
  * Release notes. A stable version opens its own entry; the dev alias, `unreleased`,

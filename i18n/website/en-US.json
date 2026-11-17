@@ -137,5 +137,10 @@
   "roadmap-description": "What the next releases will bring. Each entry is an active OpenSpec change in the repository.",
   "roadmap-note": "These changes are planned, not shipped. The list is generated from the repository's unarchived OpenSpec proposals.",
   "roadmap-empty": "No planned changes are recorded yet.",
-  "roadmap-load-failed": "The roadmap could not be loaded."
+  "roadmap-load-failed": "The roadmap could not be loaded.",
+  "creditBasedOn": "Based on the original",
+  "creditBy": "project by",
+  "creditThanks": "Thank you for the original work.",
+  "creditAuthor": "@thewh1teagle",
+  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work."
 }

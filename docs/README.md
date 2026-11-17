@@ -52,6 +52,10 @@ Repository documentation is organized by [Diátaxis](https://diataxis.fr/): ever
 | [Upstream isolation](explanation/upstream-isolation.md) | Why upstream tags collide with the fork's tags and why they live in their own namespace |
 | [Meeting browser](explanation/meeting-browser.md) | Why a URL scheme instead of the default browser, and what the embedded webview can and cannot do |
 
+## Credits
+
+Vibe is a fork of the original [Vibe](https://github.com/thewh1teagle/vibe) by [@thewh1teagle](https://github.com/thewh1teagle). Thank you for the engine, the app and the community this project builds on.
+
 ## Maintaining these docs
 
 Put a new page in the category that matches its purpose, add it to the table above, and update every reference to a moved path in the same change. Facts belong in reference pages; a how-to links to them instead of restating them.

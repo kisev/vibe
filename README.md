@@ -24,6 +24,10 @@
 
 <hr />
 
+## Credits
+
+Vibe is a fork of the original [Vibe](https://github.com/thewh1teagle/vibe) by [@thewh1teagle](https://github.com/thewh1teagle). The engine, the app and the community this project builds on are that author's work — thank you. This fork continues it with its own changes and is not affiliated with or endorsed by the original author.
+
 ## Screenshots
 
 <p align="center">

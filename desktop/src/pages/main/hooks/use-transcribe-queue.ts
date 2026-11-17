@@ -100,6 +100,11 @@ export interface Job {
 	runModelPath?: string | null
 	runLanguage?: string
 	runOptions?: Record<string, unknown>
+	/**
+	 * A queued run of the transcript this job already shows. Completion appends its result as a
+	 * variant of the same meeting instead of overwriting the transcript in place.
+	 */
+	rerun?: boolean
 	/** Last AI summary of this transcript, when one was made. */
 	summary?: string
 	/** Questions asked about this transcript and their answers, oldest first. */
@@ -153,7 +158,8 @@ export interface TranscribeQueue {
 	/** Transcribe the media already attached to a hydrated project with no transcript. */
 	transcribeJob: (jobId: string) => void
 	/**
-	 * Replace the session with a transcript loaded from the store, shown as a finished job.
+	 * Show a transcript loaded from the store as a finished job. While a run is active the opened
+	 * transcript joins the jobs still producing results instead of replacing them.
 	 * `audioPath` is the media copy kept in the project folder, when it still has one; it becomes the
 	 * job's path so the player keeps working after the original file moved away.
 	 */
@@ -456,7 +462,10 @@ export function useTranscribeQueue(): TranscribeQueue {
 	const persist = useCallback(
 		(job: Job, segments: Segment[]) => {
 			const current = preferenceRef.current
-			if (!current.saveTranscripts || segments.length === 0) return
+			if (segments.length === 0) return
+			// Saving finished transcripts is optional for new projects, but a re-run of an existing
+			// meeting is an explicit request: its result always lands as another variant.
+			if (!job.meeting && !current.saveTranscripts) return
 			const latest = jobsRef.current.find((candidate) => candidate.id === job.id) ?? job
 			const runLanguage = job.runLanguage ?? current.modelOptions.lang
 			const runModelPath = job.runModelPath ?? current.modelPath
@@ -517,6 +526,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 						variants: saved.index.variants,
 						runLanguage,
 						runModelPath,
+						rerun: false,
 					})
 					notifyTranscriptsChanged()
 				})
@@ -674,7 +684,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 					runDone += 1
 					runSeconds += seconds
 					if (runTotal > 1) setBatch({ total: runTotal, done: runDone, startedAt: runStartedAt, secondsPerFile: runSeconds / runDone })
-					if (next.savedPath) {
+					if (next.savedPath && !next.rerun) {
 						// Renaming a project is asynchronous. Serialize the transcript write behind it and
 						// re-read the live path so completion can never target the folder's old name.
 						void serializeProjectOperation(next.id, async () => {
@@ -682,6 +692,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 							if (savedPath && (await updateTranscriptSegments(savedPath, result.segments))) notifyTranscriptsChanged()
 						})
 					} else {
+						// A new project, or a re-run of this one: `persist` appends a variant and keeps
+						// the meeting's other variants untouched.
 						persist(next, result.segments)
 					}
 					if (!abortCurrentRef.current && !abortAllRef.current) void autoExportJob(next, result.segments)
@@ -885,9 +897,10 @@ export function useTranscribeQueue(): TranscribeQueue {
 			source?: ProjectSource,
 			meeting?: { target: MeetingTarget; variants: TranscriptVariant[]; activeVariantId: string },
 		) => {
-			// Opening an older Recent while a run is active remains disallowed. A recording finish is
-			// different: its durable project must enter the session even if another job is running.
-			if (runningRef.current && source !== 'record') return null
+			// Opening a transcript while a run is active is a read, not a cancel: the jobs this
+			// session owns, and anything still producing results, stay in the queue while the
+			// opened transcript joins them. With nothing in flight it becomes the whole session.
+			const active = jobsRef.current.filter((candidate) => !candidate.hydrated || candidate.status === 'running' || candidate.status === 'queued')
 			const id = nextJobId()
 			const job: Job = {
 				id,
@@ -918,7 +931,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 					: {}),
 			}
 			pinnedRef.current = true
-			commit(runningRef.current ? [...jobsRef.current, job] : [job])
+			commit(active.length > 0 ? [...active, job] : [job])
 			select(job.id)
 			// Re-evaluate the proposals with the current profiles and thresholds: opening a
 			// transcript is the moment a changed threshold takes effect.
@@ -981,27 +994,42 @@ export function useTranscribeQueue(): TranscribeQueue {
 		[commit, patch, select, selectVariant],
 	)
 
-	/** Run the meeting's audio again with another model or language; the result appends a variant. */
+	/**
+	 * Run the meeting's audio again and append the result as a variant. The run reuses this job
+	 * instead of adding a row: the transcript itself shows its progress, and the variants bar
+	 * updates when the result lands. Nothing else in the queue is touched.
+	 */
 	const rerunMeeting = useCallback(
 		async (jobId: string, choices: { modelPath: string | null; language: string; options?: Record<string, unknown> }) => {
 			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
-			if (!job?.meeting) return false
+			const meeting = job?.meeting
+			if (!job || !meeting) return false
+			// One run per meeting at a time: a second start while this transcript is queued or
+			// running, or while another copy of the same meeting is on the move, is a no-op.
+			const busy = jobsRef.current.some(
+				(candidate) => (candidate.status === 'running' || candidate.status === 'queued') && candidate.meeting?.folder === meeting.folder,
+			)
+			if (busy) return false
 			const active = job.variants?.find((variant) => variant.id === job.activeVariantId) ?? job.variants?.[0]
-			const source = (active && (await resolveMeetingVariantAudio(job.meeting.folder, active))) || job.path
-			enqueue([
-				{
-					name: job.name,
-					path: source,
-					projectName: job.name,
-					meeting: job.meeting,
-					language: choices.language,
-					modelPath: choices.modelPath,
-					options: choices.options,
-				},
-			])
+			const source = (active && (await resolveMeetingVariantAudio(meeting.folder, active))) || job.path
+			pinnedRef.current = true
+			patch(jobId, {
+				status: 'queued',
+				progress: 0,
+				error: undefined,
+				path: source,
+				rerun: true,
+				runLanguage: choices.language,
+				runModelPath: choices.modelPath,
+				runOptions: choices.options,
+				// The live segments are cleared when the run actually starts, so the current
+				// transcript stays readable while this one waits behind another job.
+			})
+			select(jobId)
+			void runLoop()
 			return true
 		},
-		[enqueue],
+		[patch, runLoop, select],
 	)
 
 	/**

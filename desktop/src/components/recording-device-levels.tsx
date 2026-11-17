@@ -88,11 +88,26 @@ export function useDeviceLevels(active: boolean, names: string[]): Record<string
 }
 
 /** One labelled device row with its own meter; used on the recording screen. */
-export function DeviceLevel({ name, level, silent }: { name: string; level: number; silent: boolean }) {
+export function DeviceLevel({
+	name,
+	role,
+	level,
+	silent,
+}: {
+	name: string
+	role?: 'microphone' | 'system'
+	level: number
+	silent: boolean
+}) {
 	const percent = Math.round(level * 100)
 	return (
 		<div className="min-w-0 space-y-1">
 			<div className="flex min-w-0 items-baseline justify-between gap-2">
+				{role && (
+					<span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+						{role === 'microphone' ? m.microphone() : m.systemAudio()}
+					</span>
+				)}
 				<span className="min-w-0 flex-1 truncate text-xs text-foreground/80">{name}</span>
 				{silent && (
 					<span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
@@ -114,13 +129,36 @@ export function DeviceLevel({ name, level, silent }: { name: string; level: numb
 	)
 }
 
-export function RecordingDeviceLevels({ active, names, className }: { active: boolean; names: string[]; className?: string }) {
-	const feedback = useDeviceLevels(active, names)
-	if (names.length === 0) return null
+export interface DeviceRow {
+	name: string
+	role?: 'microphone' | 'system'
+}
+
+/** The single device list: role label, name, silence badge and meter, one row per device. */
+export function RecordingDeviceLevels({
+	active,
+	names = [],
+	devices,
+	className,
+}: {
+	active: boolean
+	names?: string[]
+	devices?: DeviceRow[]
+	className?: string
+}) {
+	const rows: DeviceRow[] = devices && devices.length > 0 ? devices : names.map((name) => ({ name }))
+	const feedback = useDeviceLevels(active, rows.map((row) => row.name))
+	if (rows.length === 0) return null
 	return (
 		<div className={cn('grid w-full gap-2.5', className)}>
-			{names.map((name) => (
-				<DeviceLevel key={name} name={name} level={feedback[name]?.level ?? 0} silent={feedback[name]?.silent ?? false} />
+			{rows.map((row) => (
+				<DeviceLevel
+					key={row.name}
+					name={row.name}
+					role={row.role}
+					level={feedback[row.name]?.level ?? 0}
+					silent={feedback[row.name]?.silent ?? false}
+				/>
 			))}
 		</div>
 	)

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import Layout, { SIDEBAR_STORAGE_KEY, TOGGLE_SIDEBAR_EVENT } from '~/components/layout'
 import AssistantDock from './components/assistant-panel'
@@ -92,28 +92,6 @@ export function MainContent() {
 	)
 }
 
-/**
- * Sidebar visibility: user toggle everywhere; entering a multi-file (batch) session
- * closes it ONCE (its own file rail takes the space) but the toggle still reopens it.
- */
-function useShowSidebar() {
-	const sidebarVisible = useSidebarVisible()
-	const { queue } = useSession()
-	const batch = queue.jobs.length > 1
-	const wasBatch = useRef(batch)
-	const visibleRef = useRef(sidebarVisible)
-	visibleRef.current = sidebarVisible
-
-	useEffect(() => {
-		if (batch && !wasBatch.current && visibleRef.current) {
-			window.dispatchEvent(new CustomEvent(TOGGLE_SIDEBAR_EVENT))
-		}
-		wasBatch.current = batch
-	}, [batch])
-
-	return sidebarVisible
-}
-
 /** Full-width bottom player, ElevenLabs style: spans the whole window under sidebar and content. */
 function PlayerSlot() {
 	const { queue } = useSession()
@@ -124,7 +102,9 @@ function PlayerSlot() {
 }
 
 function Shell() {
-	const showSidebar = useShowSidebar()
+	// Entrances never touch it: a running batch, a re-run or an opened transcript all leave the
+	// meetings list where the user put it; only the toggle collapses it.
+	const showSidebar = useSidebarVisible()
 
 	return (
 		<Layout

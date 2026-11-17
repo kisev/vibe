@@ -137,5 +137,10 @@
   "license": "License",
   "menu": "Menu",
   "navigation": "Navigation",
-  "contact": "Contact"
+  "contact": "Contact",
+  "creditBasedOn": "Based on the original",
+  "creditBy": "project by",
+  "creditThanks": "Thank you for the original work.",
+  "creditAuthor": "@thewh1teagle",
+  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work."
 }

@@ -203,6 +203,8 @@ interface RecordingIndicatorProps {
 	systemName: string
 	/** Chrome variant: one row, hairline meters. */
 	compact?: boolean
+	/** A screen that renders its own per-device meters hides the aggregate ones but keeps the alert. */
+	showMeters?: boolean
 	/**
 	 * Sources this recording actually captures. A device the recorder was not started with gets no
 	 * meter — otherwise a deliberate setup reads as a dead one. Defaults to both.
@@ -272,6 +274,7 @@ export default function RecordingIndicator({
 	microphoneName,
 	systemName,
 	compact = false,
+	showMeters = true,
 	sources = DEVICES,
 }: RecordingIndicatorProps) {
 	const elapsed = useElapsedSeconds(startedAt)
@@ -293,17 +296,23 @@ export default function RecordingIndicator({
 					{time}
 				</span>
 			</div>
-			{compact ? (
-				<div className="flex min-w-0 items-center gap-3">
-					{showsMicrophone && <CompactMeter label={m.microphone()} name={microphoneName} feedback={feedback.microphone} icon={Mic} />}
-					{showsSystem && <CompactMeter label={m.systemAudio()} name={systemName} feedback={feedback.system} icon={Volume2} />}
-				</div>
-			) : (
-				<div className="grid w-full gap-3">
-					{showsMicrophone && <SourceMeter label={m.microphone()} name={microphoneName} feedback={feedback.microphone} />}
-					{showsSystem && <SourceMeter label={m.systemAudio()} name={systemName} feedback={feedback.system} />}
-				</div>
-			)}
+			{(() => {
+				if (!showMeters) return null
+				if (compact) {
+					return (
+						<div className="flex min-w-0 items-center gap-3">
+							{showsMicrophone && <CompactMeter label={m.microphone()} name={microphoneName} feedback={feedback.microphone} icon={Mic} />}
+							{showsSystem && <CompactMeter label={m.systemAudio()} name={systemName} feedback={feedback.system} icon={Volume2} />}
+						</div>
+					)
+				}
+				return (
+					<div className="grid w-full gap-3">
+						{showsMicrophone && <SourceMeter label={m.microphone()} name={microphoneName} feedback={feedback.microphone} />}
+						{showsSystem && <SourceMeter label={m.systemAudio()} name={systemName} feedback={feedback.system} />}
+					</div>
+				)
+			})()}
 		</div>
 	)
 }

@@ -20,7 +20,10 @@ export default function SessionView() {
 	const [comparing, setComparing] = useState(false)
 	const options = useTranscriptViewOptions()
 	const { profiles } = useSpeakerProfiles()
-	const multiple = queue.jobs.length > 1
+	// The file rail belongs to a run of several files added in this session. A stored transcript
+	// opened beside a running job is a read, and a re-run grows a variant in place — neither
+	// should take over the side of the pane.
+	const multiple = queue.jobs.filter((job) => !job.hydrated).length > 1
 	const selected = queue.selectedJob
 	const speakers = useMemo(() => (selected ? speakerIds(selected.segments) : []), [selected])
 	const running = selected?.status === 'running'
