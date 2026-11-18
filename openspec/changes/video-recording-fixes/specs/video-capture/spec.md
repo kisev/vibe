@@ -41,3 +41,13 @@ The meeting view SHALL offer a play action that opens the video in an in-app pla
 
 - **WHEN** the person presses play on a meeting with a video
 - **THEN** the video opens in the app and plays with sound
+
+### Requirement: Video capture is configurable
+
+The app SHALL let the person choose the H.264 encoder, the quality (CRF for the software encoder, bitrate for hardware encoders), the resolution and the frame rate, persist the choice as configuration, and apply it to the next capture. Hardware encoders the machine cannot run SHALL NOT be offered. The container SHALL remain MP4.
+
+#### Scenario: A machine with a hardware encoder
+
+- **WHEN** the person opens the video settings on a machine whose ffmpeg can run NVENC
+- **THEN** the hardware encoder is offered and the recording uses it
+- **AND** on a machine without it, only the encoders that run are offered

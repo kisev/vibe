@@ -30,6 +30,7 @@ import { m } from '~/paraglide/messages.js'
 import { useRecordingShortcut } from '~/providers/recording-shortcut'
 import { usePreferenceProvider } from '~/providers/preference'
 import { MeetingBrowserSettings } from './meeting-browser'
+import { VideoRecordingSettings } from './video'
 import { SettingsGroup, SettingsRow } from './shared'
 
 type PermissionKind = 'microphone' | 'system_audio'
@@ -263,6 +264,7 @@ export function RecordingSection() {
 	return (
 		<div className="space-y-6">
 			<MeetingBrowserSettings />
+			<VideoRecordingSettings />
 
 			<SettingsGroup title={m.meetingDetection()}>
 				<SettingsRow label={<MeetingServiceIcons label={m.supportedMeetingServices()} />} description={m.meetingDetectionInfo()}>

@@ -221,6 +221,34 @@ async fn load_model_impl(
     Ok(crate::server::ModelLoadOutcome { residency, gpu_fallback })
 }
 
+/// Make sure the sidecar is running the model a live poll needs. A poll every few seconds must
+/// not send a load request each time, so the resident model is checked first; another feature
+/// (a queued transcription, the comparison lab) may have replaced it in between.
+pub async fn ensure_model_loaded(
+    app_handle: &tauri::AppHandle,
+    model_path: &str,
+    unload_timeout_minutes: u32,
+    gpu_device: Option<i32>,
+    no_gpu: bool,
+) -> CommandResult<()> {
+    {
+        let state: State<'_, Mutex<ServerState>> = app_handle.state();
+        let guard = state.lock().await;
+        if guard.process.as_ref().and_then(|process| process.loaded_model()) == Some(model_path) {
+            return Ok(());
+        }
+    }
+    load_model_impl(
+        app_handle.clone(),
+        model_path.to_string(),
+        gpu_device,
+        unload_timeout_minutes,
+        Some(no_gpu),
+    )
+    .await?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn get_gpu_devices(app_handle: tauri::AppHandle) -> CommandResult<Vec<crate::server::GpuDevice>> {
     let binary_path = resolve_server_binary(&app_handle)?;

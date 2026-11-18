@@ -17,6 +17,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { readMeetingIndex } from '~/lib/meeting-store'
+import { TRANSCRIPTS_CHANGED_EVENT } from '~/lib/transcripts-store'
 import { usePreferenceProvider } from '~/providers/preference'
 import { Button } from '~/components/ui/button'
 import ResummarizeDialog from '~/components/resummarize-dialog'
@@ -258,6 +259,18 @@ export default function TranscriptToolbar({
 		return () => {
 			cancelled = true
 		}
+	}, [meetingFolder])
+	// The video is muxed and moved in after the project already exists, so the index gains its
+	// path a moment later. Re-read it when the store says something changed.
+	useEffect(() => {
+		if (!meetingFolder) return
+		const refresh = () => {
+			void readMeetingIndex(meetingFolder)
+				.then((index) => setVideoPath(index?.videoPath ?? null))
+				.catch(() => undefined)
+		}
+		window.addEventListener(TRANSCRIPTS_CHANGED_EVENT, refresh)
+		return () => window.removeEventListener(TRANSCRIPTS_CHANGED_EVENT, refresh)
 	}, [meetingFolder])
 	const autoExport = preference.autoExport
 	const exportOptions = preference.exportOptions

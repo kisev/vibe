@@ -1,5 +1,6 @@
 use crate::cmd::audio_capture::{build_input_stream, wav_spec_from_config, StreamHandle, WavWriterHandle};
 use crate::cmd::audio_levels::{level_device_for, LevelMeter};
+use crate::cmd::live::{clear_live_tracks, register_live_tracks, LiveTrackRef, LiveTrackRole};
 use crate::ffmpeg::get_vibe_temp_folder;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SupportedStreamConfig};
@@ -199,6 +200,8 @@ fn reprobe_needed(checking: &AtomicBool, pending: &AtomicBool) -> bool {
 struct LiveTrack {
     name: String,
     path: PathBuf,
+    /// Which side of the call this track captures, for live transcription.
+    role: LiveTrackRole,
     writer: WavWriterHandle,
     samples: Arc<AtomicU64>,
     truncated: Arc<AtomicBool>,
@@ -419,6 +422,11 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
         live_tracks.push(LiveTrack {
             name: audio_device.name.clone(),
             path,
+            role: if audio_device.is_input {
+                LiveTrackRole::Microphone
+            } else {
+                LiveTrackRole::System
+            },
             writer,
             samples,
             truncated,
@@ -430,8 +438,20 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
     if live_tracks.is_empty() {
         return Err(eyre!("No selected audio device could be opened").into());
     }
+    // The live loop reads these very files while they grow; the same list is forgotten as soon
+    // as the recording stops, so a later poll can never read a closed or reused track.
+    register_live_tracks(
+        live_tracks
+            .iter()
+            .map(|track| LiveTrackRef {
+                path: track.path.clone(),
+                role: track.role,
+            })
+            .collect(),
+    );
     let app_handle_clone = app_handle.clone();
     let stop = std::sync::Mutex::new(Some(move || {
+        clear_live_tracks();
         // The reserved slot is released only when the stop closure finishes (or unwinds).
         let _recording_slot = recording_slot;
 

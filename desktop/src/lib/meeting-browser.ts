@@ -231,14 +231,35 @@ export const VIDEO_RECORDING_STATE_EVENT = 'video-recording-state'
 
 export const getVideoCaptureStatus = () => invoke<VideoCaptureStatus>('video_capture_status')
 
+/** One H.264 encoder the settings picker can offer; `available` is probed on this machine. */
+export interface VideoEncoderOption {
+	id: string
+	available: boolean
+}
+
+export const getVideoEncoderOptions = () => invoke<VideoEncoderOption[]>('video_encoder_options')
+
+/** The capture settings persisted under the `recording.video*` config keys. */
+export interface VideoCaptureOptions {
+	codec: string
+	crf: number
+	bitrateKbps: number
+	resolution: 'source' | '1080p' | '720p'
+	frameRate: number
+}
+
 export const getVideoRecordingState = (session: number) => invoke<VideoRecordingState>('video_recording_state', { session })
 
 /** Capture the session's content window locally; nothing leaves the device. */
-export const startVideoRecording = (session: number, options: { projectsPath?: string | null; recordingName?: string | null } = {}) =>
+export const startVideoRecording = (
+	session: number,
+	options: { projectsPath?: string | null; recordingName?: string | null; video?: VideoCaptureOptions } = {},
+) =>
 	invoke<VideoRecordingState>('start_video_recording', {
 		session,
 		projectsPath: options.projectsPath ?? null,
 		recordingName: options.recordingName ?? null,
+		options: options.video ?? null,
 	})
 
 export const stopVideoRecording = (session: number) => invoke<VideoRecordingState>('stop_video_recording', { session })

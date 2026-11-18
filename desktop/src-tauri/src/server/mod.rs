@@ -79,6 +79,8 @@ pub struct ServerProcess {
     exit_status: Option<std::process::ExitStatus>,
     client: reqwest::Client,
     stderr_buf: Arc<Mutex<StderrTail>>,
+    /// The model the sidecar was last asked to load, so a live poll can skip a redundant load.
+    loaded_model: Option<String>,
 }
 
 /// The child's most recent stderr. A crash message is the *last* thing written,

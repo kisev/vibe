@@ -12,7 +12,7 @@ import BrowserWindow from './browser-window'
 const mocks = vi.hoisted(() => ({
 	invoke: vi.fn(),
 	listen: vi.fn(),
-	emit: vi.fn(async () => {}),
+	emit: vi.fn<(event: string, payload?: unknown) => Promise<void>>(async () => {}),
 	listeners: new Map<string, (event: { payload: any }) => void>(),
 	config: new Map<string, unknown>(),
 	readConfig: vi.fn(),
@@ -260,6 +260,7 @@ describe('browser chrome', () => {
 			if (command === 'get_audio_devices') return devices
 			if (command === 'get_browser_policy') return 'strict'
 			if (command === 'browser_blocked_hosts') return []
+			if (command === 'recording_active') return true
 			if (command === 'video_capture_status') return { supported: true, backend: 'x11grab', reason: null }
 			if (command === 'video_recording_state') {
 				return { session: 7, recording: false, startedAt: null, path: null, error: null }
@@ -273,6 +274,9 @@ describe('browser chrome', () => {
 			return undefined
 		})
 		render(<BrowserWindow session={7} />)
+		// The meeting is already recording; the video joins that take.
+		await screen.findByLabelText(m.meetingBarAddress())
+		recordingState({ recording: true, startedAt: Date.now() })
 
 		await userEvent.click(await screen.findByRole('button', { name: m.meetingBrowserRecordVideo() }))
 		await waitFor(() =>
@@ -280,6 +284,7 @@ describe('browser chrome', () => {
 				session: 7,
 				projectsPath: null,
 				recordingName: null,
+				options: { codec: 'libx264', crf: 28, bitrateKbps: 6000, resolution: 'source', frameRate: 30 },
 			}),
 		)
 
@@ -287,6 +292,73 @@ describe('browser chrome', () => {
 		await userEvent.click(stop)
 		await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('stop_video_recording', { session: 7 }))
 		expect(await screen.findByRole('button', { name: m.meetingBrowserRecordVideo() })).toBeDefined()
+	})
+
+	it('starts the meeting audio before the video and stops it with the video', async () => {
+		let audioConfirmed = false
+		mocks.emit.mockImplementation(async (event: string, payload?: unknown) => {
+			// Stand in for the main window's record gate: a start request is confirmed with state.
+			if (event === 'meeting-browser-recording-toggle' && (payload as { stop?: boolean } | undefined)?.stop === false) {
+				audioConfirmed = true
+				recordingState({ recording: true, startedAt: Date.now() })
+			}
+		})
+		mocks.invoke.mockImplementation(async (command: string) => {
+			if (command === 'meeting_browser_session') return session
+			if (command === 'get_audio_devices') return devices
+			if (command === 'get_browser_policy') return 'strict'
+			if (command === 'browser_blocked_hosts') return []
+			if (command === 'recording_active') return audioConfirmed
+			if (command === 'video_capture_status') return { supported: true, backend: 'x11grab', reason: null }
+			if (command === 'video_recording_state') return { session: 7, recording: false, startedAt: null, path: null, error: null }
+			if (command === 'start_video_recording') {
+				// The capture is only allowed once the recorder has confirmed the audio take.
+				expect(audioConfirmed).toBe(true)
+				return { session: 7, recording: true, startedAt: 1_700_000_000_000, path: '/projects/Video.mp4', error: null }
+			}
+			if (command === 'stop_video_recording') {
+				return { session: 7, recording: false, startedAt: 1_700_000_000_000, path: '/projects/Video.mp4', error: null }
+			}
+			return undefined
+		})
+		render(<BrowserWindow session={7} />)
+		await screen.findByLabelText(m.meetingBarAddress())
+
+		await userEvent.click(await screen.findByRole('button', { name: m.meetingBrowserRecordVideo() }))
+		await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('start_video_recording', expect.anything()))
+		expect(mocks.emit).toHaveBeenCalledWith('meeting-browser-recording-toggle', { stop: false })
+		// The audio button and the level indicator are on, because the recorder really runs.
+		expect(await screen.findByRole('button', { name: m.meetingBrowserStop() })).toBeDefined()
+		expect(screen.getByRole('timer')).toBeDefined()
+
+		await userEvent.click(screen.getByRole('button', { name: m.meetingBrowserStopVideo() }))
+		// The audio take existed only for this video, so stopping the video saves the meeting.
+		await waitFor(() =>
+			expect(mocks.emit).toHaveBeenCalledWith('meeting-browser-recording-toggle', { stop: true }),
+		)
+	})
+
+	it('refuses the video when the meeting audio cannot start', async () => {
+		mocks.emit.mockImplementation(async (event: string, payload?: unknown) => {
+			if (event === 'meeting-browser-recording-toggle' && (payload as { stop?: boolean } | undefined)?.stop === false) {
+				act(() => mocks.listeners.get(RECORDING_START_FAILED_EVENT)?.({ payload: undefined }))
+			}
+		})
+		mocks.invoke.mockImplementation(async (command: string) => {
+			if (command === 'meeting_browser_session') return session
+			if (command === 'get_audio_devices') return devices
+			if (command === 'get_browser_policy') return 'strict'
+			if (command === 'browser_blocked_hosts') return []
+			if (command === 'recording_active') return false
+			return undefined
+		})
+		render(<BrowserWindow session={7} />)
+		await screen.findByLabelText(m.meetingBarAddress())
+
+		await userEvent.click(await screen.findByRole('button', { name: m.meetingBrowserRecordVideo() }))
+
+		expect(await screen.findByText(m.meetingBrowserVideoNeedsAudio())).toBeTruthy()
+		expect(mocks.invoke).not.toHaveBeenCalledWith('start_video_recording', expect.anything())
 	})
 
 	it('mirrors a video capture started or stopped elsewhere', async () => {

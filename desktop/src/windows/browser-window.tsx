@@ -9,7 +9,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ArrowLeft, ArrowRight, ExternalLink, Mic, RotateCw, ShieldAlert, Square, Video, X } from 'lucide-react'
-import { toast } from 'sonner'
 import RecordingIndicator from '~/components/recording-feedback'
 import { RECORDING_START_FAILED_EVENT } from '~/components/meeting-browser-record-gate'
 import { Button } from '~/components/ui/button'
@@ -53,6 +52,14 @@ import {
 } from '~/lib/meeting-browser'
 import { m } from '~/paraglide/messages.js'
 import { getLocale, getTextDirection, isLocale, setLocale } from '~/paraglide/runtime.js'
+import {
+	DEFAULT_VIDEO_BITRATE_KBPS,
+	DEFAULT_VIDEO_CODEC,
+	DEFAULT_VIDEO_CRF,
+	DEFAULT_VIDEO_FRAME_RATE,
+	DEFAULT_VIDEO_RESOLUTION,
+	type VideoResolution,
+} from '~/lib/config'
 import { CONFIG_KEYS } from '~/lib/config-keys'
 import { usePersisted } from '~/lib/config-store'
 import { cn } from '~/lib/style'
@@ -69,6 +76,8 @@ function chromeHeight(name: string, fallback: number): number {
 }
 const TOOLBAR_HEIGHT = chromeHeight('toolbar', 104)
 const BLOCKED_LIST_HEIGHT = chromeHeight('blocked', 200)
+/** How long the chrome waits for the main window to confirm the audio recording started. */
+const AUDIO_START_TIMEOUT = 30_000
 
 /** A native option cannot use a component, so "none" and the absent pin get their copy here. */
 function entryLabel(entry: DeviceMenuEntry): string {
@@ -208,6 +217,14 @@ export default function BrowserWindow({ session }: { session: number }) {
 	const [video, setVideo] = useState<VideoRecordingState | null>(null)
 	/** The projects folder the MP4 lands in; the Rust side has the same default when null. */
 	const [projectsPath] = usePersisted<string | null>(CONFIG_KEYS.projectsPath, null)
+	/** Capture settings shared with Settings → Recording; Rust validates and applies them. */
+	const [videoCodec] = usePersisted<string>(CONFIG_KEYS.videoCodec, DEFAULT_VIDEO_CODEC)
+	const [videoCrf] = usePersisted<number>(CONFIG_KEYS.videoCrf, DEFAULT_VIDEO_CRF)
+	const [videoBitrate] = usePersisted<number>(CONFIG_KEYS.videoBitrate, DEFAULT_VIDEO_BITRATE_KBPS)
+	const [videoResolution] = usePersisted<VideoResolution>(CONFIG_KEYS.videoResolution, DEFAULT_VIDEO_RESOLUTION)
+	const [videoFrameRate] = usePersisted<number>(CONFIG_KEYS.videoFrameRate, DEFAULT_VIDEO_FRAME_RATE)
+	/** True when the running audio take was started by the video action, so stopping video ends it. */
+	const audioStartedByVideo = useRef(false)
 	const videoAvailable = videoStatus?.supported !== false
 
 	/** Hidden with no hosts to show, or when the policy leaves resources unfiltered. */
@@ -292,6 +309,8 @@ export default function BrowserWindow({ session }: { session: number }) {
 		listen<RecordingStatePayload>(RECORDING_STATE_EVENT, (event) => {
 			setRecording(event.payload.recording)
 			setRecordingStartedAt(event.payload.recording ? (event.payload.startedAt ?? Date.now()) : null)
+			// The audio take ended (from this bar or elsewhere); the next one is not ours to stop.
+			if (!event.payload.recording) audioStartedByVideo.current = false
 			if (event.payload.sources?.length) setRecordingSources(event.payload.sources)
 			// Several surfaces report the same run. One that did not resolve its devices omits the
 			// fields, so an absent report keeps what a surface that did know already said.
@@ -348,19 +367,86 @@ export default function BrowserWindow({ session }: { session: number }) {
 		}
 	}, [session])
 
+	/**
+	 * Ask the main window to start the meeting's audio recording and wait for its answer. The gate
+	 * reports success by making the recorder active, which is polled; a refusal arrives as
+	 * RECORDING_START_FAILED_EVENT, and a missing main window is the timeout. Polling (rather
+	 * than a second state listener) also survives a state event lost to a busy window.
+	 */
+	function requestAudioStart(): Promise<boolean> {
+		return new Promise((resolve) => {
+			let settled = false
+			const unlisteners: (() => void)[] = []
+			let timer: number | undefined
+			let poll: number | undefined
+			const finish = (started: boolean) => {
+				if (settled) return
+				settled = true
+				if (timer !== undefined) window.clearTimeout(timer)
+				if (poll !== undefined) window.clearInterval(poll)
+				for (const unlisten of unlisteners) unlisten()
+				resolve(started)
+			}
+			const track = (pending: Promise<() => void>) => {
+				void pending.then((unlisten) => (settled ? unlisten() : unlisteners.push(unlisten)))
+			}
+			track(listen(RECORDING_START_FAILED_EVENT, () => finish(false)))
+			timer = window.setTimeout(() => finish(false), AUDIO_START_TIMEOUT)
+			poll = window.setInterval(() => {
+				void isRecordingActive()
+					.then((active) => active && finish(true))
+					.catch(() => undefined)
+			}, 150)
+			void emit(RECORDING_TOGGLE_EVENT, { stop: false }).catch(() => finish(false))
+		})
+	}
+
 	/** Start or stop the content-window capture; the returned state also arrives as an event. */
 	async function toggleVideo() {
 		await run(async () => {
-			const wasRecording = Boolean(video?.recording)
-			const next = video?.recording
-				? await stopVideoRecording(session)
-				: await startVideoRecording(session, { projectsPath })
-			if (next) setVideo(next)
-			if (next?.error) setError(m.meetingBrowserVideoFailed({ reason: next.error }))
-			// A video stopped outside a meeting recording has no audio to mux; say so rather than
-			// leaving the person with a silent file and no explanation.
-			if (wasRecording && next && !next.recording && !next.error && !recording && next.path) {
-				toast.info(m.videoRecordedWithoutAudio(), { description: next.path, position: 'bottom-right' })
+			if (video?.recording) {
+				const next = await stopVideoRecording(session)
+				setVideo(next)
+				if (next?.error) setError(m.meetingBrowserVideoFailed({ reason: next.error }))
+				// The audio take exists only because this action started it, so stopping video ends
+				// it and the meeting is saved. A recording the person already had keeps running.
+				if (audioStartedByVideo.current) {
+					audioStartedByVideo.current = false
+					await emit(RECORDING_TOGGLE_EVENT, { stop: true })
+				}
+				return
+			}
+
+			// Video always carries the meeting audio. Start it first, with the configured devices,
+			// and refuse the video if the recorder cannot start.
+			if (!(await isRecordingActive())) {
+				const started = await requestAudioStart()
+				if (!started) {
+					setError(m.meetingBrowserVideoNeedsAudio())
+					return
+				}
+				audioStartedByVideo.current = true
+			}
+			try {
+				const next = await startVideoRecording(session, {
+					projectsPath,
+					video: {
+						codec: videoCodec,
+						crf: videoCrf,
+						bitrateKbps: videoBitrate,
+						resolution: videoResolution,
+						frameRate: videoFrameRate,
+					},
+				})
+				if (next) setVideo(next)
+				if (next?.error) setError(m.meetingBrowserVideoFailed({ reason: next.error }))
+			} catch (reason) {
+				// The audio started for this video; without the picture it has no meeting to join.
+				if (audioStartedByVideo.current) {
+					audioStartedByVideo.current = false
+					await emit(RECORDING_TOGGLE_EVENT, { stop: true }).catch(() => undefined)
+				}
+				throw reason
 			}
 		})
 	}
@@ -576,7 +662,7 @@ export default function BrowserWindow({ session }: { session: number }) {
 							{m.meetingBrowserRecord()}
 						</Button>
 					)}
-					{/* Video can run with the audio recorder or on its own: the window picture is captured locally and the MP4 lands in the projects folder. */}
+					{/* Video always records the meeting audio: the bar starts the audio take first, so the MP4 carries sound and the audio controls stay in step with it. */}
 					<Button
 						size="sm"
 						variant={video?.recording ? 'secondary' : 'outline'}

@@ -1,10 +1,13 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useState } from 'react'
-import { Check, ChevronRight, Copy, ExternalLink } from 'lucide-react'
+import { Check, ChevronRight, Copy, Download, ExternalLink } from 'lucide-react'
 import { siOllama } from 'simple-icons'
+import { toast } from 'sonner'
 import { OPENAI_PATH } from '~/components/brand-glyph'
 import { m } from '~/paraglide/messages.js'
 import { assistantSetupIssue, defaultModel, isLocalEndpoint, type AiPlatform, type AiSettings, type AssistantSetupIssue } from '~/lib/ai'
+import { errorMessage } from '~/lib/errors'
+import { downloadStreamingModel, useStreamingModel } from '~/lib/streaming-model'
 import NumberField from '~/components/number-field'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
@@ -111,12 +114,52 @@ function AssistantSettingsGroup({ vm }: { vm: SettingsViewModel }) {
 	const set = (patch: Partial<AiSettings['assistant']>) => setAi({ ...ai, assistant: { ...settings, ...patch } })
 	const issue = assistantSetupIssue(ai.connection)
 	const test = vm.assistantTest
+	const streaming = useStreamingModel()
+	const readyModel = streaming.state.status === 'ready' ? streaming.state : null
+	const streamingReady = readyModel !== null
+	const missingModel = streaming.state.status === 'missing' ? streaming.state.model : null
+	const [downloading, setDownloading] = useState(false)
+
+	async function downloadLiveModel() {
+		if (!missingModel) return
+		setDownloading(true)
+		try {
+			const path = await downloadStreamingModel(missingModel)
+			if (path) {
+				toast.success(m.downloadComplete())
+				// The gate flips as soon as the file passes its integrity check, without a restart.
+				await streaming.refresh()
+			}
+		} catch (error) {
+			console.error('failed to download the live model:', error)
+			toast.error(errorMessage(error))
+		} finally {
+			setDownloading(false)
+		}
+	}
+
+	const liveModelDescription = readyModel
+		? m.assistantLiveModelReady({ model: readyModel.displayName })
+		: streaming.state.status === 'missing'
+			? missingModel
+				? m.assistantLiveModelMissing({ model: missingModel.name })
+				: m.assistantLiveModelUnavailable()
+			: m.assistantCheckingModel()
 
 	return (
 		<SettingsGroup title={m.assistantSettingsTitle()} description={m.assistantSettingsInfo()}>
-			<SettingsRow label={m.assistantEnable()} description={m.assistantUsesConnection()}>
-				<Switch checked={settings.enabled} onCheckedChange={(enabled) => set({ enabled })} />
+			<SettingsRow label={m.assistantEnable()} description={liveModelDescription}>
+				{streaming.state.status === 'missing' && missingModel && (
+					<Button variant="outline" size="sm" className="rounded-lg" onClick={() => void downloadLiveModel()} disabled={downloading}>
+						{downloading ? <Spinner className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
+						{m.downloadModel()}
+					</Button>
+				)}
+				<Switch checked={streamingReady && settings.enabled} disabled={!streamingReady} onCheckedChange={(enabled) => set({ enabled })} />
 			</SettingsRow>
+			<SettingsNote>
+				<span className="italic">{m.assistantLiveModelInfo()}</span>
+			</SettingsNote>
 
 			<SettingsRow label={m.assistantMaxRequests()} description={m.assistantMaxRequestsInfo()}>
 				<NumberField

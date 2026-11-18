@@ -292,6 +292,14 @@ export const meetingHandlers: CommandHandlerMap = {
 
 	video_capture_status: () => ({ supported: true, backend: 'mock', reason: null }),
 
+	// The mock has no ffmpeg to probe, so the software encoder is the one it offers.
+	video_encoder_options: () => [
+		{ id: 'libx264', available: true },
+		{ id: 'h264_nvenc', available: false },
+		{ id: 'h264_qsv', available: false },
+		{ id: 'h264_amf', available: false },
+	],
+
 	video_recording_state: (args) => videoState(Number(args.session)),
 
 	start_video_recording: (args) => {

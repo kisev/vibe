@@ -285,6 +285,7 @@ impl ServerProcess {
             exit_status: None,
             client: build_client()?,
             stderr_buf,
+            loaded_model: None,
         })
     }
 
@@ -294,6 +295,11 @@ impl ServerProcess {
 
     pub fn client(&self) -> reqwest::Client {
         self.client.clone()
+    }
+
+    /// The model this child was last asked to load; None until the first successful load.
+    pub fn loaded_model(&self) -> Option<&str> {
+        self.loaded_model.as_deref()
     }
 
     /// `try_wait` reports the status exactly once and then forgets it, so the
@@ -400,6 +406,7 @@ impl ServerProcess {
                         .ok()
                         .and_then(|body| body.residency);
                     tracing::debug!("vibe-server model loaded: {path}");
+                    self.loaded_model = Some(path.to_string());
                     return Ok(residency);
                 }
                 Ok(response) => {

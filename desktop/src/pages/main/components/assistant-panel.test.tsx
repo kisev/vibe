@@ -4,6 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EMPTY_ASSISTANT_STATE } from '~/lib/live-assistant'
+import { EMPTY_LIVE_TRANSCRIPT_STATE } from '~/lib/live-transcript'
 import { AssistantPanel, type AssistantPanelProps } from './assistant-panel'
 
 function props(patch: Partial<AssistantPanelProps> = {}): AssistantPanelProps {
@@ -13,6 +14,14 @@ function props(patch: Partial<AssistantPanelProps> = {}): AssistantPanelProps {
 		state: { ...EMPTY_ASSISTANT_STATE, status: 'waiting' },
 		providerName: 'llama3',
 		issue: null,
+		liveModel: {
+			status: 'ready',
+			model: { id: 'nemotron-3.5-asr-streaming-0.6b', name: 'Nemotron Streaming 3.5' },
+			quant: 'Q8_0',
+			path: '/models/nemotron.gguf',
+			displayName: 'Nemotron Streaming 3.5 · Q8_0',
+		} as AssistantPanelProps['liveModel'],
+		liveTranscript: EMPTY_LIVE_TRANSCRIPT_STATE,
 		recording: true,
 		microphone: true,
 		systemAudio: true,
@@ -58,9 +67,11 @@ describe('the assistant dock', () => {
 				{...props({
 					state: {
 						status: 'ready',
-						hint: { topic: 'the release date', replies: ['ask who owns the migration', 'offer Friday'] },
+						hint: { topic: 'the release date', replies: ['ask who owns the migration', 'offer Friday'], question: false },
 						error: null,
 						refreshedAt: new Date('2026-01-01T10:12:00Z').getTime(),
+						lastSpeechAt: new Date('2026-01-01T10:11:40Z').getTime(),
+						questionPending: false,
 						requests: 4,
 					},
 				})}
@@ -80,9 +91,11 @@ describe('the assistant dock', () => {
 				{...props({
 					state: {
 						status: 'error',
-						hint: { topic: 'the release date', replies: ['offer Friday'] },
+						hint: { topic: 'the release date', replies: ['offer Friday'], question: false },
 						error: 'provider unreachable',
 						refreshedAt: 1,
+						lastSpeechAt: null,
+						questionPending: false,
 						requests: 2,
 					},
 				})}
@@ -106,6 +119,58 @@ describe('the assistant dock', () => {
 	it('does not guess about sides for a recording another surface started', () => {
 		render(<AssistantPanel {...props({ sidesKnown: false, systemAudio: false })} />)
 		expect(screen.queryByText(/Select a system-audio output/)).toBeNull()
+	})
+
+	it('marks a hint as answering a question addressed to the person', () => {
+		render(
+			<AssistantPanel
+				{...props({
+					state: {
+						...EMPTY_ASSISTANT_STATE,
+						status: 'ready',
+						hint: { topic: 'the deck', replies: ['say you will send it'], question: true },
+						refreshedAt: 1,
+					},
+				})}
+			/>,
+		)
+		expect(screen.getByText('Answering a question for you')).toBeTruthy()
+	})
+
+	it('disables the toggle and explains the missing streaming model', async () => {
+		const onOpenSettings = vi.fn()
+		render(
+			<AssistantPanel
+				{...props({
+					liveModel: { status: 'missing', model: { id: 'nemotron-3.5-asr-streaming-0.6b', name: 'Nemotron Streaming 3.5' } } as AssistantPanelProps['liveModel'],
+					onOpenSettings,
+				})}
+			/>,
+		)
+		const box = screen.getByRole('complementary')
+		expect(box.textContent).toContain('Nemotron Streaming 3.5')
+		expect(box.textContent).toContain('stays off')
+		const toggle = screen.getByRole('switch', { name: /Live hints/ })
+		expect((toggle as HTMLButtonElement).disabled).toBe(true)
+		await userEvent.setup().click(screen.getByRole('button', { name: /Open AI settings/ }))
+		expect(onOpenSettings).toHaveBeenCalled()
+	})
+
+	it('shows the last committed speech time even before a hint exists', () => {
+		render(<AssistantPanel {...props({ state: { ...EMPTY_ASSISTANT_STATE, status: 'waiting', lastSpeechAt: new Date('2026-01-01T10:00:30Z').getTime() } })} />)
+		expect(screen.getByText(/Last speech/)).toBeTruthy()
+	})
+
+	it('reports a live transcription failure while the recording continues', () => {
+		render(
+			<AssistantPanel
+				{...props({
+					liveTranscript: { ...EMPTY_LIVE_TRANSCRIPT_STATE, status: 'error', error: 'the model is not loaded' },
+				})}
+			/>,
+		)
+		expect(screen.getByText(/Live transcription is unavailable/)).toBeTruthy()
+		expect(screen.getByText(/the model is not loaded/)).toBeTruthy()
 	})
 
 	it('collapses to its header', () => {

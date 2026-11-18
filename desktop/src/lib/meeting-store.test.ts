@@ -391,4 +391,14 @@ describe('meeting video', () => {
 		expect(await attachMeetingVideo(saved.meetingFolder, '/projects/missing.mp4')).toBeNull()
 		expect((await readMeetingIndex(saved.meetingFolder))?.videoPath).toBeUndefined()
 	})
+
+	it('refuses the projects root so the caller cannot leave the video there', async () => {
+		await savedMeeting()
+		disk.files.set('/projects/Video 1.mp4', new Uint8Array([9, 9]))
+
+		// The projects root has no meeting index: passing it must fail loudly rather than record a
+		// path outside a meeting, which is exactly the defect the caller had.
+		expect(await attachMeetingVideo('/projects', '/projects/Video 1.mp4')).toBeNull()
+		expect(disk.files.has('/projects/Video 1.mp4')).toBe(true)
+	})
 })

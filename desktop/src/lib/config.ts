@@ -127,6 +127,16 @@ export function ytDlpDownloadUrl(version: string, key: string): string {
 
 export const videoExtensions = ['mp4', 'mkv', 'avi', 'mov', 'wmv', 'webm', 'mxf']
 export const audioExtensions = ['mp3', 'wav', 'aac', 'flac', 'oga', 'ogg', 'opic', 'opus', 'm4a', 'm4b', 'wma']
+
+/** Meeting video defaults: the software encoder at source size and CRF 28. */
+export const DEFAULT_VIDEO_CODEC = 'libx264'
+export const DEFAULT_VIDEO_CRF = 28
+export const DEFAULT_VIDEO_BITRATE_KBPS = 6_000
+export const DEFAULT_VIDEO_FRAME_RATE = 30
+export type VideoResolution = 'source' | '1080p' | '720p'
+export const DEFAULT_VIDEO_RESOLUTION: VideoResolution = 'source'
+export const VIDEO_RESOLUTIONS: VideoResolution[] = ['source', '1080p', '720p']
+export const VIDEO_FRAME_RATES = [15, 30, 60] as const
 export const themes = ['light', 'dark']
 export const defaultAutoSummarizeOnFinish = false
 

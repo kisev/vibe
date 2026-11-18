@@ -53,7 +53,8 @@ const mocks = vi.hoisted(() => {
 		link: {},
 		emit: vi.fn<(name: string, payload: unknown) => Promise<void>>(async () => {}),
 		invoke: vi.fn(async () => undefined),
-		saveTranscript: vi.fn(async () => null),
+		saveTranscript: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => null),
+		attachMeetingVideo: vi.fn(async () => '/projects/Meeting/video.mp4'),
 		isComparisonClipPending: vi.fn(() => false),
 		toastWarning: vi.fn(),
 		errorState: { setState: vi.fn() },
@@ -85,8 +86,13 @@ vi.mock('~/lib/model', () => ({
 vi.mock('~/lib/project-name', () => ({ autoProjectName: (name: string) => name }))
 vi.mock('~/lib/transcripts-store', () => ({
 	notifyTranscriptsChanged: vi.fn(),
+	readTranscript: vi.fn(async () => null),
 	saveTranscript: mocks.saveTranscript,
 	TRANSCRIPT_VERSION: 1,
+}))
+vi.mock('~/lib/meeting-store', () => ({
+	ensureMeeting: vi.fn(async () => null),
+	attachMeetingVideo: mocks.attachMeetingVideo,
 }))
 vi.mock('~/lib/use-confirm-exit', () => ({ useConfirmExit: vi.fn() }))
 vi.mock('~/lib/meeting-browser', () => ({ RECORDING_STATE_EVENT: 'recording-state', VIDEO_RECORDING_STATE_EVENT: 'video-recording-state' }))
@@ -114,6 +120,7 @@ beforeEach(() => {
 	mocks.recording.adoptRecording.mockClear()
 	mocks.recording.setIsRecording.mockClear()
 	mocks.saveTranscript.mockReset().mockResolvedValue(null)
+	mocks.attachMeetingVideo.mockReset().mockResolvedValue('/projects/Meeting/video.mp4')
 	mocks.isComparisonClipPending.mockReset().mockReturnValue(false)
 	mocks.toastWarning.mockClear()
 })
@@ -172,5 +179,76 @@ describe('recording state ownership', () => {
 		act(() => mocks.listeners.get('record_device_lost')?.({ payload: { name: 'USB Mic' } }))
 
 		expect(mocks.toastWarning).toHaveBeenCalledWith(expect.stringContaining('USB Mic'), expect.anything())
+	})
+})
+
+describe('video finished with an audio recording', () => {
+	const saved = {
+		recordPath: '/projects/Meeting/transcripts/v.vibe.json',
+		mediaPath: '/projects/Meeting/audio.wav',
+		meetingFolder: '/projects/Meeting',
+		meetingId: 'meeting-1',
+		variantId: 'v',
+	}
+
+	async function ready() {
+		renderProvider()
+		await waitFor(() => expect(mocks.listeners.has('record_finish')).toBe(true))
+		mocks.saveTranscript.mockResolvedValue(saved)
+	}
+
+	function videoState(recording: boolean, path: string | null) {
+		act(() =>
+			mocks.listeners.get('video-recording-state')?.({
+				payload: { session: 7, recording, startedAt: recording ? 1_700_000_000_000 : null, path, error: null },
+			}),
+		)
+	}
+
+	it('muxes and files the video when it stops after the recording was saved', async () => {
+		await ready()
+		videoState(true, '/projects/Video.mp4')
+
+		const finished = mocks.listeners.get('record_finish')!({ payload: { path: '/tmp/take.wav', name: 'take.wav' } })
+		// The capture's own stop lands only after the meeting folder exists.
+		videoState(false, '/projects/Video.mp4')
+		await act(async () => {
+			await finished
+		})
+
+		expect(mocks.invoke).toHaveBeenCalledWith('mux_video_audio', {
+			videoPath: '/projects/Video.mp4',
+			audioPath: '/projects/Meeting/audio.wav',
+		})
+		await waitFor(() => expect(mocks.attachMeetingVideo).toHaveBeenCalledWith('/projects/Meeting', '/projects/Video.mp4'))
+	})
+
+	it('muxes and files the video when it stopped before the recording was saved', async () => {
+		await ready()
+		// No capture-start event: the stop alone carries the path, and the save arrives second.
+		videoState(false, '/projects/Video.mp4')
+
+		await act(async () => {
+			await mocks.listeners.get('record_finish')!({ payload: { path: '/tmp/take.wav', name: 'take.wav' } })
+		})
+
+		expect(mocks.invoke).toHaveBeenCalledWith('mux_video_audio', {
+			videoPath: '/projects/Video.mp4',
+			audioPath: '/projects/Meeting/audio.wav',
+		})
+		await waitFor(() => expect(mocks.attachMeetingVideo).toHaveBeenCalledWith('/projects/Meeting', '/projects/Video.mp4'))
+	})
+
+	it('still files the video and says so when the audio could not be muxed', async () => {
+		await ready()
+		mocks.invoke.mockRejectedValue(new Error('no audio stream'))
+		videoState(false, '/projects/Video.mp4')
+
+		await act(async () => {
+			await mocks.listeners.get('record_finish')!({ payload: { path: '/tmp/take.wav', name: 'take.wav' } })
+		})
+
+		await waitFor(() => expect(mocks.attachMeetingVideo).toHaveBeenCalledWith('/projects/Meeting', '/projects/Video.mp4'))
+		expect(mocks.toastWarning).toHaveBeenCalled()
 	})
 })

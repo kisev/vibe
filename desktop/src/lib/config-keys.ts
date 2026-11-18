@@ -73,6 +73,18 @@ export const CONFIG_KEYS = {
 	longSilenceMinutes: 'recording.longSilenceMinutes',
 	autoTranscribeAfterRecording: 'recording.autoTranscribeAfterRecording',
 
+	// Meeting video recording from the browser chrome
+	/** `libx264` or one of the hardware encoders the machine supports. */
+	videoCodec: 'recording.videoCodec',
+	/** Constant-rate factor for the software encoder. */
+	videoCrf: 'recording.videoCrf',
+	/** Target bitrate in kbps for a hardware encoder. */
+	videoBitrate: 'recording.videoBitrate',
+	/** `source`, `1080p` or `720p`. */
+	videoResolution: 'recording.videoResolution',
+	/** 15, 30 or 60. */
+	videoFrameRate: 'recording.videoFrameRate',
+
 	// Reading the transcript
 	textAreaDirection: 'transcript.textDirection',
 	textSize: 'transcript.textSize',

@@ -7,6 +7,8 @@ import { Button } from '~/components/ui/button'
 import { Spinner } from '~/components/ui/spinner'
 import { Switch } from '~/components/ui/switch'
 import { type AssistantHint, type LiveAssistantState } from '~/lib/live-assistant'
+import { type LiveTranscriptState } from '~/lib/live-transcript'
+import type { StreamingModelState } from '~/lib/streaming-model'
 import { usePreferenceProvider } from '~/providers/preference'
 import { useSession } from '../session'
 import { useLiveAssistant } from '../hooks/use-live-assistant'
@@ -22,6 +24,11 @@ function formatTime(ms: number): string {
 function HintBlock({ hint }: { hint: AssistantHint }) {
 	return (
 		<div className="space-y-3">
+			{hint.question && (
+				<p className="rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-[11px] font-medium text-foreground">
+					{m.assistantQuestionHint()}
+				</p>
+			)}
 			<div className="space-y-1">
 				<p className="text-[10px] font-medium tracking-[0.08em] text-muted-foreground uppercase">{m.assistantHintTopic()}</p>
 				<p className="text-[13px] leading-snug font-medium text-foreground">{hint.topic}</p>
@@ -48,6 +55,10 @@ export interface AssistantPanelProps {
 	state: LiveAssistantState
 	providerName: string
 	issue: AssistantSetupIssue
+	/** The streaming speech model the live loop needs; missing means the assistant stays off. */
+	liveModel: StreamingModelState
+	/** The loop's own state, for a quiet failure line while a recording runs. */
+	liveTranscript: LiveTranscriptState
 	recording: boolean
 	microphone: boolean
 	systemAudio: boolean
@@ -64,6 +75,8 @@ export function AssistantPanel({
 	state,
 	providerName,
 	issue,
+	liveModel,
+	liveTranscript,
 	recording,
 	microphone,
 	systemAudio,
@@ -74,6 +87,9 @@ export function AssistantPanel({
 }: AssistantPanelProps) {
 	const issueLabel = issue === 'model' ? m.assistantIssueModel() : issue === 'baseUrl' ? m.assistantIssueBaseUrl() : ''
 	const hint = state.hint
+	// Enabling live hints without a streaming model would only produce a silent panel.
+	const liveModelReady = liveModel.status === 'ready'
+	const missingModel = liveModel.status === 'missing' ? liveModel.model : null
 
 	return (
 		<aside
@@ -82,7 +98,12 @@ export function AssistantPanel({
 			<header className="flex items-center gap-2 border-b border-border/50 px-3 py-2">
 				<Sparkles className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
 				<span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{m.assistantPanelTitle()}</span>
-				<Switch checked={enabled} onCheckedChange={onEnabledChange} aria-label={m.assistantEnable()} />
+				<Switch
+					checked={enabled && liveModelReady}
+					disabled={!liveModelReady}
+					onCheckedChange={onEnabledChange}
+					aria-label={m.assistantEnable()}
+				/>
 				<button
 					type="button"
 					aria-label={open ? m.assistantCollapse() : m.assistantExpand()}
@@ -108,6 +129,21 @@ export function AssistantPanel({
 								{m.assistantOpenSettings()}
 							</Button>
 						</div>
+					) : !liveModelReady ? (
+						<div className="space-y-2">
+							<p className="text-[13px] font-medium text-foreground">{m.assistantLiveModelTitle()}</p>
+							<p className="text-[11px] text-muted-foreground">
+								{liveModel.status === 'checking'
+									? m.assistantCheckingModel()
+									: missingModel
+										? m.assistantLiveModelMissing({ model: missingModel.name })
+										: m.assistantLiveModelUnavailable()}
+							</p>
+							<Button size="sm" variant="outline" className="h-8 rounded-lg" onClick={onOpenSettings}>
+								<Settings2 className="h-3.5 w-3.5" />
+								{m.assistantOpenSettings()}
+							</Button>
+						</div>
 					) : (
 						<>
 							{recording && sidesKnown && !microphone && (
@@ -121,12 +157,23 @@ export function AssistantPanel({
 								</p>
 							)}
 
+							{recording && liveTranscript.status === 'error' && liveTranscript.error && (
+								<p className="rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
+									{m.assistantLiveError({ error: liveTranscript.error })}
+								</p>
+							)}
+
 							{hint ? <HintBlock hint={hint} /> : null}
 
 							{state.status === 'loading' && (
 								<p className="flex items-center gap-2 text-[11px] text-muted-foreground">
 									<Spinner className="h-3 w-3" />
 									{m.assistantLoading()}
+								</p>
+							)}
+							{state.questionPending && state.status !== 'ready' && (
+								<p className="rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-[11px] font-medium text-foreground">
+									{m.assistantQuestionPending()}
 								</p>
 							)}
 							{state.status === 'waiting' && !hint && <p className="text-[11px] text-muted-foreground">{m.assistantWaiting()}</p>}
@@ -144,12 +191,15 @@ export function AssistantPanel({
 									{m.assistantUpdated({ time: formatTime(state.refreshedAt), provider: providerName })}
 								</p>
 							)}
+							{state.lastSpeechAt !== null && (
+								<p className="text-[10px] text-muted-foreground">{m.assistantLastSpeech({ time: formatTime(state.lastSpeechAt) })}</p>
+							)}
 						</>
 					)}
 				</div>
 			)}
 
-			{enabled && !issue && (
+			{enabled && liveModelReady && !issue && (
 				<footer className="border-t border-border/50 px-3 py-2">
 					<p className="text-[10px] leading-snug text-muted-foreground">{m.assistantLocalDisclosure({ provider: providerName })}</p>
 				</footer>
@@ -173,8 +223,11 @@ export default function AssistantDock() {
 		: transcribingRecording && activeJob
 			? `job:${activeJob.id}`
 			: null
+	// The meeting title is context for the hint; during a recording the project does not exist yet.
+	const meetingName =
+		activeJob?.meeting?.name ?? session.queue.selectedJob?.meeting?.name ?? (session.recording.isRecording ? session.recording.recordingName || null : null)
 	const [open, setOpen] = useState(true)
-	const live = useLiveAssistant(active, sessionKey)
+	const live = useLiveAssistant(active, sessionKey, meetingName, session.queue.running)
 	if (!active) return null
 
 	const recording = session.recording
@@ -186,6 +239,8 @@ export default function AssistantDock() {
 			state={live.state}
 			providerName={live.providerName}
 			issue={live.issue}
+			liveModel={live.liveModel}
+			liveTranscript={live.liveTranscript}
 			recording={recording.isRecording}
 			microphone={recording.inputDevices.length > 0}
 			systemAudio={recording.outputDevices.length > 0}

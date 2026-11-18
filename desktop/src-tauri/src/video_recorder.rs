@@ -14,7 +14,7 @@
 
 use crate::config::{DOCUMENTS_SUBFOLDER, STORE_FILENAME};
 use once_cell::sync::Lazy;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -29,9 +29,163 @@ use tauri_plugin_store::StoreExt;
 pub const STATE_EVENT: &str = "video-recording-state";
 /// The projects folder key (same string as the frontend's `CONFIG_KEYS.projectsPath`).
 const PROJECTS_KEY: &str = "transcription.projectsPath";
-const FRAME_RATE: u32 = 15;
+/// Defaults match the recording the app shipped with, plus the 30 fps standard frame rate.
+const DEFAULT_CRF: u32 = 28;
+const DEFAULT_BITRATE_KBPS: u32 = 6_000;
+const DEFAULT_FRAME_RATE: u32 = 30;
 /// How long ffmpeg gets to write the MP4 trailer after the quit command before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(5);
+
+/// The video settings chosen in Settings. Every field is optional so a stale or partial invoke
+/// still records with the defaults instead of failing.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CaptureOptions {
+    pub codec: Option<String>,
+    pub crf: Option<u32>,
+    pub bitrate_kbps: Option<u32>,
+    pub resolution: Option<String>,
+    pub frame_rate: Option<u32>,
+}
+
+/// The H.264 encoders the settings section can offer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VideoCodec {
+    X264,
+    Nvenc,
+    Qsv,
+    Amf,
+}
+
+impl VideoCodec {
+    const ALL: [VideoCodec; 4] = [VideoCodec::X264, VideoCodec::Nvenc, VideoCodec::Qsv, VideoCodec::Amf];
+
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            VideoCodec::X264 => "libx264",
+            VideoCodec::Nvenc => "h264_nvenc",
+            VideoCodec::Qsv => "h264_qsv",
+            VideoCodec::Amf => "h264_amf",
+        }
+    }
+
+    fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|codec| codec.id() == id)
+    }
+
+    /// Hardware encoders need a probe; the software encoder only has to be built in.
+    fn is_hardware(self) -> bool {
+        !matches!(self, VideoCodec::X264)
+    }
+}
+
+/// A resolved, validated encoder configuration. Kept separate from the IPC shape so the ffmpeg
+/// argument builder can be pinned by tests on every host.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CaptureSettings {
+    pub codec: VideoCodec,
+    pub crf: u32,
+    pub bitrate_kbps: u32,
+    /// The output height, or `None` to keep the source size.
+    pub height: Option<u32>,
+    pub frame_rate: u32,
+}
+
+impl Default for CaptureSettings {
+    fn default() -> Self {
+        Self {
+            codec: VideoCodec::X264,
+            crf: DEFAULT_CRF,
+            bitrate_kbps: DEFAULT_BITRATE_KBPS,
+            height: None,
+            frame_rate: DEFAULT_FRAME_RATE,
+        }
+    }
+}
+
+impl CaptureSettings {
+    pub(crate) fn from_options(options: &CaptureOptions) -> Self {
+        let mut settings = Self::default();
+        if let Some(codec) = options.codec.as_deref().and_then(VideoCodec::from_id) {
+            settings.codec = codec;
+        }
+        if let Some(crf) = options.crf {
+            settings.crf = crf.min(51);
+        }
+        if let Some(bitrate) = options.bitrate_kbps {
+            settings.bitrate_kbps = bitrate.clamp(500, 100_000);
+        }
+        settings.height = match options.resolution.as_deref() {
+            Some("1080p") => Some(1080),
+            Some("720p") => Some(720),
+            _ => None,
+        };
+        if let Some(frame_rate) = options.frame_rate {
+            if matches!(frame_rate, 15 | 30 | 60) {
+                settings.frame_rate = frame_rate;
+            }
+        }
+        settings
+    }
+
+    /// The encode flags for the chosen codec. Software uses CRF, hardware uses the configured
+    /// bitrate; both are the constant-quality/bitrate choice the settings section describes.
+    fn encoder_args(&self) -> Vec<String> {
+        match self.codec {
+            VideoCodec::X264 => vec![
+                "-c:v".into(),
+                "libx264".into(),
+                "-preset".into(),
+                "ultrafast".into(),
+                "-crf".into(),
+                self.crf.to_string(),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ],
+            VideoCodec::Nvenc => vec![
+                "-c:v".into(),
+                "h264_nvenc".into(),
+                "-preset".into(),
+                "p1".into(),
+                "-b:v".into(),
+                format!("{}k", self.bitrate_kbps),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ],
+            VideoCodec::Qsv => vec![
+                "-c:v".into(),
+                "h264_qsv".into(),
+                "-b:v".into(),
+                format!("{}k", self.bitrate_kbps),
+                // Quick Sync encodes NV12; asking for yuv420p makes ffmpeg refuse the graph.
+                "-pix_fmt".into(),
+                "nv12".into(),
+            ],
+            VideoCodec::Amf => vec![
+                "-c:v".into(),
+                "h264_amf".into(),
+                "-b:v".into(),
+                format!("{}k", self.bitrate_kbps),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ],
+        }
+    }
+
+    /// The scale filter that narrows the output to the chosen resolution, if any.
+    fn target_scale(&self) -> Option<String> {
+        self.height.map(|height| format!("scale=-2:{height}"))
+    }
+}
+
+/// One row of the settings encoder picker.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoEncoderOption {
+    pub id: String,
+    /// False when the encoder is missing from the build or its hardware probe failed.
+    pub available: bool,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,10 +298,15 @@ fn capture_rectangle(x: i32, y: i32, width: u32, height: u32) -> (u32, u32, i32,
     )
 }
 
-/// The complete ffmpeg argument list for one capture. Kept pure so the per-platform shapes are
-/// pinned by tests rather than discovered on a call.
-pub(crate) fn capture_args(source: &CaptureSource, output: &Path) -> Vec<String> {
+/// The complete ffmpeg argument list for one capture. Kept pure so the per-platform shapes and
+/// the settings mapping are pinned by tests rather than discovered on a call.
+pub(crate) fn capture_args(source: &CaptureSource, settings: &CaptureSettings, output: &Path) -> Vec<String> {
     let mut args: Vec<String> = vec!["-hide_banner".into(), "-loglevel".into(), "error".into(), "-y".into()];
+    let frame_rate = settings.frame_rate;
+    let target_scale = settings.target_scale();
+    // The ddagrab arm writes its own complete filter graph; every other source gets one `-vf`.
+    let mut filter_chain_written = false;
+    let mut base_filter: Option<String> = None;
     match source {
         CaptureSource::WindowsDesktop {
             x,
@@ -162,14 +321,16 @@ pub(crate) fn capture_args(source: &CaptureSource, output: &Path) -> Vec<String>
                     // `ddagrab` is a filter source: D3D11 desktop duplication gives live frames
                     // (a window-title grab returns one frame of GPU-composited content), then the
                     // rectangle is cropped in software before libx264 sees it.
+                    let target = target_scale.as_deref().map(|scale| format!(",{scale}")).unwrap_or_default();
                     args.extend([
                         "-filter_complex".into(),
                         format!(
-                            "ddagrab=output_idx=0:framerate={FRAME_RATE},hwdownload,format=bgra,crop={width}:{height}:{x}:{y},scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]"
+                            "ddagrab=output_idx=0:framerate={frame_rate},hwdownload,format=bgra,crop={width}:{height}:{x}:{y},scale=trunc(iw/2)*2:trunc(ih/2)*2{target},format=yuv420p[v]"
                         ),
                         "-map".into(),
                         "[v]".into(),
                     ]);
+                    filter_chain_written = true;
                 }
                 WindowsCaptureBackend::Gdigrab => {
                     // The bundled ffmpeg may predate `ddagrab`; a desktop grab with an input
@@ -178,7 +339,7 @@ pub(crate) fn capture_args(source: &CaptureSource, output: &Path) -> Vec<String>
                         "-f".into(),
                         "gdigrab".into(),
                         "-framerate".into(),
-                        FRAME_RATE.to_string(),
+                        frame_rate.to_string(),
                         "-offset_x".into(),
                         x.to_string(),
                         "-offset_y".into(),
@@ -204,7 +365,7 @@ pub(crate) fn capture_args(source: &CaptureSource, output: &Path) -> Vec<String>
                 "-f".into(),
                 "x11grab".into(),
                 "-framerate".into(),
-                FRAME_RATE.to_string(),
+                frame_rate.to_string(),
                 "-video_size".into(),
                 format!("{width}x{height}"),
                 "-i".into(),
@@ -224,35 +385,25 @@ pub(crate) fn capture_args(source: &CaptureSource, output: &Path) -> Vec<String>
                 "-f".into(),
                 "avfoundation".into(),
                 "-framerate".into(),
-                FRAME_RATE.to_string(),
+                frame_rate.to_string(),
                 "-i".into(),
                 format!("{device}:none"),
-                "-vf".into(),
-                format!(
-                    "crop={width}:{height}:{}:{},scale=trunc(iw/2)*2:trunc(ih/2)*2",
-                    non_negative(*x),
-                    non_negative(*y)
-                ),
             ]);
+            base_filter = Some(format!("crop={width}:{height}:{}:{}", non_negative(*x), non_negative(*y)));
         }
     }
     // libx264 with yuv420p rejects odd dimensions; a window can be any size, so round down.
-    if !args.iter().any(|argument| argument == "-vf" || argument == "-filter_complex") {
-        args.extend(["-vf".into(), "scale=trunc(iw/2)*2:trunc(ih/2)*2".into()]);
+    // A chosen resolution then narrows the result, keeping the aspect ratio.
+    if !filter_chain_written {
+        let mut filters: Vec<String> = base_filter.into_iter().collect();
+        filters.push("scale=trunc(iw/2)*2:trunc(ih/2)*2".into());
+        if let Some(target) = target_scale {
+            filters.push(target);
+        }
+        args.extend(["-vf".into(), filters.join(",")]);
     }
-    args.extend([
-        "-c:v".into(),
-        "libx264".into(),
-        "-preset".into(),
-        "ultrafast".into(),
-        "-crf".into(),
-        "28".into(),
-        "-pix_fmt".into(),
-        "yuv420p".into(),
-        "-movflags".into(),
-        "+faststart".into(),
-        output.to_string_lossy().into_owned(),
-    ]);
+    args.extend(settings.encoder_args());
+    args.extend(["-movflags".into(), "+faststart".into(), output.to_string_lossy().into_owned()]);
     args
 }
 
@@ -323,6 +474,103 @@ pub fn capture_status() -> VideoCaptureStatus {
     {
         unsupported("Video capture is not implemented on this platform.")
     }
+}
+
+/// The encoders compiled into the running ffmpeg, parsed from its `-encoders` listing. Cached
+/// because the sidecar cannot change while the app runs.
+fn ffmpeg_encoders(ffmpeg: &Path) -> HashSet<String> {
+    static CACHE: Lazy<Mutex<Option<HashSet<String>>>> = Lazy::new(|| Mutex::new(None));
+    if let Ok(cache) = CACHE.lock() {
+        if let Some(encoders) = cache.as_ref() {
+            return encoders.clone();
+        }
+    }
+    let listed = Command::new(ffmpeg)
+        .args(["-hide_banner", "-encoders"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .map(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .filter_map(|line| {
+                    // ` V....D h264_nvenc ...`: the format flags column precedes the name.
+                    line.split_whitespace().nth(1).map(str::to_string)
+                })
+                .collect::<HashSet<_>>()
+        })
+        .unwrap_or_default();
+    if let Ok(mut cache) = CACHE.lock() {
+        *cache = Some(listed.clone());
+    }
+    listed
+}
+
+/// Whether a hardware encoder really runs here. Being listed is not enough: NVENC and Quick Sync
+/// are compiled into many builds that have no matching GPU, so a one-frame null encode is the
+/// honest test. The software encoder only has to be built in.
+fn encoder_available(ffmpeg: &Path, codec: VideoCodec) -> bool {
+    if !ffmpeg_encoders(ffmpeg).contains(codec.id()) {
+        return false;
+    }
+    if !codec.is_hardware() {
+        return true;
+    }
+    static PROBED: Lazy<Mutex<HashMap<&'static str, bool>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+    if let Some(available) = PROBED.lock().ok().and_then(|probed| probed.get(codec.id()).copied()) {
+        return available;
+    }
+    let mut command = Command::new(ffmpeg);
+    command
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=256x144:r=1",
+            "-frames:v",
+            "1",
+            "-c:v",
+            codec.id(),
+            "-f",
+            "null",
+            "-",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let available = command.status().map(|status| status.success()).unwrap_or(false);
+    if let Ok(mut probed) = PROBED.lock() {
+        probed.insert(codec.id(), available);
+    }
+    available
+}
+
+/// Every H.264 encoder the settings section can offer, with the ones this machine cannot run
+/// marked unavailable so the UI hides them instead of offering a setting that fails at record time.
+#[tauri::command]
+pub async fn video_encoder_options() -> Vec<VideoEncoderOption> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let ffmpeg = crate::ffmpeg::find_ffmpeg_path();
+        VideoCodec::ALL
+            .into_iter()
+            .map(|codec| VideoEncoderOption {
+                id: codec.id().to_string(),
+                available: ffmpeg.as_deref().is_some_and(|ffmpeg| encoder_available(ffmpeg, codec)),
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 #[cfg(target_os = "windows")]
@@ -478,8 +726,8 @@ fn emit_state(app: &AppHandle, state: &VideoRecordingState) {
     }
 }
 
-fn spawn_capture(ffmpeg: &Path, source: &CaptureSource, output: &Path) -> Result<Child, String> {
-    let args = capture_args(source, output);
+fn spawn_capture(ffmpeg: &Path, source: &CaptureSource, settings: &CaptureSettings, output: &Path) -> Result<Child, String> {
+    let args = capture_args(source, settings, output);
     tracing::debug!(ffmpeg = %ffmpeg.display(), ?args, "starting video capture");
     let mut command = Command::new(ffmpeg);
     command
@@ -626,6 +874,73 @@ fn replace_file(replacement: &Path, target: &Path) -> Result<(), String> {
     }
 }
 
+/// `ffprobe` beside the ffmpeg sidecar, else the one on `PATH`. Windows builds of the bundle may
+/// carry only ffmpeg; the mux check then falls back to an audio-only remux.
+fn find_ffprobe(ffmpeg: &Path) -> Option<PathBuf> {
+    #[cfg(windows)]
+    const NAME: &str = "ffprobe.exe";
+    #[cfg(not(windows))]
+    const NAME: &str = "ffprobe";
+    let sibling = ffmpeg.with_file_name(NAME);
+    if sibling.is_file() {
+        return Some(sibling);
+    }
+    which::which(NAME).ok()
+}
+
+/// A non-empty `codec_type` column from `ffprobe -select_streams a -of csv=p=0` means the file
+/// really carries an audio stream.
+fn audio_stream_reported(output: &str) -> bool {
+    output
+        .lines()
+        .filter_map(|line| line.split(',').next())
+        .any(|kind| kind.trim() == "audio")
+}
+
+/// Whether the finished MP4 has an audio stream. ffprobe is the precise answer; when it is not
+/// shipped, mapping only the audio stream through ffmpeg is the equivalent test: it succeeds only
+/// when one exists, and never leaves an output behind.
+fn file_has_audio(ffmpeg: &Path, file: &Path) -> bool {
+    if let Some(ffprobe) = find_ffprobe(ffmpeg) {
+        let probed = Command::new(ffprobe)
+            .args([
+                "-v",
+                "error",
+                "-select_streams",
+                "a",
+                "-show_entries",
+                "stream=codec_type",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(file)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output();
+        if let Ok(output) = probed {
+            if output.status.success() {
+                return audio_stream_reported(&String::from_utf8_lossy(&output.stdout));
+            }
+        }
+    }
+    let mut command = Command::new(ffmpeg);
+    command
+        .args(["-hide_banner", "-loglevel", "error", "-i"])
+        .arg(file)
+        .args(["-map", "0:a", "-c", "copy", "-f", "null", "-"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command.status().map(|status| status.success()).unwrap_or(false)
+}
+
 fn mux_with_ffmpeg(ffmpeg: &Path, video: &Path, audio: &Path) -> Result<VideoMuxResult, String> {
     if !video.is_file() {
         return Err(format!("The video {} does not exist.", video.display()));
@@ -669,6 +984,13 @@ fn mux_with_ffmpeg(ffmpeg: &Path, video: &Path, audio: &Path) -> Result<VideoMux
         let _ = std::fs::remove_file(&temporary);
         return Err("ffmpeg produced no muxed video.".to_string());
     }
+    // A successful ffmpeg exit is not proof of sound: a stream map can silently produce a video
+    // with no audio track. Verify the stream before the silent original is replaced, so a failure
+    // keeps the picture and is reported instead of publishing a file that only looks muxed.
+    if !file_has_audio(ffmpeg, &temporary) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err("The muxed video has no audio stream.".to_string());
+    }
     replace_file(&temporary, video)?;
     Ok(VideoMuxResult {
         path: video.to_string_lossy().into_owned(),
@@ -711,6 +1033,7 @@ pub fn start_video_recording(
     session: u64,
     projects_path: Option<String>,
     recording_name: Option<String>,
+    options: Option<CaptureOptions>,
 ) -> Result<VideoRecordingState, String> {
     if let Some(state) = RECORDERS
         .lock()
@@ -736,10 +1059,22 @@ pub fn start_video_recording(
     }
     let source = capture_source(&app, session)?;
     let ffmpeg = crate::ffmpeg::find_ffmpeg_path().ok_or_else(|| "ffmpeg was not found".to_string())?;
+    let mut settings = CaptureSettings::from_options(options.as_ref().unwrap_or(&CaptureOptions::default()));
+    // A hardware encoder can disappear (the app moved to another machine, a driver was removed).
+    // Recording with the software encoder beats refusing the meeting the person is in.
+    if !encoder_available(&ffmpeg, settings.codec) {
+        if settings.codec != VideoCodec::X264 {
+            tracing::warn!(
+                codec = settings.codec.id(),
+                "the configured video encoder is unavailable; falling back to libx264"
+            );
+        }
+        settings.codec = VideoCodec::X264;
+    }
     let folder = output_folder(&app, projects_path)?;
     let stem = video_stem(recording_name.as_deref());
     let output = crate::cmd::files::available_path(&folder, &stem, "mp4");
-    let child = spawn_capture(&ffmpeg, &source, &output)?;
+    let child = spawn_capture(&ffmpeg, &source, &settings, &output)?;
     let recorder = Recorder {
         child,
         output,
@@ -865,6 +1200,7 @@ mod tests {
                 height: 761,
                 backend: WindowsCaptureBackend::Ddagrab,
             },
+            &CaptureSettings::default(),
             Path::new(r"C:\Users\me\Vibe\Video.mp4"),
         );
         // Desktop duplication is a filter source, not a window-title grab: the graph produces
@@ -874,7 +1210,7 @@ mod tests {
             .find(|pair| pair[0] == "-filter_complex")
             .map(|pair| pair[1].as_str())
             .expect("a ddagrab filter graph");
-        assert!(graph.starts_with("ddagrab=output_idx=0:framerate=15,"), "{graph}");
+        assert!(graph.starts_with("ddagrab=output_idx=0:framerate=30,"), "{graph}");
         assert!(graph.contains("hwdownload"), "{graph}");
         assert!(graph.contains("crop=1100:760:100:50"), "{graph}");
         assert!(graph.contains("format=yuv420p"), "{graph}");
@@ -895,6 +1231,7 @@ mod tests {
                 height: 800,
                 backend: WindowsCaptureBackend::Gdigrab,
             },
+            &CaptureSettings::default(),
             Path::new(r"C:\Users\me\Vibe\Video.mp4"),
         );
         assert!(args.windows(2).any(|pair| pair[0] == "-f" && pair[1] == "gdigrab"));
@@ -950,6 +1287,7 @@ mod tests {
                 width: 1100,
                 height: 761,
             },
+            &CaptureSettings::default(),
             Path::new("/home/me/Vibe/Video.mp4"),
         );
         assert!(args.windows(2).any(|pair| pair[0] == "-f" && pair[1] == "x11grab"));
@@ -967,6 +1305,7 @@ mod tests {
                 width: 1201,
                 height: 800,
             },
+            &CaptureSettings::default(),
             Path::new("/Users/me/Vibe/Video.mp4"),
         );
         assert!(args.windows(2).any(|pair| pair[0] == "-f" && pair[1] == "avfoundation"));
@@ -982,6 +1321,111 @@ mod tests {
         assert_eq!(video_stem(Some("  ")), format!("Video {}", crate::ffmpeg::get_local_time()));
     }
 
+    #[test]
+    fn video_defaults_match_the_shipped_recording() {
+        let settings = CaptureSettings::default();
+        assert_eq!(settings.codec, VideoCodec::X264);
+        assert_eq!(settings.crf, DEFAULT_CRF);
+        assert_eq!(settings.height, None);
+        assert_eq!(settings.frame_rate, 30);
+        let args = capture_args(
+            &CaptureSource::X11 {
+                display: ":0".into(),
+                x: 0,
+                y: 0,
+                width: 640,
+                height: 480,
+            },
+            &settings,
+            Path::new("/tmp/Video.mp4"),
+        );
+        assert!(args.windows(2).any(|pair| pair[0] == "-c:v" && pair[1] == "libx264"));
+        assert!(args.windows(2).any(|pair| pair[0] == "-crf" && pair[1] == "28"));
+        assert!(args.windows(2).any(|pair| pair[0] == "-framerate" && pair[1] == "30"));
+        assert!(!args.iter().any(|argument| argument == "-b:v"));
+    }
+
+    #[test]
+    fn resolution_frame_rate_and_hardware_codec_reach_the_arguments() {
+        let settings = CaptureSettings::from_options(&CaptureOptions {
+            codec: Some("h264_nvenc".into()),
+            crf: None,
+            bitrate_kbps: Some(4_500),
+            resolution: Some("720p".into()),
+            frame_rate: Some(60),
+        });
+        assert_eq!(settings.height, Some(720));
+        let args = capture_args(
+            &CaptureSource::X11 {
+                display: ":0".into(),
+                x: 0,
+                y: 0,
+                width: 1100,
+                height: 760,
+            },
+            &settings,
+            Path::new("/tmp/Video.mp4"),
+        );
+        assert!(args.windows(2).any(|pair| pair[0] == "-framerate" && pair[1] == "60"));
+        assert!(args
+            .windows(2)
+            .any(|pair| pair[0] == "-vf" && pair[1] == "scale=trunc(iw/2)*2:trunc(ih/2)*2,scale=-2:720"));
+        assert!(args.windows(2).any(|pair| pair[0] == "-c:v" && pair[1] == "h264_nvenc"));
+        assert!(args.windows(2).any(|pair| pair[0] == "-b:v" && pair[1] == "4500k"));
+        assert!(!args.iter().any(|argument| argument == "-crf"));
+    }
+
+    #[test]
+    fn ddagrab_targets_the_chosen_resolution_and_frame_rate() {
+        let settings = CaptureSettings::from_options(&CaptureOptions {
+            resolution: Some("1080p".into()),
+            frame_rate: Some(60),
+            ..CaptureOptions::default()
+        });
+        let args = capture_args(
+            &CaptureSource::WindowsDesktop {
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720,
+                backend: WindowsCaptureBackend::Ddagrab,
+            },
+            &settings,
+            Path::new(r"C:\Vibe\Video.mp4"),
+        );
+        let graph = args
+            .windows(2)
+            .find(|pair| pair[0] == "-filter_complex")
+            .map(|pair| pair[1].as_str())
+            .expect("a ddagrab filter graph");
+        assert!(graph.contains("framerate=60"), "{graph}");
+        assert!(graph.contains(",scale=-2:1080,format=yuv420p"), "{graph}");
+    }
+
+    #[test]
+    fn the_probe_output_counts_only_audio_streams() {
+        assert!(audio_stream_reported("audio\n"));
+        assert!(audio_stream_reported("audio,video\n"));
+        assert!(!audio_stream_reported(""));
+        assert!(!audio_stream_reported("video\n"));
+    }
+
+    #[test]
+    fn capture_settings_clamp_out_of_range_values() {
+        let settings = CaptureSettings::from_options(&CaptureOptions {
+            codec: Some("not-an-encoder".into()),
+            crf: Some(99),
+            bitrate_kbps: Some(1),
+            resolution: Some("4k".into()),
+            frame_rate: Some(24),
+        });
+        assert_eq!(settings.codec, VideoCodec::X264);
+        assert_eq!(settings.crf, 51);
+        assert_eq!(settings.bitrate_kbps, 500);
+        assert_eq!(settings.height, None);
+        assert_eq!(settings.frame_rate, 30);
+    }
+
     #[cfg(unix)]
     mod fake_ffmpeg {
         use super::*;
@@ -995,7 +1439,7 @@ mod tests {
             let body = match exit_early {
                 Some(code) => format!("#!/bin/sh\nexit {code}\n"),
                 None => format!(
-                    "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nfor last; do :; done\nwhile IFS= read -r line; do [ \"$line\" = q ] && break; done\nprintf 'mp4' > \"$last\"\n",
+                    "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\nfor last; do :; done\n[ \"$last\" = \"-\" ] && exit 0\nwhile IFS= read -r line; do [ \"$line\" = q ] && break; done\nprintf 'mp4' > \"$last\"\n",
                     args_file.display()
                 ),
             };
@@ -1061,7 +1505,7 @@ mod tests {
                 let ffmpeg = fake_ffmpeg(&dir, None);
                 let args_log = dir.join("args.txt");
                 let output = dir.join("Video.mp4");
-                let child = spawn_capture(&ffmpeg, &source, &output).unwrap();
+                let child = spawn_capture(&ffmpeg, &source, &CaptureSettings::default(), &output).unwrap();
                 stop_child(child, &output).unwrap();
                 assert!(output.is_file(), "{backend}");
                 let logged = std::fs::read_to_string(&args_log).unwrap();
@@ -1084,6 +1528,7 @@ mod tests {
                     height: 480,
                     backend: WindowsCaptureBackend::Gdigrab,
                 },
+                &CaptureSettings::default(),
                 &output,
             )
             .unwrap();
