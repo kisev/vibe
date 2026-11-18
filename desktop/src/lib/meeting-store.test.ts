@@ -169,7 +169,10 @@ describe('meeting migration', () => {
 
 	it('groups duplicate transcripts of the same source and capture date, newest active', async () => {
 		seedProject('/projects/standup-20260826-102030', record({ createdAt: new Date(2026, 7, 26, 9, 0, 0).toISOString(), modelPath: '/models/small.bin' }))
-		seedProject('/projects/standup-2-20260826-113000', record({ createdAt: new Date(2026, 7, 26, 11, 30, 0).toISOString(), modelPath: '/models/medium.bin' }))
+		seedProject(
+			'/projects/standup-2-20260826-113000',
+			record({ createdAt: new Date(2026, 7, 26, 11, 30, 0).toISOString(), modelPath: '/models/medium.bin' }),
+		)
 
 		const meetings = await listMeetings('/projects')
 
@@ -203,7 +206,15 @@ describe('meeting migration', () => {
 describe('variants', () => {
 	it('appends a re-run to the same meeting and keeps the row count at one', async () => {
 		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
-		const saved = await saveTranscript({ name: 'standup', sourcePath: '/user/standup.mp3', projectsPath: '/projects', createdAt: created, segments: [{ start: 0, stop: 100, text: 'Hello' }], modelPath: '/models/small.bin', language: 'en' })
+		const saved = await saveTranscript({
+			name: 'standup',
+			sourcePath: '/user/standup.mp3',
+			projectsPath: '/projects',
+			createdAt: created,
+			segments: [{ start: 0, stop: 100, text: 'Hello' }],
+			modelPath: '/models/small.bin',
+			language: 'en',
+		})
 		expect(saved).not.toBeNull()
 
 		const appended = await appendTranscriptVariant({
@@ -231,7 +242,13 @@ describe('variants', () => {
 
 	it('keeps speaker names and memory per variant', async () => {
 		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
-		const saved = await saveTranscript({ name: 'standup', sourcePath: '/user/standup.mp3', projectsPath: '/projects', createdAt: created, segments: [{ start: 0, stop: 100, text: 'Hello' }] })
+		const saved = await saveTranscript({
+			name: 'standup',
+			sourcePath: '/user/standup.mp3',
+			projectsPath: '/projects',
+			createdAt: created,
+			segments: [{ start: 0, stop: 100, text: 'Hello' }],
+		})
 
 		const first = await appendTranscriptVariant({
 			folder: saved!.meetingFolder,
@@ -257,7 +274,13 @@ describe('variants', () => {
 
 	it('marks a variant whose record is missing instead of hiding it', async () => {
 		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
-		const saved = await saveTranscript({ name: 'standup', sourcePath: '/user/standup.mp3', projectsPath: '/projects', createdAt: created, segments: [{ start: 0, stop: 100, text: 'Hello' }] })
+		const saved = await saveTranscript({
+			name: 'standup',
+			sourcePath: '/user/standup.mp3',
+			projectsPath: '/projects',
+			createdAt: created,
+			segments: [{ start: 0, stop: 100, text: 'Hello' }],
+		})
 		const appended = await appendTranscriptVariant({
 			folder: saved!.meetingFolder,
 			name: 'standup',
@@ -311,7 +334,13 @@ describe('variants', () => {
 
 	it('acceptance: one meeting row, a re-run variant, a comparison, and names per variant', async () => {
 		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
-		const saved = await saveTranscript({ name: 'standup', sourcePath: '/user/standup.mp3', projectsPath: '/projects', createdAt: created, segments: [{ start: 0, stop: 100, text: 'Hello' }] })
+		const saved = await saveTranscript({
+			name: 'standup',
+			sourcePath: '/user/standup.mp3',
+			projectsPath: '/projects',
+			createdAt: created,
+			segments: [{ start: 0, stop: 100, text: 'Hello' }],
+		})
 		const rerun = await appendTranscriptVariant({
 			folder: saved!.meetingFolder,
 			name: 'standup',
@@ -335,24 +364,65 @@ describe('variants', () => {
 		expect(first!.speakerNames).toBeUndefined()
 	})
 
-	it('deletes one variant without removing the meeting, and the last one removes the folder', async () => {
+	it('deletes one variant without removing the meeting, and the last one keeps the recording', async () => {
 		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
-		const saved = await saveTranscript({ name: 'standup', sourcePath: '/user/standup.mp3', projectsPath: '/projects', createdAt: created, segments: [{ start: 0, stop: 100, text: 'Hello' }] })
-		const appended = await appendTranscriptVariant({ folder: saved!.meetingFolder, name: 'standup', sourcePath: saved!.mediaPath, segments: [{ start: 0, stop: 100, text: 'Hi' }] })
+		const saved = await saveTranscript({
+			name: 'standup',
+			sourcePath: '/user/standup.mp3',
+			projectsPath: '/projects',
+			createdAt: created,
+			segments: [{ start: 0, stop: 100, text: 'Hello' }],
+		})
+		const appended = await appendTranscriptVariant({
+			folder: saved!.meetingFolder,
+			name: 'standup',
+			sourcePath: saved!.mediaPath,
+			segments: [{ start: 0, stop: 100, text: 'Hi' }],
+		})
 
 		expect(await deleteMeetingVariant(saved!.meetingFolder, appended!.variant.id)).toBe(true)
 		expect((await listMeetings('/projects'))[0]?.variants).toHaveLength(1)
 
+		// Deleting the last transcription is a transcript delete, not a recording delete: the
+		// meeting stays listed, its folder survives and the audio copy is still there to re-run.
 		expect(await deleteMeetingVariant(saved!.meetingFolder, saved!.variantId)).toBe(true)
-		expect(await listMeetings('/projects')).toHaveLength(0)
-		expect(disk.directories.has(saved!.meetingFolder)).toBe(false)
+		const meetings = await listMeetings('/projects')
+		expect(meetings).toHaveLength(1)
+		expect(meetings[0]?.variants).toHaveLength(0)
+		expect(meetings[0]?.activeVariantId).toBe('')
+		expect(disk.directories.has(saved!.meetingFolder)).toBe(true)
+		expect(disk.files.has(`${saved!.meetingFolder}/audio.mp3`)).toBe(true)
+	})
+
+	it('a meeting keeps its video when the only transcription is deleted', async () => {
+		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
+		const saved = await saveTranscript({
+			name: 'standup',
+			sourcePath: '/user/standup.mp3',
+			projectsPath: '/projects',
+			createdAt: created,
+			segments: [{ start: 0, stop: 100, text: 'Hello' }],
+		})
+		disk.files.set('/projects/Video 1.mp4', new Uint8Array([9, 9]))
+		const video = await attachMeetingVideo(saved!.meetingFolder, '/projects/Video 1.mp4')
+
+		expect(await deleteMeetingVariant(saved!.meetingFolder, saved!.variantId)).toBe(true)
+
+		expect(disk.files.has(video!)).toBe(true)
+		expect((await readMeetingIndex(saved!.meetingFolder))?.videoPath).toBe(video)
 	})
 })
 
 describe('meeting video', () => {
 	async function savedMeeting() {
 		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
-		const saved = await saveTranscript({ name: 'standup', sourcePath: '/user/standup.mp3', projectsPath: '/projects', createdAt: created, segments: [{ start: 0, stop: 100, text: 'Hello' }] })
+		const saved = await saveTranscript({
+			name: 'standup',
+			sourcePath: '/user/standup.mp3',
+			projectsPath: '/projects',
+			createdAt: created,
+			segments: [{ start: 0, stop: 100, text: 'Hello' }],
+		})
 		expect(saved).not.toBeNull()
 		return saved!
 	}

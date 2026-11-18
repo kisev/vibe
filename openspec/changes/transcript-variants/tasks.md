@@ -28,3 +28,4 @@
 - [x] 5.1 Tests: meeting grouping, migration, variant switch, re-run append, comparison alignment, per-variant names.
 - [x] 5.2 Docs: what a meeting is, what a variant is, how to re-run and compare, and what deletion removes.
 - [x] 5.3 Acceptance: one meeting row, a second transcription as a variant, a comparison, and speaker naming in each variant.
+- [x] 5.4 Deleting a transcription keeps the meeting: folder, audio, tracks and video stay, and the last deletion leaves a recording ready to transcribe.

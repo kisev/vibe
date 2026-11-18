@@ -12,7 +12,7 @@ A transcript lives in a project folder as `transcript.vibe.json` next to the med
 - **Comparison is a view, not a merge.** Two variants align by time: segments pair on overlapping spans, identical text recedes, and differences are marked. The comparison is read-only and never changes either record.
 - **Speaker work stays per variant.** Each variant keeps its own speaker names, memory and embeddings; matching runs when the variant becomes active. Voice profiles are shared across variants, so naming a speaker in one run strengthens the same profile the next run matches.
 - **Migration groups existing duplicates.** Transcripts whose source path and capture date match become variants of one meeting; the newest stays active. A transcript with no sibling becomes a one-variant meeting. Nothing is deleted; the folder layout changes and the old record is kept until the migration succeeds.
-- **Deletion has two levels.** Deleting a variant removes its record and its temp excerpts; deleting a meeting removes the folder and every variant, with the existing confirmation.
+- **Deletion has two levels.** Deleting a variant removes its record and its temp excerpts and never deletes the meeting: the folder, the media copy, the device tracks and the video stay, and with no variants left the meeting opens as a recording ready to transcribe. Deleting a meeting removes the folder and everything in it, with the existing confirmation.
 
 ## Risks / Trade-offs
 

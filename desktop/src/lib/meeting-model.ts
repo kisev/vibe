@@ -33,6 +33,7 @@ export interface MeetingIndex {
 	recordingId?: string
 	/** Capture date, `yyyy-MM-dd`. */
 	captureDate: string
+	/** The variant shown by default; empty when every transcription has been deleted. */
 	activeVariantId: string
 	variants: TranscriptVariant[]
 	/**
@@ -52,7 +53,7 @@ export interface MeetingEntry {
 	sourcePath: string
 	recordingId?: string
 	captureDate: Date
-	/** Newest variant's time; what the list sorts and labels by. */
+	/** Newest variant's time, or the capture date when the meeting has no transcription. */
 	createdAt: Date
 	activeVariantId: string
 	variants: TranscriptVariant[]
@@ -146,11 +147,11 @@ export function normalizeIndex(value: unknown): MeetingIndex | null {
 		options: typeof variant.options === 'object' && variant.options !== null ? (variant.options as Record<string, unknown>) : undefined,
 		file: basename(variant.file),
 	}))
-	if (variants.length === 0) return null
+	// A meeting outlives its transcriptions: an index with no variants is the recording alone.
 	const activeVariantId =
 		typeof candidate.activeVariantId === 'string' && variants.some((variant) => variant.id === candidate.activeVariantId)
 			? candidate.activeVariantId
-			: newestVariant(variants)!.id
+			: (newestVariant(variants)?.id ?? '')
 	return {
 		version: typeof candidate.version === 'number' ? candidate.version : MEETING_VERSION,
 		id: typeof candidate.id === 'string' && candidate.id ? candidate.id : meetingIdFor(candidate.sourcePath ?? '', candidate.captureDate ?? ''),
@@ -166,16 +167,18 @@ export function normalizeIndex(value: unknown): MeetingIndex | null {
 }
 
 export function entryFromIndex(folder: string, index: MeetingIndex): MeetingEntry {
-	const newest = newestVariant(index.variants) ?? index.variants[0]!
-	const captureDate = new Date(`${index.captureDate}T00:00:00`)
+	const newest = newestVariant(index.variants)
+	const parsed = new Date(`${index.captureDate}T00:00:00`)
+	const captureDate = Number.isNaN(parsed.getTime()) ? new Date(0) : parsed
 	return {
 		id: index.id,
 		name: index.name,
 		folder,
 		sourcePath: index.sourcePath,
 		recordingId: index.recordingId,
-		captureDate: Number.isNaN(captureDate.getTime()) ? new Date(0) : captureDate,
-		createdAt: new Date(newest.createdAt),
+		captureDate,
+		// Without a transcription the meeting is dated by the day it was captured.
+		createdAt: newest ? new Date(newest.createdAt) : captureDate,
 		activeVariantId: index.activeVariantId,
 		variants: index.variants,
 		videoPath: index.videoPath,

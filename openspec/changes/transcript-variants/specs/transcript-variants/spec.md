@@ -51,6 +51,15 @@ Each variant SHALL keep its own speaker names, match memory and excerpts, and th
 - **WHEN** the person names or confirms a speaker in the active variant
 - **THEN** that variant's names change, the profile is updated only through the explicit remember action, and other variants keep their own names
 
+### Requirement: Deleting a transcription keeps the meeting
+
+Deleting a variant SHALL remove only that record and the temporary excerpts it referenced. The meeting's folder, its copy of the audio, its device tracks and its video SHALL stay, including when the deleted variant was the last one. A meeting with no variants SHALL remain in the list and open ready to be transcribed again.
+
+#### Scenario: Deleting the only transcription
+
+- **WHEN** a meeting has a single variant and the person deletes it
+- **THEN** the meeting row, its audio and its video remain, and the pane offers to transcribe the recording again
+
 ### Requirement: Existing duplicate transcripts migrate
 
 On upgrade, transcripts whose source and capture date match SHALL become variants of one meeting, with the newest active, and no transcript record SHALL be deleted.

@@ -52,6 +52,7 @@ import {
 	appendTranscriptVariant,
 	deleteMeetingVariant,
 	ensureMeeting,
+	meetingMediaPath,
 	readMeetingVariant,
 	renameMeeting,
 	resolveMeetingVariantAudio,
@@ -98,10 +99,7 @@ function projectFolderOf(recordPath: string) {
  * (a newer variant of a meeting transcribed after the recording) resolves to undefined, and the
  * queue keeps the tracks it already knows for that meeting.
  */
-export function playbackTracks(
-	record: Pick<TranscriptRecord, 'tracks'> | null | undefined,
-	folder: string | null | undefined,
-): PlaybackTrack[] | undefined {
+export function playbackTracks(record: Pick<TranscriptRecord, 'tracks'> | null | undefined, folder: string | null | undefined): PlaybackTrack[] | undefined {
 	if (!record?.tracks?.length || !folder) return undefined
 	return record.tracks.map((track) => {
 		// A record may carry a role written by a build that knows the capture side.
@@ -236,7 +234,7 @@ export interface TranscribeQueue {
 	) => string | null
 	/** Show another variant of the job's meeting; the job id and row stay put. */
 	selectVariant: (jobId: string, variantId: string) => Promise<boolean>
-	/** Remove one variant; the last one removes the meeting and closes the job. */
+	/** Remove one variant; the last one leaves the meeting as a recording ready to transcribe. */
 	deleteVariant: (jobId: string, variantId: string) => Promise<boolean>
 	/** Transcribe the meeting's audio again and append the result as a variant. */
 	rerunMeeting: (jobId: string, choices: { modelPath: string | null; language: string; options?: Record<string, unknown> }) => Promise<boolean>
@@ -298,9 +296,7 @@ export async function buildSharedOptions(preference: Preference) {
 	const modelsFolder = needsFolder ? await invoke<string>('get_models_folder') : null
 	// Only a bounded engine takes an explicit chunk bound; the server validates it too.
 	const chunkSeconds =
-		preference.chunkSeconds != null && capabilities?.max_input_seconds != null
-			? Math.min(preference.chunkSeconds, capabilities.max_input_seconds)
-			: null
+		preference.chunkSeconds != null && capabilities?.max_input_seconds != null ? Math.min(preference.chunkSeconds, capabilities.max_input_seconds) : null
 	// A preference can be on while the model is not on disk yet (it is the default, and the
 	// download is a separate step); sending a missing path would fail the whole transcription.
 	// Resolve the chosen catalog entry to a file and null it out when the check fails, so the
@@ -909,7 +905,14 @@ export function useTranscribeQueue(): TranscribeQueue {
 	const transcribeJob = useCallback(
 		(jobId: string) => {
 			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
-			if (!job?.hydrated || !job.savedPath || !job.path || !['done', 'error', 'cancelled'].includes(job.status) || job.segments.length > 0) return
+			if (
+				!job?.hydrated ||
+				!job.path ||
+				(!job.savedPath && !job.meeting) ||
+				!['done', 'error', 'cancelled'].includes(job.status) ||
+				job.segments.length > 0
+			)
+				return
 			pinnedRef.current = true
 			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, status: 'queued', progress: 0, error: undefined } : candidate)))
 			select(jobId)
@@ -1141,7 +1144,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 		[loadMeetingTracks, patch, reapplyVoiceMemory, rememberTracks],
 	)
 
-	/** Delete one variant; when it was the last one the meeting is gone and the job closes. */
+	/** Delete one variant; the last one leaves the meeting as a recording ready to transcribe. */
 	const deleteVariant = useCallback(
 		async (jobId: string, variantId: string) => {
 			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
@@ -1151,6 +1154,36 @@ export function useTranscribeQueue(): TranscribeQueue {
 			if (!meeting) {
 				commit(jobsRef.current.filter((candidate) => candidate.id !== jobId))
 				if (selectedIdRef.current === jobId) select(jobsRef.current.find((candidate) => candidate.id !== jobId)?.id ?? null)
+				notifyTranscriptsChanged()
+				return true
+			}
+			if (meeting.variants.length === 0) {
+				// The recording outlived its transcription: clear the pane back to "recording ready"
+				// so the same meeting can be transcribed again from the audio it still holds.
+				const audio = await meetingMediaPath(meeting.folder)
+				patch(jobId, {
+					meeting: { folder: meeting.folder, id: meeting.id, name: meeting.name },
+					variants: [],
+					activeVariantId: '',
+					segments: [],
+					savedPath: undefined,
+					path: audio ?? job.path,
+					status: 'done',
+					progress: 100,
+					seconds: undefined,
+					error: undefined,
+					summary: undefined,
+					thread: undefined,
+					speakerNames: undefined,
+					speakerNameSources: undefined,
+					speakerMemory: undefined,
+					speakerEmbeddings: undefined,
+					speakerExcerpts: undefined,
+					runLanguage: undefined,
+					runModelPath: undefined,
+					runOptions: undefined,
+					exported: undefined,
+				})
 				notifyTranscriptsChanged()
 				return true
 			}
@@ -1241,19 +1274,30 @@ export function useTranscribeQueue(): TranscribeQueue {
 			return serializeProjectOperation(jobId, async () => {
 				const job = jobsRef.current.find((candidate) => candidate.id === jobId)
 				if (!job) return false
-				if (!job.savedPath) {
+				if (!job.savedPath && !job.meeting) {
 					patch(jobId, { name: next })
 					return true
 				}
 				if (job.meeting) {
 					const renamed = await renameMeeting(job.meeting.folder, next)
 					if (!renamed) return false
-					const variant = renamed.variants.find((candidate) => candidate.id === job.activeVariantId) ?? renamed.variants[0]
-					if (!variant) return false
 					const movedTracks = moveTracks(jobsRef.current.find((candidate) => candidate.id === jobId)?.tracks, renamed.folder)
 					if (movedTracks) {
 						meetingTracksRef.current.delete(job.meeting.folder)
 						meetingTracksRef.current.set(renamed.folder, movedTracks)
+					}
+					const variant = renamed.variants.find((candidate) => candidate.id === job.activeVariantId) ?? renamed.variants[0]
+					if (!variant) {
+						// A recording whose transcriptions were all deleted still renames its folder.
+						patch(jobId, {
+							name: renamed.name,
+							meeting: { folder: renamed.folder, id: renamed.id, name: renamed.name },
+							variants: [],
+							activeVariantId: '',
+							...(movedTracks ? { tracks: movedTracks } : {}),
+						})
+						notifyTranscriptsChanged()
+						return true
 					}
 					patch(jobId, {
 						name: renamed.name,
@@ -1267,6 +1311,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 					notifyTranscriptsChanged()
 					return true
 				}
+				if (!job.savedPath) return false
 				const renamed = await renameTranscript(job.savedPath, next)
 				if (!renamed) return false
 				const latest = jobsRef.current.find((candidate) => candidate.id === jobId)
@@ -1329,11 +1374,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 					profileName: undefined,
 				}
 			}
-			commit(
-				jobsRef.current.map((candidate) =>
-					candidate.id === jobId ? { ...candidate, speakerNames, speakerNameSources, speakerMemory } : candidate,
-				),
-			)
+			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, speakerNames, speakerNameSources, speakerMemory } : candidate)))
 			if (job.savedPath) {
 				void updateTranscriptSpeakers(job.savedPath, {
 					speakerNames,

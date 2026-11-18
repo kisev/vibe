@@ -616,7 +616,11 @@ export default function TranscriptView({
 
 	const showJump = playing && jumpVisible && !following && activeIndex >= 0 && tab === 'transcript'
 	const canTranscribeSaved =
-		job.hydrated === true && ['done', 'error', 'cancelled'].includes(job.status) && job.segments.length === 0 && Boolean(job.savedPath && job.path)
+		job.hydrated === true &&
+		['done', 'error', 'cancelled'].includes(job.status) &&
+		job.segments.length === 0 &&
+		Boolean(job.path) &&
+		Boolean(job.savedPath || job.meeting)
 
 	if (tab === 'summary') return <SummaryView job={job} options={options} />
 

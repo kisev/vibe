@@ -188,7 +188,7 @@ async function readRawRecord(path: string): Promise<RawRecord | null> {
 	}
 }
 
-/** The stored index of a meeting folder, or null when it is absent, corrupt or empty. */
+/** The stored index of a meeting folder, or null when it is absent or corrupt. */
 export async function readMeetingIndex(folder: string): Promise<MeetingIndex | null> {
 	try {
 		const raw = await fs.readTextFile(await pathApi.join(folder, MEETING_INDEX_FILENAME))
@@ -295,7 +295,7 @@ interface IndexedFolder {
 }
 
 function newestTime(index: MeetingIndex) {
-	return Math.max(...index.variants.map((variant) => Date.parse(variant.createdAt) || 0))
+	return index.variants.reduce((newest, variant) => Math.max(newest, Date.parse(variant.createdAt) || 0), 0)
 }
 
 /** Copy every variant of `donor` into `canonical`; false when a record could not be read. */
@@ -550,7 +550,7 @@ async function removeExcerpts(variantPath: string) {
 	}
 }
 
-/** Remove one variant; the meeting and its other variants stay. */
+/** Remove one variant; the meeting, its other variants and its audio always stay. */
 export async function deleteMeetingVariant(folder: string, variantId: string): Promise<boolean> {
 	try {
 		const index = await readMeetingIndex(folder)
@@ -560,11 +560,10 @@ export async function deleteMeetingVariant(folder: string, variantId: string): P
 		await removeExcerpts(path)
 		await fs.remove(path)
 		const variants = index.variants.filter((candidate) => candidate.id !== variantId)
-		if (variants.length === 0) {
-			await fs.remove(folder, { recursive: true })
-			return true
-		}
-		const activeVariantId = index.activeVariantId === variantId ? newestVariant(variants)!.id : index.activeVariantId
+		// Deleting the last transcription leaves the recording: the folder, the media copy, the
+		// device tracks and the video are the meeting, not the transcript.
+		const stillActive = variants.some((candidate) => candidate.id === index.activeVariantId)
+		const activeVariantId = stillActive ? index.activeVariantId : (newestVariant(variants)?.id ?? '')
 		await writeMeetingIndex(folder, { ...index, variants, activeVariantId })
 		return true
 	} catch (error) {
@@ -628,15 +627,11 @@ export async function renameMeeting(folder: string, newName: string): Promise<Me
 				if (!record) continue
 				// A record whose playback path lived inside the old folder follows the rename.
 				const previous = typeof record.sourcePath === 'string' ? record.sourcePath : ''
-				const sourcePath = previous.startsWith(oldPrefix)
-					? await pathApi.join(renamedFolder, previous.slice(oldPrefix.length))
-					: previous
+				const sourcePath = previous.startsWith(oldPrefix) ? await pathApi.join(renamedFolder, previous.slice(oldPrefix.length)) : previous
 				await writeRecordAtomic(path, { ...record, name: stem, sourcePath })
 			}
 			const previousVideo = index.videoPath ?? ''
-			const videoPath = previousVideo.startsWith(oldPrefix)
-				? await pathApi.join(renamedFolder, previousVideo.slice(oldPrefix.length))
-				: previousVideo
+			const videoPath = previousVideo.startsWith(oldPrefix) ? await pathApi.join(renamedFolder, previousVideo.slice(oldPrefix.length)) : previousVideo
 			const nextIndex = { ...index, name: stem, ...(videoPath ? { videoPath } : {}) }
 			await writeMeetingIndex(renamedFolder, nextIndex)
 			return entryFromIndex(renamedFolder, nextIndex)

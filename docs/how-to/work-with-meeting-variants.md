@@ -31,8 +31,8 @@ Speaker names, match memory, and voice excerpts belong to one variant, and the s
 
 ## What deletion removes
 
-- **Deleting a meeting** (the row menu, or Settings → Saved projects) removes its project folder, every variant record in it, and the meeting's copy of the audio.
-- **Deleting one variant** removes that record and the temporary speaker excerpts it referenced; the meeting, its other variants, and the shared audio stay.
+- **Deleting a meeting** (the row menu, or Settings → Saved projects) removes its project folder and everything in it: every variant record, the meeting's copy of the audio, the device tracks, and the video.
+- **Deleting one variant** removes that record and the temporary speaker excerpts it referenced; the meeting, its other variants, the shared audio, the tracks and the video stay. Deleting the last variant keeps the recording too: the meeting stays in the list and opens ready to be transcribed again.
 - The speaker voice profiles are shared and are not part of a meeting, so deleting a meeting never removes a profile.
 
 ## Storage

@@ -20,7 +20,7 @@ import {
 	type MeetingEntry,
 	type MeetingTarget,
 } from '~/lib/meeting-store'
-import { TRANSCRIPTS_CHANGED_EVENT } from '~/lib/transcripts-store'
+import { TRANSCRIPTS_CHANGED_EVENT, TRANSCRIPT_VERSION } from '~/lib/transcripts-store'
 
 import { openSettingsSection } from '~/lib/app'
 import { TOGGLE_SIDEBAR_EVENT } from '~/components/layout'
@@ -173,9 +173,7 @@ function RecentRow({
 	const [retranscribing, setRetranscribing] = useState(false)
 	const [draftName, setDraftName] = useState(entry.name)
 	// A running or waiting job of this meeting: the row shows its progress instead of looking idle.
-	const live = queue.jobs.find(
-		(job) => job.meeting?.folder === entry.folder && (job.status === 'running' || job.status === 'queued'),
-	)
+	const live = queue.jobs.find((job) => job.meeting?.folder === entry.folder && (job.status === 'running' || job.status === 'queued'))
 	const liveProgress = live?.status === 'running' ? Math.round(live.progress) : null
 
 	// The list is built from names only, so the media is located lazily — the first time the row's
@@ -208,7 +206,7 @@ function RecentRow({
 
 	async function remove() {
 		const confirmed = await dialog.ask(m.deleteTranscriptBody({ name: entry.name }), {
-			title: m.deleteTranscript(),
+			title: entry.variants.length === 0 ? m.deleteRecording() : m.deleteTranscript(),
 			kind: 'warning',
 		})
 		if (!confirmed) return
@@ -258,11 +256,7 @@ function RecentRow({
 	return (
 		<div className={cn('group relative flex items-center rounded-xl transition-colors duration-150', active ? 'bg-muted' : 'hover:bg-muted/60')}>
 			<RetranscribeDialog open={retranscribing} onOpenChange={setRetranscribing} name={entry.name} onConfirm={retranscribe} />
-			<button
-				type="button"
-				onClick={onOpen}
-				title={entry.name}
-				className="min-w-0 flex-1 cursor-pointer px-3 py-2 text-start">
+			<button type="button" onClick={onOpen} title={entry.name} className="min-w-0 flex-1 cursor-pointer px-3 py-2 text-start">
 				<p className="truncate text-[13px] font-medium text-foreground">{entry.name}</p>
 				<p className="mt-0.5 truncate text-[11px] text-muted-foreground">
 					{live ? (
@@ -273,7 +267,11 @@ function RecentRow({
 					) : (
 						<>
 							{relativeDate(entry.createdAt)}
-							{entry.variants.length > 1 ? ` · ${m.variantCount({ count: String(entry.variants.length) })}` : ''}
+							{entry.variants.length > 1
+								? ` · ${m.variantCount({ count: String(entry.variants.length) })}`
+								: entry.variants.length === 0
+									? ` · ${m.noTranscript()}`
+									: ''}
 						</>
 					)}
 				</p>
@@ -285,7 +283,10 @@ function RecentRow({
 						aria-valuemax={100}
 						aria-valuenow={liveProgress ?? 0}
 						className="mt-1 flex h-[3px] w-full overflow-hidden rounded-full bg-muted-foreground/15">
-						<span className="h-full rounded-full bg-primary/70 transition-[width] duration-300" style={{ width: `${Math.max(2, liveProgress ?? 0)}%` }} />
+						<span
+							className="h-full rounded-full bg-primary/70 transition-[width] duration-300"
+							style={{ width: `${Math.max(2, liveProgress ?? 0)}%` }}
+						/>
 					</span>
 				)}
 			</button>
@@ -433,10 +434,7 @@ export default function RecentsSidebar() {
 	// Jobs of the open session the store does not know about yet (still queued or running, finished
 	// with saving switched off) plus every active re-transcription, which already has a saved path.
 	const liveJobs = useMemo(
-		() =>
-			queue.jobs.filter(
-				(job) => job.status === 'running' || job.status === 'queued' || (!job.savedPath && !job.hydrated),
-			),
+		() => queue.jobs.filter((job) => job.status === 'running' || job.status === 'queued' || (!job.savedPath && !job.hydrated)),
 		[queue.jobs],
 	)
 
@@ -453,7 +451,27 @@ export default function RecentsSidebar() {
 		// of opening a blank pane; the selector still lists it as unavailable.
 		const variants = await variantsWithAvailability(entry.folder, entry.variants)
 		const active = variants.find((variant) => variant.id === entry.activeVariantId && variant.available) ?? variants.find((variant) => variant.available)
-		if (!active) return
+		if (!active) {
+			// A recording whose transcriptions were all deleted: open it ready to be transcribed
+			// again, from the copy of the audio the meeting kept.
+			const audio = await meetingMediaPath(entry.folder)
+			if (!audio) return
+			queue.hydrate(
+				{
+					version: TRANSCRIPT_VERSION,
+					name: entry.name,
+					sourcePath: entry.sourcePath,
+					createdAt: entry.createdAt.toISOString(),
+					segments: [],
+					modelPath: null,
+				},
+				'',
+				audio,
+				undefined,
+				{ target: meetingTargetOf(entry), variants: [], activeVariantId: '' },
+			)
+			return
+		}
 		const record = await readMeetingVariant(entry.folder, active)
 		if (!record) return
 		// The meeting title is canonical. Older records may still carry another name.
