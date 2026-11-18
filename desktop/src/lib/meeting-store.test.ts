@@ -95,6 +95,7 @@ import {
 	appendTranscriptVariant,
 	attachMeetingVideo,
 	deleteMeetingVariant,
+	ensureMeeting,
 	listMeetings,
 	readMeetingIndex,
 	readMeetingVariant,
@@ -392,6 +393,17 @@ describe('variants', () => {
 		expect(meetings[0]?.activeVariantId).toBe('')
 		expect(disk.directories.has(saved!.meetingFolder)).toBe(true)
 		expect(disk.files.has(`${saved!.meetingFolder}/audio.mp3`)).toBe(true)
+
+		// The store still opens it, and a new run appends a fresh variant to the same folder.
+		expect((await ensureMeeting(saved!.meetingFolder))?.variants).toHaveLength(0)
+		const rerun = await appendTranscriptVariant({
+			folder: saved!.meetingFolder,
+			name: 'standup',
+			sourcePath: `${saved!.meetingFolder}/audio.mp3`,
+			segments: [{ start: 0, stop: 100, text: 'Hello again' }],
+		})
+		expect(rerun).not.toBeNull()
+		expect((await readMeetingIndex(saved!.meetingFolder))?.variants).toHaveLength(1)
 	})
 
 	it('a meeting keeps its video when the only transcription is deleted', async () => {
