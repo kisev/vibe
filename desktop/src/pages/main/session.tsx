@@ -10,11 +10,11 @@ import * as config from '~/lib/config'
 import { pathToNamedPath } from '~/lib/fs'
 import { cleanupPartialDownloads, listInstalledModels, type InstalledModel } from '~/lib/model'
 import { autoProjectName } from '~/lib/project-name'
-import { ensureMeeting } from '~/lib/meeting-store'
+import { ensureMeeting, attachMeetingVideo } from '~/lib/meeting-store'
 import { notifyTranscriptsChanged, readTranscript, saveTranscript, TRANSCRIPT_VERSION, type TranscriptRecord } from '~/lib/transcripts-store'
 import type { NamedPath, ProjectSource } from '~/lib/types'
 import { useConfirmExit } from '~/lib/use-confirm-exit'
-import { RECORDING_STATE_EVENT, type RecordingStatePayload } from '~/lib/meeting-browser'
+import { RECORDING_STATE_EVENT, VIDEO_RECORDING_STATE_EVENT, type RecordingStatePayload, type VideoRecordingState } from '~/lib/meeting-browser'
 import { hotkeyRecordingActive } from '~/providers/hotkey'
 import { useRecordingShortcut } from '~/providers/recording-shortcut'
 import { ErrorModalContext } from '~/providers/error-modal'
@@ -64,6 +64,11 @@ export function useSession() {
 }
 
 const mediaExtensions = [...config.audioExtensions, ...config.videoExtensions]
+
+/** How long a stopped video can still be matched to the recording that was running with it. */
+const PENDING_VIDEO_TTL = 30 * 60 * 1000
+/** How long a finished recording waits for its video's stop event before giving up on it. */
+const PENDING_VIDEO_WAIT = 7_000
 
 export function SessionProvider({ children }: { children: ReactNode }) {
 	const navigate = useNavigate()
@@ -158,6 +163,64 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		[manualRecording, recordingShortcut.isShortcutRecording, recordingShortcut.shortcutStartedAt],
 	)
 	const link = useAudioDownload(transcribeDownloads)
+
+	// A video is stopped by the same audio stop that finalizes the recording, but its state event
+	// arrives independently. Keep the finalized path of every video that stopped while this
+	// recording was running, and attach it once the meeting folder exists.
+	const pendingVideosRef = useRef<{ path: string; session: number; stoppedAt: number }[]>([])
+	const audioRecordingRef = useRef(false)
+	/** True when a capture ran alongside this recording, so finishing may have to wait for it. */
+	const videoWithRecordingRef = useRef(false)
+	useEffect(() => {
+		const active = recording.isRecording
+		if (active && !audioRecordingRef.current) {
+			// A new take owns only the videos that run or stop from now on.
+			videoWithRecordingRef.current = false
+			pendingVideosRef.current = []
+		}
+		audioRecordingRef.current = active
+	}, [recording.isRecording])
+	useEffect(() => {
+		const unlisten = listen<VideoRecordingState>(VIDEO_RECORDING_STATE_EVENT, ({ payload }) => {
+			if (payload.recording) {
+				if (audioRecordingRef.current) videoWithRecordingRef.current = true
+				return
+			}
+			if (!payload.path || payload.error) return
+			// The stop event can land after `record_finish` already turned the recording state
+			// off; remembering that it belonged to this take keeps that race harmless.
+			if (audioRecordingRef.current) videoWithRecordingRef.current = true
+			// A video recorded without sound belongs to no meeting; attaching it to whatever
+			// audio is recorded later would pair unrelated material.
+			if (!videoWithRecordingRef.current) return
+			const cutoff = Date.now() - PENDING_VIDEO_TTL
+			pendingVideosRef.current = [
+				...pendingVideosRef.current.filter((video) => video.stoppedAt >= cutoff),
+				{ path: payload.path, session: payload.session, stoppedAt: Date.now() },
+			]
+		})
+		return () => {
+			unlisten.then((fn) => fn())
+		}
+	}, [])
+	/** The newest video stopped with this recording, waiting briefly for its event to arrive. */
+	const takePendingVideo = useCallback(async () => {
+		// No capture ever ran with this recording: never hold up an audio-only save.
+		if (!videoWithRecordingRef.current && pendingVideosRef.current.length === 0) return null
+		const deadline = Date.now() + PENDING_VIDEO_WAIT
+		while (Date.now() < deadline) {
+			const pending = pendingVideosRef.current
+			if (pending.length > 0) {
+				const video = pending[pending.length - 1]!
+				pendingVideosRef.current = pending.slice(0, -1)
+				videoWithRecordingRef.current = false
+				return video.path
+			}
+			await new Promise((resolve) => setTimeout(resolve, 100))
+		}
+		videoWithRecordingRef.current = false
+		return null
+	}, [])
 
 	// The meeting chrome starts and stops the same recorder through its own hook. Adopting its
 	// reports gives the whole app one recording state, so the main window shows a chrome-started
@@ -296,6 +359,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				return
 			}
 
+			// The meeting folder now exists. Give the recording its sound (a second ffmpeg pass
+			// that replaces the silent file), then move it in beside the audio.
+			const videoPath = await takePendingVideo()
+			if (videoPath) {
+				let muxWarning: string | null = null
+				try {
+					await invoke('mux_video_audio', { videoPath, audioPath: saved.mediaPath })
+				} catch (reason) {
+					console.warn('could not add the meeting audio to the video:', reason)
+					muxWarning = m.videoMuxFailed()
+				}
+				if (await attachMeetingVideo(saved.meetingFolder, videoPath)) {
+					if (muxWarning) toast.warning(muxWarning, { position: 'bottom-center' })
+				} else {
+					toast.warning(m.videoAttachFailed(), { position: 'bottom-center' })
+				}
+			}
+
 			const record: TranscriptRecord =
 				(await readTranscript(saved.recordPath)) ??
 				({
@@ -328,12 +409,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		return () => {
 			unlisten.then((fn) => fn())
 		}
-	}, [recording.setIsRecording])
+	}, [recording.setIsRecording, takePendingVideo])
 
 	useEffect(() => {
 		const unlisten: Promise<UnlistenFn> = listen<string | { message?: string }>('record_error', ({ payload }) => {
 			if (hotkeyRecordingActive) return
 			const message = typeof payload === 'string' ? payload : payload?.message || m.error()
+			// No meeting will be saved, so the silent file must not wait for a later recording.
+			pendingVideosRef.current = []
+			videoWithRecordingRef.current = false
 			recording.setIsRecording(false)
 			setRecordingView(false)
 			setPanel('none')

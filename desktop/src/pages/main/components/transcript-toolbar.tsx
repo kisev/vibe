@@ -1,7 +1,22 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { ChevronDown, Download, NotebookPen, Pencil, PilcrowLeft, PilcrowRight, Plus, Search, Settings2, Sparkles, Users, X } from 'lucide-react'
+import {
+	ChevronDown,
+	Download,
+	NotebookPen,
+	Pencil,
+	PilcrowLeft,
+	PilcrowRight,
+	Play,
+	Plus,
+	Search,
+	Settings2,
+	Sparkles,
+	Users,
+	X,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
+import { readMeetingIndex } from '~/lib/meeting-store'
 import { usePreferenceProvider } from '~/providers/preference'
 import { Button } from '~/components/ui/button'
 import ResummarizeDialog from '~/components/resummarize-dialog'
@@ -15,6 +30,7 @@ import { speakerIds } from '~/lib/transcript'
 import type { Job } from '../hooks/use-transcribe-queue'
 import type { TranscriptTab, TranscriptTextSize, TranscriptViewOptions } from '../hooks/use-transcript-view'
 import { useTranscriptExport } from '../hooks/use-transcript-export'
+import MeetingVideoDialog from './meeting-video-dialog'
 import TranscriptExportDialog from './transcript-export-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { useSession } from '../session'
@@ -223,6 +239,26 @@ export default function TranscriptToolbar({
 	const { queue, startNew } = useSession()
 	const preference = usePreferenceProvider()
 	const [exportOpen, setExportOpen] = useState(false)
+	const [videoOpen, setVideoOpen] = useState(false)
+	/** The meeting's own video record; a meeting without one simply has no play action. */
+	const [videoPath, setVideoPath] = useState<string | null>(null)
+	const meetingFolder = job?.meeting?.folder
+	useEffect(() => {
+		setVideoOpen(false)
+		setVideoPath(null)
+		if (!meetingFolder) return
+		let cancelled = false
+		void readMeetingIndex(meetingFolder)
+			.then((index) => {
+				if (!cancelled) setVideoPath(index?.videoPath ?? null)
+			})
+			.catch(() => {
+				if (!cancelled) setVideoPath(null)
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [meetingFolder])
 	const autoExport = preference.autoExport
 	const exportOptions = preference.exportOptions
 	// Each control changes one field of the stored object.
@@ -378,6 +414,23 @@ export default function TranscriptToolbar({
 								<Users className="h-3.5 w-3.5" />
 							</Button>
 
+							{videoPath && (
+								<Tooltip>
+									<TooltipTrigger asChild>
+										<Button
+											variant="ghost"
+											size="sm"
+											onClick={() => setVideoOpen(true)}
+											title={m.playVideo()}
+											aria-label={m.playVideo()}
+											className="rounded-full px-3 text-[13px] font-medium">
+											<Play className="h-3.5 w-3.5" />
+										</Button>
+									</TooltipTrigger>
+									<TooltipContent>{m.playVideo()}</TooltipContent>
+								</Tooltip>
+							)}
+
 							<ViewOptions options={options} />
 
 							<div className="ms-auto flex items-center gap-1">
@@ -400,6 +453,7 @@ export default function TranscriptToolbar({
 					)}
 				</AnimatePresence>
 			</div>
+			<MeetingVideoDialog open={videoOpen} onOpenChange={setVideoOpen} videoPath={videoPath} />
 			<TranscriptExportDialog
 				open={exportOpen}
 				onOpenChange={setExportOpen}

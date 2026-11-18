@@ -415,6 +415,38 @@ export async function meetingMediaPath(folder: string): Promise<string | null> {
 	return null
 }
 
+/** File name a recorded video is given inside the meeting folder. */
+export const MEETING_VIDEO_FILENAME = 'video.mp4'
+
+/**
+ * Move a finished recording into the meeting it belongs to and record its path in the index.
+ * Returns the durable path, or null when the folder or the move failed (the caller then keeps
+ * the file where it is and says so).
+ */
+export async function attachMeetingVideo(folder: string, sourcePath: string): Promise<string | null> {
+	if (!sourcePath) return null
+	try {
+		const index = await readMeetingIndex(folder)
+		if (!index) return null
+		const target = await pathApi.join(folder, MEETING_VIDEO_FILENAME)
+		if (sourcePath !== target) {
+			// A previous take in this meeting is replaced, never kept beside the new one.
+			try {
+				if (await fs.exists(target)) await fs.remove(target)
+				await fs.rename(sourcePath, target)
+			} catch {
+				await fs.copyFile(sourcePath, target)
+				await fs.remove(sourcePath)
+			}
+		}
+		await writeMeetingIndex(folder, { ...index, videoPath: target })
+		return target
+	} catch (error) {
+		console.warn('failed to move the video into its meeting:', folder, error)
+		return null
+	}
+}
+
 /** Which variants still have a record on disk, in index order. */
 export async function variantsWithAvailability(folder: string, variants: readonly TranscriptVariant[]): Promise<TranscriptVariant[]> {
 	const checked: TranscriptVariant[] = []
@@ -601,7 +633,11 @@ export async function renameMeeting(folder: string, newName: string): Promise<Me
 					: previous
 				await writeRecordAtomic(path, { ...record, name: stem, sourcePath })
 			}
-			const nextIndex = { ...index, name: stem }
+			const previousVideo = index.videoPath ?? ''
+			const videoPath = previousVideo.startsWith(oldPrefix)
+				? await pathApi.join(renamedFolder, previousVideo.slice(oldPrefix.length))
+				: previousVideo
+			const nextIndex = { ...index, name: stem, ...(videoPath ? { videoPath } : {}) }
 			await writeMeetingIndex(renamedFolder, nextIndex)
 			return entryFromIndex(renamedFolder, nextIndex)
 		} catch (error) {

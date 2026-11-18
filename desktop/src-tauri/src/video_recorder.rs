@@ -1,8 +1,13 @@
 //! Local video capture of the meeting browser's content window.
 //!
-//! The recorder is deliberately a thin ffmpeg driver: the platform compositor grabs the window,
-//! ffmpeg encodes it, and the file lands in the projects folder beside the meeting's audio. No
-//! page code, WebRTC permission or upload is involved.
+//! The recorder is deliberately a thin ffmpeg driver: the platform compositor grabs a rectangle
+//! of the live desktop around the browser window, ffmpeg encodes it, and the meeting's mixed
+//! audio is muxed in afterwards. No page code, WebRTC permission or upload is involved.
+//!
+//! A window-title grab is not enough: browser content is GPU-composited, and gdigrab's window
+//! mode then keeps returning the same still frame. Windows therefore captures the desktop through
+//! D3D11 desktop duplication (`ddagrab`) and crops it to the window rectangle, with a
+//! desktop-region `gdigrab` grab when the bundled ffmpeg has no `ddagrab`.
 //!
 //! One capture runs per browser session. Starting is explicit, and stopping is owned here so a
 //! closed window or a stopped audio recording cannot leave the child process behind.
@@ -32,7 +37,7 @@ const STOP_GRACE: Duration = Duration::from_secs(5);
 #[serde(rename_all = "camelCase")]
 pub struct VideoCaptureStatus {
     pub supported: bool,
-    /// The platform grabber (`gdigrab`, `x11grab`, `avfoundation`), when one is available.
+    /// The platform grabber (`ddagrab`, `gdigrab`, `x11grab`, `avfoundation`), when one is available.
     pub backend: Option<String>,
     /// Why capture is unavailable; the bar shows this instead of recording an empty file.
     pub reason: Option<String>,
@@ -70,8 +75,15 @@ impl VideoRecordingState {
 // other variants exist only for the argument tests.
 #[allow(dead_code)]
 pub(crate) enum CaptureSource {
-    /// Windows: ffmpeg's gdigrab follows the window by title.
-    WindowsWindow { title: String },
+    /// Windows: live desktop frames, cropped to the browser window rectangle. `ddagrab` uses
+    /// D3D11 desktop duplication; `gdigrab` grabs the desktop region as a fallback.
+    WindowsDesktop {
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        backend: WindowsCaptureBackend,
+    },
     /// Linux X11: x11grab captures a rectangle at the window's screen position.
     X11 {
         display: String,
@@ -88,6 +100,17 @@ pub(crate) enum CaptureSource {
         width: u32,
         height: u32,
     },
+}
+
+/// Which Windows desktop grabber ffmpeg will run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Constructed only by the Windows capture source; the other hosts keep the argument tests.
+#[allow(dead_code)]
+pub(crate) enum WindowsCaptureBackend {
+    /// D3D11 desktop duplication through ffmpeg's `ddagrab` filter source.
+    Ddagrab,
+    /// `gdigrab` over the whole desktop, limited to the window rectangle by input offsets.
+    Gdigrab,
 }
 
 /// The crop/rectangle dimensions must be even for yuv420p, and a zero dimension would make
@@ -110,14 +133,15 @@ fn x11_input(display: &str, x: i32, y: i32) -> String {
     format!("{screen}+{x},{y}")
 }
 
-/// Sanitize the window title for gdigrab's `title=` option: control characters and the option
-/// separator would end the value early.
-fn gdigrab_title(title: &str) -> String {
-    title
-        .chars()
-        .filter(|character| !character.is_control())
-        .map(|character| if character == ':' { '_' } else { character })
-        .collect()
+/// Sanitize the window rectangle for a crop/grab: even dimensions for yuv420p and a non-negative
+/// origin (a window partially off the screen cannot be addressed by a negative offset).
+fn capture_rectangle(x: i32, y: i32, width: u32, height: u32) -> (u32, u32, i32, i32) {
+    (
+        even_dimension(width),
+        even_dimension(height),
+        non_negative(x),
+        non_negative(y),
+    )
 }
 
 /// The complete ffmpeg argument list for one capture. Kept pure so the per-platform shapes are
@@ -125,15 +149,47 @@ fn gdigrab_title(title: &str) -> String {
 pub(crate) fn capture_args(source: &CaptureSource, output: &Path) -> Vec<String> {
     let mut args: Vec<String> = vec!["-hide_banner".into(), "-loglevel".into(), "error".into(), "-y".into()];
     match source {
-        CaptureSource::WindowsWindow { title } => {
-            args.extend([
-                "-f".into(),
-                "gdigrab".into(),
-                "-framerate".into(),
-                FRAME_RATE.to_string(),
-                "-i".into(),
-                format!("title={}", gdigrab_title(title)),
-            ]);
+        CaptureSource::WindowsDesktop {
+            x,
+            y,
+            width,
+            height,
+            backend,
+        } => {
+            let (width, height, x, y) = capture_rectangle(*x, *y, *width, *height);
+            match backend {
+                WindowsCaptureBackend::Ddagrab => {
+                    // `ddagrab` is a filter source: D3D11 desktop duplication gives live frames
+                    // (a window-title grab returns one frame of GPU-composited content), then the
+                    // rectangle is cropped in software before libx264 sees it.
+                    args.extend([
+                        "-filter_complex".into(),
+                        format!(
+                            "ddagrab=output_idx=0:framerate={FRAME_RATE},hwdownload,format=bgra,crop={width}:{height}:{x}:{y},scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]"
+                        ),
+                        "-map".into(),
+                        "[v]".into(),
+                    ]);
+                }
+                WindowsCaptureBackend::Gdigrab => {
+                    // The bundled ffmpeg may predate `ddagrab`; a desktop grab with an input
+                    // offset still takes live composited frames, unlike `title=`.
+                    args.extend([
+                        "-f".into(),
+                        "gdigrab".into(),
+                        "-framerate".into(),
+                        FRAME_RATE.to_string(),
+                        "-offset_x".into(),
+                        x.to_string(),
+                        "-offset_y".into(),
+                        y.to_string(),
+                        "-video_size".into(),
+                        format!("{width}x{height}"),
+                        "-i".into(),
+                        "desktop".into(),
+                    ]);
+                }
+            }
         }
         CaptureSource::X11 {
             display,
@@ -181,7 +237,7 @@ pub(crate) fn capture_args(source: &CaptureSource, output: &Path) -> Vec<String>
         }
     }
     // libx264 with yuv420p rejects odd dimensions; a window can be any size, so round down.
-    if !args.iter().any(|argument| argument == "-vf") {
+    if !args.iter().any(|argument| argument == "-vf" || argument == "-filter_complex") {
         args.extend(["-vf".into(), "scale=trunc(iw/2)*2:trunc(ih/2)*2".into()]);
     }
     args.extend([
@@ -229,9 +285,13 @@ pub fn capture_status() -> VideoCaptureStatus {
     }
     #[cfg(target_os = "windows")]
     {
+        let backend = match crate::ffmpeg::find_ffmpeg_path() {
+            Some(ffmpeg) if windows_ddagrab_available(&ffmpeg) => "ddagrab",
+            _ => "gdigrab",
+        };
         VideoCaptureStatus {
             supported: true,
-            backend: Some("gdigrab".into()),
+            backend: Some(backend.into()),
             reason: None,
         }
     }
@@ -270,10 +330,43 @@ fn capture_source(app: &AppHandle, session: u64) -> Result<CaptureSource, String
     let window = app
         .get_window(&crate::meeting_browser::window_label(session))
         .ok_or_else(|| format!("Browser window for session {session} is not open"))?;
-    let title = window
-        .title()
-        .map_err(|error| format!("Could not read the browser window title: {error}"))?;
-    Ok(CaptureSource::WindowsWindow { title })
+    let position = window
+        .inner_position()
+        .map_err(|error| format!("Could not read the browser window position: {error}"))?;
+    let size = window
+        .inner_size()
+        .map_err(|error| format!("Could not read the browser window size: {error}"))?;
+    let backend = match crate::ffmpeg::find_ffmpeg_path() {
+        Some(ffmpeg) if windows_ddagrab_available(&ffmpeg) => WindowsCaptureBackend::Ddagrab,
+        _ => WindowsCaptureBackend::Gdigrab,
+    };
+    Ok(CaptureSource::WindowsDesktop {
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+        backend,
+    })
+}
+
+/// Whether the bundled ffmpeg exposes the D3D11 desktop-duplication filter. Probed once: the
+/// sidecar does not change while the app runs.
+#[cfg(target_os = "windows")]
+fn windows_ddagrab_available(ffmpeg: &Path) -> bool {
+    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        Command::new(ffmpeg)
+            .args(["-hide_banner", "-filters"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map(|output| String::from_utf8_lossy(&output.stdout).contains("ddagrab"))
+            .unwrap_or(false)
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -470,6 +563,132 @@ fn state_for(session: u64, recorder: &Recorder) -> VideoRecordingState {
     }
 }
 
+/// The outcome of adding the meeting's audio to a finished recording.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoMuxResult {
+    /// The MP4 that now carries both streams.
+    pub path: String,
+    /// True when this call replaced the silent file with the muxed one.
+    pub muxed: bool,
+}
+
+/// The second ffmpeg pass: copy the picture untouched and encode the meeting's mixed audio. The
+/// picture and audio come from the same take, so `-shortest` trims whichever ends first instead
+/// of leaving silence or a frozen tail.
+pub(crate) fn mux_args(video: &Path, audio: &Path, output: &Path) -> Vec<String> {
+    vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-y".into(),
+        "-i".into(),
+        video.to_string_lossy().into_owned(),
+        "-i".into(),
+        audio.to_string_lossy().into_owned(),
+        "-c:v".into(),
+        "copy".into(),
+        "-c:a".into(),
+        "aac".into(),
+        "-shortest".into(),
+        "-movflags".into(),
+        "+faststart".into(),
+        output.to_string_lossy().into_owned(),
+    ]
+}
+
+/// Replace `target` with `replacement` so no reader ever sees a half-written MP4. Windows does
+/// not replace an existing file with `rename`, so the old file is parked as a rollback copy.
+fn replace_file(replacement: &Path, target: &Path) -> Result<(), String> {
+    match std::fs::rename(replacement, target) {
+        Ok(()) => return Ok(()),
+        Err(error) if !target.exists() => {
+            return Err(format!("Could not replace {}: {error}", target.display()));
+        }
+        Err(_) => {}
+    }
+    let backup = target.with_file_name(format!(
+        "{}.bak-{}",
+        target.file_name().and_then(|name| name.to_str()).unwrap_or("video"),
+        now_ms()
+    ));
+    std::fs::rename(target, &backup).map_err(|error| format!("Could not park the silent video {}: {error}", target.display()))?;
+    match std::fs::rename(replacement, target) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&backup);
+            Ok(())
+        }
+        Err(error) => {
+            let _ = std::fs::rename(&backup, target);
+            let _ = std::fs::remove_file(replacement);
+            Err(format!("Could not replace {}: {error}", target.display()))
+        }
+    }
+}
+
+fn mux_with_ffmpeg(ffmpeg: &Path, video: &Path, audio: &Path) -> Result<VideoMuxResult, String> {
+    if !video.is_file() {
+        return Err(format!("The video {} does not exist.", video.display()));
+    }
+    if !audio.is_file() {
+        return Err(format!("There is no audio recording to add to {}.", video.display()));
+    }
+    let stem = video.file_stem().and_then(|name| name.to_str()).unwrap_or("video");
+    let temporary = video.with_file_name(format!("{stem}.mux-{}.mp4", now_ms()));
+    let args = mux_args(video, audio, &temporary);
+    tracing::debug!(ffmpeg = %ffmpeg.display(), ?args, "muxing meeting audio into the video");
+    let mut command = Command::new(ffmpeg);
+    command
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let child = command
+        .spawn()
+        .map_err(|error| format!("Could not start ffmpeg to mux the audio: {error}"))?;
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("Could not wait for the audio mux: {error}"))?;
+    if !output.status.success() {
+        let _ = std::fs::remove_file(&temporary);
+        let detail = String::from_utf8_lossy(&output.stderr);
+        let detail = detail.trim();
+        return Err(if detail.is_empty() {
+            format!("ffmpeg could not add the audio ({})", output.status)
+        } else {
+            format!("ffmpeg could not add the audio ({}): {detail}", output.status)
+        });
+    }
+    if !temporary.is_file() || temporary.metadata().map(|meta| meta.len() == 0).unwrap_or(true) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err("ffmpeg produced no muxed video.".to_string());
+    }
+    replace_file(&temporary, video)?;
+    Ok(VideoMuxResult {
+        path: video.to_string_lossy().into_owned(),
+        muxed: true,
+    })
+}
+
+/// Add the meeting's mixed audio to a stopped recording, replacing the silent MP4 atomically.
+/// The caller passes the project copy of the audio once the meeting has been saved, so the file
+/// is already durable and in its final folder.
+#[tauri::command]
+pub async fn mux_video_audio(video_path: String, audio_path: String) -> Result<VideoMuxResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ffmpeg = crate::ffmpeg::find_ffmpeg_path().ok_or_else(|| "ffmpeg was not found".to_string())?;
+        mux_with_ffmpeg(&ffmpeg, Path::new(&video_path), Path::new(&audio_path))
+    })
+    .await
+    .map_err(|error| format!("Could not mux the meeting audio: {error}"))?
+}
+
 #[tauri::command]
 pub fn video_capture_status() -> VideoCaptureStatus {
     capture_status()
@@ -637,21 +856,88 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gdigrab_captures_the_window_by_title() {
+    fn ddagrab_captures_live_desktop_frames_cropped_to_the_window() {
         let args = capture_args(
-            &CaptureSource::WindowsWindow {
-                title: "meet.google.com".into(),
+            &CaptureSource::WindowsDesktop {
+                x: 100,
+                y: 50,
+                width: 1101,
+                height: 761,
+                backend: WindowsCaptureBackend::Ddagrab,
+            },
+            Path::new(r"C:\Users\me\Vibe\Video.mp4"),
+        );
+        // Desktop duplication is a filter source, not a window-title grab: the graph produces
+        // fresh frames and the crop narrows them to the browser window rectangle.
+        let graph = args
+            .windows(2)
+            .find(|pair| pair[0] == "-filter_complex")
+            .map(|pair| pair[1].as_str())
+            .expect("a ddagrab filter graph");
+        assert!(graph.starts_with("ddagrab=output_idx=0:framerate=15,"), "{graph}");
+        assert!(graph.contains("hwdownload"), "{graph}");
+        assert!(graph.contains("crop=1100:760:100:50"), "{graph}");
+        assert!(graph.contains("format=yuv420p"), "{graph}");
+        assert!(!graph.contains("title="), "{graph}");
+        assert!(args.windows(2).any(|pair| pair[0] == "-map" && pair[1] == "[v]"));
+        assert!(!args.iter().any(|argument| argument == "gdigrab"));
+        assert!(args.windows(2).any(|pair| pair[0] == "-c:v" && pair[1] == "libx264"));
+        assert_eq!(args.last().map(String::as_str), Some(r"C:\Users\me\Vibe\Video.mp4"));
+    }
+
+    #[test]
+    fn gdigrab_fallback_grabs_the_desktop_region_not_the_window_title() {
+        let args = capture_args(
+            &CaptureSource::WindowsDesktop {
+                x: -20,
+                y: 30,
+                width: 1201,
+                height: 800,
+                backend: WindowsCaptureBackend::Gdigrab,
             },
             Path::new(r"C:\Users\me\Vibe\Video.mp4"),
         );
         assert!(args.windows(2).any(|pair| pair[0] == "-f" && pair[1] == "gdigrab"));
-        assert!(args.contains(&"title=meet.google.com".to_string()));
-        assert_eq!(args.last().map(String::as_str), Some(r"C:\Users\me\Vibe\Video.mp4"));
-        assert!(args.windows(2).any(|pair| pair[0] == "-c:v" && pair[1] == "libx264"));
-        // gdigrab follows the window size, which can be odd; libx264 rejects that.
+        assert!(args.windows(2).any(|pair| pair[0] == "-i" && pair[1] == "desktop"));
+        // A negative origin cannot be addressed; both dimensions are rounded to an even number.
+        assert!(args.windows(2).any(|pair| pair[0] == "-offset_x" && pair[1] == "0"));
+        assert!(args.windows(2).any(|pair| pair[0] == "-offset_y" && pair[1] == "30"));
+        assert!(args.windows(2).any(|pair| pair[0] == "-video_size" && pair[1] == "1200x800"));
+        assert!(!args.iter().any(|argument| argument.starts_with("title=")));
+        // gdigrab's region can still be odd on a HiDPI screen; libx264 rejects that.
         assert!(args
             .windows(2)
             .any(|pair| pair[0] == "-vf" && pair[1] == "scale=trunc(iw/2)*2:trunc(ih/2)*2"));
+    }
+
+    #[test]
+    fn muxing_copies_the_video_and_encodes_the_meeting_audio() {
+        let args = mux_args(
+            Path::new("/home/me/Vibe/Video.mp4"),
+            Path::new("/home/me/Vibe/Meeting/audio.wav"),
+            Path::new("/home/me/Vibe/Video.mux-1.mp4"),
+        );
+        assert_eq!(
+            args,
+            vec![
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-i",
+                "/home/me/Vibe/Video.mp4",
+                "-i",
+                "/home/me/Vibe/Meeting/audio.wav",
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-shortest",
+                "-movflags",
+                "+faststart",
+                "/home/me/Vibe/Video.mux-1.mp4",
+            ]
+        );
     }
 
     #[test]
@@ -729,7 +1015,26 @@ mod tests {
         #[test]
         fn a_clean_stop_writes_and_finalizes_the_file_for_each_platform_source() {
             let sources = [
-                (CaptureSource::WindowsWindow { title: "call".into() }, "gdigrab"),
+                (
+                    CaptureSource::WindowsDesktop {
+                        x: 0,
+                        y: 0,
+                        width: 640,
+                        height: 480,
+                        backend: WindowsCaptureBackend::Ddagrab,
+                    },
+                    "ddagrab",
+                ),
+                (
+                    CaptureSource::WindowsDesktop {
+                        x: 0,
+                        y: 0,
+                        width: 640,
+                        height: 480,
+                        backend: WindowsCaptureBackend::Gdigrab,
+                    },
+                    "gdigrab",
+                ),
                 (
                     CaptureSource::X11 {
                         display: ":0".into(),
@@ -770,10 +1075,73 @@ mod tests {
             let dir = scratch("fail");
             let ffmpeg = fake_ffmpeg(&dir, Some(3));
             let output = dir.join("Video.mp4");
-            let child = spawn_capture(&ffmpeg, &CaptureSource::WindowsWindow { title: "call".into() }, &output).unwrap();
+            let child = spawn_capture(
+                &ffmpeg,
+                &CaptureSource::WindowsDesktop {
+                    x: 0,
+                    y: 0,
+                    width: 640,
+                    height: 480,
+                    backend: WindowsCaptureBackend::Gdigrab,
+                },
+                &output,
+            )
+            .unwrap();
             let error = stop_child(child, &output).unwrap_err();
             assert!(error.contains("ffmpeg exited"), "{error}");
             assert!(!output.exists());
+            std::fs::remove_dir_all(&dir).ok();
+        }
+
+        #[test]
+        fn muxing_replaces_the_silent_video_atomically() {
+            let dir = scratch("mux");
+            let ffmpeg = fake_ffmpeg(&dir, None);
+            let video = dir.join("Video.mp4");
+            let audio = dir.join("audio.wav");
+            std::fs::write(&video, b"silent").unwrap();
+            std::fs::write(&audio, b"wav").unwrap();
+
+            let result = mux_with_ffmpeg(&ffmpeg, &video, &audio).unwrap();
+            assert!(result.muxed);
+            assert_eq!(result.path, video.to_string_lossy());
+            // The fake writes the output file: the silent MP4 was replaced, not appended to.
+            assert_eq!(std::fs::read_to_string(&video).unwrap(), "mp4");
+            let logged = std::fs::read_to_string(dir.join("args.txt")).unwrap();
+            assert!(logged.contains("-c:a\naac"), "{logged}");
+            assert!(logged.contains("-shortest"), "{logged}");
+            assert!(!std::fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(Result::ok)
+                .any(|entry| entry.file_name().to_string_lossy().contains(".mux-")));
+            std::fs::remove_dir_all(&dir).ok();
+        }
+
+        #[test]
+        fn a_failed_mux_keeps_the_silent_video() {
+            let dir = scratch("mux-fail");
+            let video = dir.join("Video.mp4");
+            let audio = dir.join("audio.wav");
+            std::fs::write(&video, b"silent").unwrap();
+            std::fs::write(&audio, b"wav").unwrap();
+            let ffmpeg = fake_ffmpeg(&dir, Some(1));
+
+            let error = mux_with_ffmpeg(&ffmpeg, &video, &audio).unwrap_err();
+            assert!(error.contains("could not add the audio"), "{error}");
+            assert_eq!(std::fs::read_to_string(&video).unwrap(), "silent");
+            std::fs::remove_dir_all(&dir).ok();
+        }
+
+        #[test]
+        fn a_mux_without_an_audio_take_is_refused_without_touching_the_video() {
+            let dir = scratch("mux-no-audio");
+            let ffmpeg = fake_ffmpeg(&dir, None);
+            let video = dir.join("Video.mp4");
+            std::fs::write(&video, b"silent").unwrap();
+
+            let error = mux_with_ffmpeg(&ffmpeg, &video, &dir.join("missing.wav")).unwrap_err();
+            assert!(error.contains("no audio recording"), "{error}");
+            assert_eq!(std::fs::read_to_string(&video).unwrap(), "silent");
             std::fs::remove_dir_all(&dir).ok();
         }
     }

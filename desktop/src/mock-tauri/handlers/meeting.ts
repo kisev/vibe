@@ -314,4 +314,7 @@ export const meetingHandlers: CommandHandlerMap = {
 		emitMockEvent(VIDEO_RECORDING_STATE_EVENT, videoState(session))
 		return videoState(session)
 	},
+
+	// The browser mock has no ffmpeg: report the file as muxed so the save flow continues.
+	mux_video_audio: (args) => ({ path: String(args.videoPath), muxed: true }),
 }

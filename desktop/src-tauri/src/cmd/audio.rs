@@ -298,7 +298,7 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
         // how many devices carry this name now against how many did when the stream opened.
         let initial_name_count = cpal::default_host()
             .devices()
-            .map(|mut devices| {
+            .map(|devices| {
                 devices
                     .filter(|candidate| {
                         candidate
@@ -345,7 +345,7 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
                         }
                         break;
                     }
-                    let current = cpal::default_host().devices().map(|mut devices| {
+                    let current = cpal::default_host().devices().map(|devices| {
                         devices
                             .filter(|candidate| {
                                 candidate

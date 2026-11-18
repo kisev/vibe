@@ -9,6 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ArrowLeft, ArrowRight, ExternalLink, Mic, RotateCw, ShieldAlert, Square, Video, X } from 'lucide-react'
+import { toast } from 'sonner'
 import RecordingIndicator from '~/components/recording-feedback'
 import { RECORDING_START_FAILED_EVENT } from '~/components/meeting-browser-record-gate'
 import { Button } from '~/components/ui/button'
@@ -350,11 +351,17 @@ export default function BrowserWindow({ session }: { session: number }) {
 	/** Start or stop the content-window capture; the returned state also arrives as an event. */
 	async function toggleVideo() {
 		await run(async () => {
+			const wasRecording = Boolean(video?.recording)
 			const next = video?.recording
 				? await stopVideoRecording(session)
 				: await startVideoRecording(session, { projectsPath })
 			if (next) setVideo(next)
 			if (next?.error) setError(m.meetingBrowserVideoFailed({ reason: next.error }))
+			// A video stopped outside a meeting recording has no audio to mux; say so rather than
+			// leaving the person with a silent file and no explanation.
+			if (wasRecording && next && !next.recording && !next.error && !recording && next.path) {
+				toast.info(m.videoRecordedWithoutAudio(), { description: next.path, position: 'bottom-right' })
+			}
 		})
 	}
 

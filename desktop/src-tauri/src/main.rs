@@ -196,6 +196,7 @@ async fn main() -> Result<()> {
             video_recorder::video_recording_state,
             video_recorder::start_video_recording,
             video_recorder::stop_video_recording,
+            video_recorder::mux_video_audio,
             updater::update_check,
             updater::update_download,
             updater::update_install

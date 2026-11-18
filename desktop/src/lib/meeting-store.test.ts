@@ -93,10 +93,12 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
 
 import {
 	appendTranscriptVariant,
+	attachMeetingVideo,
 	deleteMeetingVariant,
 	listMeetings,
 	readMeetingIndex,
 	readMeetingVariant,
+	renameMeeting,
 	variantsWithAvailability,
 	variantRecordPath,
 } from './meeting-store'
@@ -344,5 +346,49 @@ describe('variants', () => {
 		expect(await deleteMeetingVariant(saved!.meetingFolder, saved!.variantId)).toBe(true)
 		expect(await listMeetings('/projects')).toHaveLength(0)
 		expect(disk.directories.has(saved!.meetingFolder)).toBe(false)
+	})
+})
+
+describe('meeting video', () => {
+	async function savedMeeting() {
+		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
+		const saved = await saveTranscript({ name: 'standup', sourcePath: '/user/standup.mp3', projectsPath: '/projects', createdAt: created, segments: [{ start: 0, stop: 100, text: 'Hello' }] })
+		expect(saved).not.toBeNull()
+		return saved!
+	}
+
+	it('moves the finished MP4 into the meeting folder and stores its path', async () => {
+		const saved = await savedMeeting()
+		disk.files.set('/projects/Video 1.mp4', new Uint8Array([9, 9]))
+
+		const attached = await attachMeetingVideo(saved.meetingFolder, '/projects/Video 1.mp4')
+
+		expect(attached).toBe(`${saved.meetingFolder}/video.mp4`)
+		// The projects root no longer holds a stray copy.
+		expect(disk.files.has('/projects/Video 1.mp4')).toBe(false)
+		expect(disk.files.has(attached!)).toBe(true)
+		expect((await readMeetingIndex(saved.meetingFolder))?.videoPath).toBe(attached)
+		// The list carries the path, so the pane can offer playback.
+		expect((await listMeetings('/projects'))[0]?.videoPath).toBe(attached)
+	})
+
+	it('keeps the video path across a meeting rename', async () => {
+		const saved = await savedMeeting()
+		disk.files.set(`${saved.meetingFolder}/video.mp4`, new Uint8Array([9]))
+		const attached = await attachMeetingVideo(saved.meetingFolder, `${saved.meetingFolder}/video.mp4`)
+
+		const renamed = await renameMeeting(saved.meetingFolder, 'Weekly sync')
+
+		expect(renamed).not.toBeNull()
+		expect(renamed!.videoPath).toBe(`${renamed!.folder}/video.mp4`)
+		expect(disk.files.has(`${renamed!.folder}/video.mp4`)).toBe(true)
+		expect(renamed!.videoPath).not.toBe(attached)
+	})
+
+	it('reports failure without recording a path when the video cannot be moved', async () => {
+		const saved = await savedMeeting()
+
+		expect(await attachMeetingVideo(saved.meetingFolder, '/projects/missing.mp4')).toBeNull()
+		expect((await readMeetingIndex(saved.meetingFolder))?.videoPath).toBeUndefined()
 	})
 })

@@ -89,7 +89,7 @@ vi.mock('~/lib/transcripts-store', () => ({
 	TRANSCRIPT_VERSION: 1,
 }))
 vi.mock('~/lib/use-confirm-exit', () => ({ useConfirmExit: vi.fn() }))
-vi.mock('~/lib/meeting-browser', () => ({ RECORDING_STATE_EVENT: 'recording-state' }))
+vi.mock('~/lib/meeting-browser', () => ({ RECORDING_STATE_EVENT: 'recording-state', VIDEO_RECORDING_STATE_EVENT: 'video-recording-state' }))
 vi.mock('~/providers/hotkey', () => ({ hotkeyRecordingActive: false }))
 vi.mock('~/providers/recording-shortcut', () => ({ useRecordingShortcut: () => mocks.shortcut }))
 vi.mock('~/providers/error-modal', async () => {

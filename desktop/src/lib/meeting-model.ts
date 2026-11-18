@@ -35,6 +35,11 @@ export interface MeetingIndex {
 	captureDate: string
 	activeVariantId: string
 	variants: TranscriptVariant[]
+	/**
+	 * Absolute path of the meeting's recorded video, when one was captured. Optional and
+	 * tolerated when absent: older indexes, and meetings with audio only, simply have none.
+	 */
+	videoPath?: string
 	/** Set on a donor index whose variants now live in another meeting's folder. */
 	mergedInto?: string
 }
@@ -51,6 +56,8 @@ export interface MeetingEntry {
 	createdAt: Date
 	activeVariantId: string
 	variants: TranscriptVariant[]
+	/** The meeting's recorded video, when one is stored beside it. */
+	videoPath?: string
 }
 
 export interface MeetingTarget {
@@ -153,6 +160,7 @@ export function normalizeIndex(value: unknown): MeetingIndex | null {
 		captureDate: typeof candidate.captureDate === 'string' ? candidate.captureDate : new Date(0).toISOString().slice(0, 10),
 		activeVariantId,
 		variants,
+		videoPath: typeof candidate.videoPath === 'string' && candidate.videoPath ? candidate.videoPath : undefined,
 		mergedInto: typeof candidate.mergedInto === 'string' ? candidate.mergedInto : undefined,
 	}
 }
@@ -170,6 +178,7 @@ export function entryFromIndex(folder: string, index: MeetingIndex): MeetingEntr
 		createdAt: new Date(newest.createdAt),
 		activeVariantId: index.activeVariantId,
 		variants: index.variants,
+		videoPath: index.videoPath,
 	}
 }
 
