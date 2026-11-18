@@ -337,6 +337,7 @@
   "recordingDevicesLocked": "Nie można zmieniać urządzeń podczas nagrywania.",
   "recordingDeviceFailed": "Nie można otworzyć {name} — urządzenie zostało pominięte.",
   "recordingDeviceLost": "{name} zostało odłączone; jego ścieżka zatrzymała się, a pozostałe nadal nagrywają.",
+  "recordingDeviceSilent": "Z {name} nie dotarł żaden dźwięk. Sprawdź, na które urządzenie wyjściowe odtwarza dźwięk aplikacja do spotkań.",
   "recordingInProgress": "Nagrywanie w toku",
   "meetingPromptDescription": "Nagrać to spotkanie za pomocą Vibe?",
   "meetingPromptStart": "Nagraj",

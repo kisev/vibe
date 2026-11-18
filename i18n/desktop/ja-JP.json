@@ -338,6 +338,7 @@
   "recordingDevicesLocked": "録音中はデバイスを変更できません。",
   "recordingDeviceFailed": "{name} を開けなかったため、除外されました。",
   "recordingDeviceLost": "{name} の接続が切れました。他のトラックは録音を続けていますが、そのトラックは停止しました。",
+  "recordingDeviceSilent": "{name} から音声が届きませんでした。会議アプリが音声を出力しているデバイスを確認してください。",
   "recordingInProgress": "録音中",
   "meetingPromptDescription": "この会議を Vibe で録音しますか？",
   "meetingPromptStart": "録音",

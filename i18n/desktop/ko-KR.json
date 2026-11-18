@@ -337,6 +337,7 @@
   "recordingDevicesLocked": "녹음 중에는 장치를 변경할 수 없습니다.",
   "recordingDeviceFailed": "{name}을(를) 열 수 없어 제외했습니다.",
   "recordingDeviceLost": "{name}의 연결이 끊어졌습니다. 다른 트랙은 계속 녹음되지만 이 트랙은 중지되었습니다.",
+  "recordingDeviceSilent": "{name}에서 오디오가 들어오지 않았습니다. 회의 앱이 어느 출력 장치로 재생하는지 확인하세요.",
   "recordingInProgress": "녹음 진행 중",
   "meetingPromptDescription": "이 회의를 Vibe로 녹음할까요?",
   "meetingPromptStart": "녹음",

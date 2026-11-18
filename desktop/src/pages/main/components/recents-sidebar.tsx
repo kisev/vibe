@@ -2,7 +2,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { invoke } from '@tauri-apps/api/core'
 import * as dialog from '@tauri-apps/plugin-dialog'
 import * as fs from '@tauri-apps/plugin-fs'
-import { Download, MoreHorizontal, Plus, Search, Settings, Smartphone } from 'lucide-react'
+import { Download, MoreHorizontal, Plus, Search, Settings, Smartphone, X } from 'lucide-react'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
@@ -329,7 +329,7 @@ function RecentRow({
 }
 
 /** One job from the running session — it shows up the moment it is queued, not when it is saved. */
-function SessionRow({ job, active, onOpen }: { job: Job; active: boolean; onOpen: () => void }) {
+function SessionRow({ job, active, onOpen, onCancel }: { job: Job; active: boolean; onOpen: () => void; onCancel: () => void }) {
 	const status =
 		job.status === 'running'
 			? `${m.transcribing()} ${Math.round(job.progress)}%`
@@ -340,6 +340,7 @@ function SessionRow({ job, active, onOpen }: { job: Job; active: boolean; onOpen
 					: job.status === 'cancelled'
 						? m.cancel()
 						: ''
+	const cancellable = job.status === 'running' || job.status === 'queued'
 
 	return (
 		<div className={cn('group relative flex items-center rounded-xl transition-colors duration-150', active ? 'bg-muted' : 'hover:bg-muted/60')}>
@@ -352,6 +353,16 @@ function SessionRow({ job, active, onOpen }: { job: Job; active: boolean; onOpen
 					</p>
 				)}
 			</button>
+			{cancellable && (
+				<button
+					type="button"
+					onClick={onCancel}
+					aria-label={`${m.cancel()} ${job.name}`}
+					title={m.cancel()}
+					className="me-1.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70">
+					<X className="h-3.5 w-3.5" />
+				</button>
+			)}
 		</div>
 	)
 }
@@ -523,7 +534,13 @@ export default function RecentsSidebar() {
 					<p className="px-4 pt-4 pb-2 text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">{m.inProgress()}</p>
 					<div className="px-2">
 						{liveJobs.map((job) => (
-							<SessionRow key={job.id} job={job} active={job.id === queue.selectedId} onOpen={() => queue.selectJob(job.id)} />
+							<SessionRow
+								key={job.id}
+								job={job}
+								active={job.id === queue.selectedId}
+								onOpen={() => queue.selectJob(job.id)}
+								onCancel={() => queue.cancelJob(job.id)}
+							/>
 						))}
 					</div>
 				</>

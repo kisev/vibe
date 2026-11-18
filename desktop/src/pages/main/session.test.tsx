@@ -41,7 +41,7 @@ const mocks = vi.hoisted(() => {
 		enqueue: vi.fn(),
 		hydrate: vi.fn(),
 		transcribeJob: vi.fn(),
-		reset: vi.fn(),
+		clearIdle: vi.fn(),
 	}
 	return {
 		listeners,

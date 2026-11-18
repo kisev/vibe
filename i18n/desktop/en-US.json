@@ -336,6 +336,7 @@
   "recordingDevicesLocked": "Devices cannot be changed while recording.",
   "recordingDeviceFailed": "{name} could not be opened and was excluded.",
   "recordingDeviceLost": "{name} disconnected; its track stopped while the others keep recording.",
+  "recordingDeviceSilent": "No audio arrived from {name}. Check which output device the meeting app plays to.",
   "recordingInProgress": "Recording in progress",
   "meetingPromptDescription": "Record this meeting with Vibe?",
   "meetingPromptStart": "Record",

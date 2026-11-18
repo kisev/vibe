@@ -338,6 +338,7 @@
   "recordingDevicesLocked": "I dispositivi non possono essere cambiati durante una registrazione.",
   "recordingDeviceFailed": "Impossibile aprire {name}; è stato escluso.",
   "recordingDeviceLost": "{name} si è disconnesso; la sua traccia si è fermata mentre le altre continuano a registrare.",
+  "recordingDeviceSilent": "Nessun audio è arrivato da {name}. Controlla su quale dispositivo di uscita riproduce l'app di riunioni.",
   "recordingInProgress": "Registrazione in corso",
   "meetingPromptDescription": "Registrare questa riunione con Vibe?",
   "meetingPromptStart": "Registra",

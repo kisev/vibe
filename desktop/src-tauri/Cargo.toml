@@ -102,6 +102,7 @@ libc-stdhandle = "=0.1.0"
 # WebView2 resource interception for the browser allowlist. 0.39 shares the windows 0.62
 # dependency declared above, so both halves of the interception use one COM crate.
 webview2-com = "=0.39.1"
+wasapi = "0.27.0"
 
 # macOS
 [target.'cfg(target_os = "macos")'.dependencies]

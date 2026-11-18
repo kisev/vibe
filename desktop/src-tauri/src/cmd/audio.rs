@@ -1,5 +1,6 @@
-use crate::cmd::audio_capture::{build_input_stream, wav_spec_from_config, StreamHandle, WavWriterHandle};
+use crate::cmd::audio_capture::{build_probe_stream, start_cpal_track, start_output_track, StreamHandle, WavWriterHandle};
 use crate::cmd::audio_levels::{level_device_for, LevelMeter};
+use crate::cmd::audio_loopback;
 use crate::cmd::live::{clear_live_tracks, register_live_tracks, LiveTrackRef, LiveTrackRole};
 use crate::ffmpeg::get_vibe_temp_folder;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -9,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Listener};
 
 use crate::error::{CommandResult, LogError};
@@ -120,14 +121,28 @@ pub struct ValidateRecordingDevicesResponse {
     pub failed: Vec<RecordingDeviceFailure>,
 }
 
+/// How long the preflight listens to a microphone before deciding it is silent. Long enough for a
+/// Bluetooth microphone to wake; long enough that a dead device is still caught before the call.
+const PREFLIGHT_SAMPLE_WINDOW: std::time::Duration = std::time::Duration::from_millis(800);
+
 /// Open every selected device and report the ones that fail, so the recording screen can name
 /// and exclude them instead of starting a run that silently misses a voice.
+///
+/// A microphone is actually played; one that opens but delivers nothing fails with
+/// "no audio samples arrived" instead of leaving a header-only track. A render endpoint renders
+/// nothing while idle, so for outputs being able to open it is the only evidence the preflight
+/// may ask for.
 #[tauri::command]
 pub fn validate_recording_devices(devices: Vec<AudioDevice>) -> CommandResult<ValidateRecordingDevicesResponse> {
     let host = cpal::default_host();
     let mut failed = Vec::new();
     for device in devices {
-        if let Err(error) = open_device(&host, &device) {
+        let result = if device.is_input {
+            probe_microphone(&host, &device)
+        } else {
+            open_device(&host, &device).map(|_| ())
+        };
+        if let Err(error) = result {
             failed.push(RecordingDeviceFailure {
                 id: device.id,
                 name: device.name,
@@ -136,6 +151,21 @@ pub fn validate_recording_devices(devices: Vec<AudioDevice>) -> CommandResult<Va
         }
     }
     Ok(ValidateRecordingDevicesResponse { failed })
+}
+
+/// Play a microphone for the preflight window and fail it when the sample counter stayed at zero.
+fn probe_microphone(host: &cpal::Host, audio_device: &AudioDevice) -> Result<()> {
+    let (device, config) = open_device(host, audio_device)?;
+    let samples = Arc::new(AtomicU64::new(0));
+    let stream = build_probe_stream(&device, config, samples.clone())?;
+    stream.play().context("Could not start the preflight stream")?;
+    std::thread::sleep(PREFLIGHT_SAMPLE_WINDOW);
+    stream.pause().map_err(|error| eyre!("{error:?}")).log_error();
+    drop(stream);
+    match audio_loopback::missing_samples_reason(samples.load(Ordering::Acquire)) {
+        Some(reason) => Err(eyre!("{reason}")),
+        None => Ok(()),
+    }
 }
 
 /// Bytes a recording of `seconds` would occupy: every track at its native format plus one mix of
@@ -188,15 +218,33 @@ fn open_device(host: &cpal::Host, audio_device: &AudioDevice) -> Result<(Device,
     }
 }
 
-/// A track that is still being written. The writer is shared with the stream callback and is
-/// finalized either by the stop path or, for a lost device, by the stream's error callback.
-/// The lost-device probe's exit handshake: release the token, then re-take it when an error arrived
-/// during the last window. Returns true when this thread owns the token again and must keep probing.
-fn reprobe_needed(checking: &AtomicBool, pending: &AtomicBool) -> bool {
-    checking.store(false, Ordering::Release);
-    pending.swap(false, Ordering::AcqRel) && !checking.swap(true, Ordering::AcqRel)
+/// A running capture stream behind one track.
+///
+/// Windows render endpoints are captured through WASAPI loopback, whose stream lives on its own
+/// thread; microphones and every other platform use cpal. One enum so the stop path treats both
+/// the same way.
+pub(super) enum CaptureStream {
+    Cpal(StreamHandle),
+    #[cfg(windows)]
+    Loopback(audio_loopback::LoopbackStream),
 }
 
+impl CaptureStream {
+    /// Stop the stream and wait until it has flushed its last packet and finalized the track.
+    fn shutdown(self) {
+        match self {
+            CaptureStream::Cpal(stream) => {
+                stream.0.pause().map_err(|error| eyre!("{error:?}")).log_error();
+                drop(stream);
+            }
+            #[cfg(windows)]
+            CaptureStream::Loopback(mut stream) => stream.stop(),
+        }
+    }
+}
+
+/// A track that is still being written. The writer is shared with the capture stream and is
+/// finalized either by the stop path or, for a lost device, by the stream's error callback.
 struct LiveTrack {
     name: String,
     path: PathBuf,
@@ -206,7 +254,7 @@ struct LiveTrack {
     samples: Arc<AtomicU64>,
     truncated: Arc<AtomicBool>,
     stopped: Arc<AtomicBool>,
-    stream: Option<StreamHandle>,
+    stream: CaptureStream,
 }
 
 /// A finalized per-device track, ready to be mixed and published.
@@ -246,6 +294,14 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
     let mut live_tracks: Vec<LiveTrack> = Vec::new();
     let mut failed_devices: Vec<String> = Vec::new();
 
+    // The cpal default output identifies the loopback fallback: when the selected render device's
+    // name matches no WASAPI endpoint, the default one is used only if the selection is the
+    // default output.
+    let default_output_name = host
+        .default_output_device()
+        .and_then(|device| device.description().ok())
+        .map(|description| description.to_string());
+
     for (index, audio_device) in devices.iter().enumerate() {
         tracing::debug!("Recording from device: {} (id {})", audio_device.name, audio_device.id);
 
@@ -257,7 +313,6 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
                 continue;
             }
         };
-        let spec = wav_spec_from_config(&config);
 
         // One file per device, at its native rate and channel count. The prefix keeps two devices
         // with the same friendly name apart; the folder move happens in the project save.
@@ -270,16 +325,9 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
         let path = crate::cmd::files::available_path(&get_vibe_temp_folder(), &stem, "wav");
         tracing::debug!("Track file path: {:?}", path);
 
-        let writer = match hound::WavWriter::create(path.clone(), spec) {
-            Ok(writer) => Arc::new(Mutex::new(Some(writer))),
-            Err(error) => {
-                tracing::error!("Could not create a track for '{}': {error:#}", audio_device.name);
-                failed_devices.push(audio_device.name.clone());
-                continue;
-            }
-        };
         let samples = Arc::new(AtomicU64::new(0));
         let truncated = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::new(AtomicBool::new(false));
 
         // One meter per stream: each source emits its own peak under its own throttle clock.
         let meter = Arc::new(LevelMeter::new(
@@ -288,136 +336,46 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
             audio_device.name.clone(),
         ));
 
-        // A lost device ends only its own track. The error callback sets the truncated flag,
-        // finalizes the writer (the stop path then finds None) and names the device for the UI;
-        // every other stream keeps running.
-        let lost_writer = writer.clone();
-        let lost_truncated = truncated.clone();
-        let lost_samples = samples.clone();
-        let lost_name = audio_device.name.clone();
-        let lost_app = app_handle.clone();
-        let stopped = Arc::new(AtomicBool::new(false));
-        // Duplicate friendly names are real (two identical USB microphones): the lost test compares
-        // how many devices carry this name now against how many did when the stream opened.
-        let initial_name_count = cpal::default_host()
-            .devices()
-            .map(|devices| {
-                devices
-                    .filter(|candidate| {
-                        candidate
-                            .description()
-                            .map(|description| description.to_string() == lost_name)
-                            .unwrap_or(false)
-                    })
-                    .count()
-            })
-            .unwrap_or(1)
-            .max(1);
-        // cpal reports transient stream errors while the device stays plugged in. A probe waits and
-        // ends the track only when the sample counter stopped and the device left the enumeration;
-        // a reversible pause keeps probing instead of killing the track.
-        let checking = Arc::new(AtomicBool::new(false));
-        let pending = Arc::new(AtomicBool::new(false));
-        let lost_stopped = stopped.clone();
-        let stream = build_input_stream(&device, config, writer.clone(), meter, samples.clone(), move |error| {
-            tracing::warn!("Device '{}' reported a stream error: {error}", lost_name);
-            pending.store(true, Ordering::Release);
-            if checking.swap(true, Ordering::AcqRel) {
-                return;
-            }
-            let writer = lost_writer.clone();
-            let truncated = lost_truncated.clone();
-            let samples = lost_samples.clone();
-            let app = lost_app.clone();
-            let checking = checking.clone();
-            let pending = pending.clone();
-            let stopped = lost_stopped.clone();
-            let name = lost_name.clone();
-            std::thread::spawn(move || loop {
-                'probe: loop {
-                    pending.store(false, Ordering::Release);
-                    let before = samples.load(Ordering::Acquire);
-                    std::thread::sleep(std::time::Duration::from_millis(3_000));
-                    if stopped.load(Ordering::Acquire) {
-                        break;
-                    }
-                    let after = samples.load(Ordering::Acquire);
-                    if after > before {
-                        if pending.load(Ordering::Acquire) {
-                            continue 'probe;
-                        }
-                        break;
-                    }
-                    let current = cpal::default_host().devices().map(|devices| {
-                        devices
-                            .filter(|candidate| {
-                                candidate
-                                    .description()
-                                    .map(|description| description.to_string() == name)
-                                    .unwrap_or(false)
-                            })
-                            .count()
-                    });
-                    match current {
-                        Ok(count) if count >= initial_name_count => {
-                            tracing::warn!("Device '{}' stalled but is still present", name);
-                            continue 'probe;
-                        }
-                        Ok(_) => {
-                            if truncated.swap(true, Ordering::AcqRel) {
-                                break;
-                            }
-                            tracing::error!("Device '{}' stopped delivering audio", name);
-                            if let Ok(mut guard) = writer.try_lock() {
-                                if let Some(writer) = guard.take() {
-                                    if let Err(error) = writer.finalize() {
-                                        tracing::error!("Could not finalize the track of '{}': {error}", name);
-                                    }
-                                }
-                            }
-                            app.emit("record_device_lost", json!({ "name": name }))
-                                .map_err(|error| eyre!("{error:?}"))
-                                .log_error();
-                            break;
-                        }
-                        Err(error) => {
-                            tracing::warn!("Could not enumerate devices while probing '{}': {error}", name);
-                            continue 'probe;
-                        }
-                    }
-                }
-                if !reprobe_needed(&checking, &pending) {
-                    return;
-                }
-            });
-        });
+        // Microphones always capture through cpal; a render endpoint uses WASAPI loopback on
+        // Windows and cpal's own loopback input stream everywhere else.
+        let is_default_output = !audio_device.is_input && default_output_name.as_deref() == Some(audio_device.name.as_str());
+        let started = if audio_device.is_input {
+            start_cpal_track(
+                &device,
+                config,
+                &path,
+                &audio_device.name,
+                &app_handle,
+                samples.clone(),
+                truncated.clone(),
+                stopped.clone(),
+                meter,
+            )
+        } else {
+            start_output_track(
+                &device,
+                config,
+                &path,
+                &audio_device.name,
+                is_default_output,
+                &app_handle,
+                samples.clone(),
+                truncated.clone(),
+                stopped.clone(),
+                meter,
+            )
+        };
 
-        let stream = match stream {
-            Ok(stream) => stream,
+        let (writer, stream) = match started {
+            Ok(started) => started,
             Err(error) => {
-                tracing::error!("Could not build a stream for '{}': {error:#}", audio_device.name);
-                if let Ok(mut guard) = writer.lock() {
-                    if let Some(writer) = guard.take() {
-                        writer.finalize().ok();
-                    }
-                }
+                tracing::error!("Could not start a stream for '{}': {error:#}", audio_device.name);
                 std::fs::remove_file(&path).ok();
                 failed_devices.push(audio_device.name.clone());
                 continue;
             }
         };
-        if let Err(error) = stream.play() {
-            tracing::error!("Could not start the stream for '{}': {error:#}", audio_device.name);
-            if let Ok(mut guard) = writer.lock() {
-                if let Some(writer) = guard.take() {
-                    writer.finalize().ok();
-                }
-            }
-            std::fs::remove_file(&path).ok();
-            failed_devices.push(audio_device.name.clone());
-            continue;
-        }
-        tracing::debug!("Stream started playing");
+        tracing::debug!("Stream started for '{}'", audio_device.name);
 
         live_tracks.push(LiveTrack {
             name: audio_device.name.clone(),
@@ -431,7 +389,7 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
             samples,
             truncated,
             stopped,
-            stream: Some(StreamHandle(stream)),
+            stream,
         });
     }
 
@@ -459,11 +417,8 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
         let mut warnings: Vec<String> = Vec::new();
         for live in live_tracks {
             live.stopped.store(true, Ordering::Release);
-            if let Some(stream) = live.stream {
-                tracing::debug!("Pausing stream for '{}'", live.name);
-                stream.0.pause().map_err(|error| eyre!("{error:?}")).log_error();
-                drop(stream);
-            }
+            tracing::debug!("Stopping stream for '{}'", live.name);
+            live.stream.shutdown();
             tracing::debug!("Finalizing writer for '{}'", live.name);
             if let Ok(mut guard) = live.writer.lock() {
                 if let Some(writer) = guard.take() {
@@ -475,8 +430,10 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
             let samples = live.samples.load(Ordering::Acquire);
             let truncated = live.truncated.load(Ordering::Acquire);
             if samples == 0 {
-                // A stream that delivered nothing is not a track; an empty WAV is not worth keeping.
+                // A stream that delivered nothing is not a track; an empty WAV is not worth keeping,
+                // and the person has to know the device was left out instead of silently missing.
                 std::fs::remove_file(&live.path).ok();
+                warnings.push(format!("'{}' delivered no audio and was left out", live.name));
                 continue;
             }
             if truncated {

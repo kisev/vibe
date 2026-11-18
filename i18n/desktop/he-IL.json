@@ -336,6 +336,7 @@
   "returnToRecording": "חזרה להקלטה",
   "recordingDeviceFailed": "לא ניתן היה לפתוח את {name} והוא הוחרג.",
   "recordingDeviceLost": "{name} התנתק; הרצועה שלו נעצרה בזמן שהאחרות ממשיכות להקליט.",
+  "recordingDeviceSilent": "לא התקבל שמע מ-{name}. בדקו לאיזה התקן פלט משמיעה אפליקציית הפגישה.",
   "recordingInProgress": "הקלטה מתבצעת",
   "meetingPromptDescription": "להקליט את הפגישה הזו באמצעות Vibe?",
   "meetingPromptStart": "הקלטה",

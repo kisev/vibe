@@ -338,6 +338,7 @@
   "recordingDevicesLocked": "रिकॉर्डिंग के दौरान डिवाइस बदले नहीं जा सकते।",
   "recordingDeviceFailed": "{name} खोला नहीं जा सका और बाहर रखा गया।",
   "recordingDeviceLost": "{name} डिस्कनेक्ट हो गया; बाकी रिकॉर्ड होते रहे और उसका ट्रैक रुक गया।",
+  "recordingDeviceSilent": "{name} से कोई ऑडियो नहीं आया। जाँचें कि मीटिंग ऐप किस आउटपुट डिवाइस पर बजा रहा है।",
   "recordingInProgress": "रिकॉर्डिंग चल रही है",
   "meetingPromptDescription": "इस मीटिंग को Vibe से रिकॉर्ड करें?",
   "meetingPromptStart": "रिकॉर्ड करें",

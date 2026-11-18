@@ -336,6 +336,7 @@
   "returnToRecording": "Volver a la grabación",
   "recordingDeviceFailed": "No se pudo abrir {name} y se excluyó.",
   "recordingDeviceLost": "Se desconectó {name}; su pista se detuvo mientras las demás siguen grabando.",
+  "recordingDeviceSilent": "No llegó audio de {name}. Comprueba qué dispositivo de salida usa la aplicación de reuniones.",
   "recordingInProgress": "Grabación en curso",
   "meetingPromptDescription": "¿Grabar esta reunión con Vibe?",
   "meetingPromptStart": "Grabar",

@@ -337,6 +337,7 @@
   "recordingDevicesLocked": "Enheter kan ikke endres under et opptak.",
   "recordingDeviceFailed": "{name} kunne ikke åpnes og ble utelatt.",
   "recordingDeviceLost": "{name} ble frakoblet; sporet stoppet mens de andre fortsetter å ta opp.",
+  "recordingDeviceSilent": "Det kom ingen lyd fra {name}. Kontroller hvilken utdataenhet møteappen spiller av lyden på.",
   "recordingInProgress": "Opptak pågår",
   "meetingPromptDescription": "Ta opp dette møtet med Vibe?",
   "meetingPromptStart": "Ta opp",

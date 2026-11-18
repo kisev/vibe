@@ -336,6 +336,7 @@
   "returnToRecording": "Revenir à l’enregistrement",
   "recordingDeviceFailed": "Impossible d’ouvrir {name} ; il a été exclu.",
   "recordingDeviceLost": "Connexion perdue pour {name} ; sa piste s’est arrêtée pendant que les autres continuent l’enregistrement.",
+  "recordingDeviceSilent": "Aucun audio n’est arrivé de {name}. Vérifiez vers quel périphérique de sortie l’application de réunion diffuse.",
   "recordingInProgress": "Enregistrement en cours",
   "meetingPromptDescription": "Enregistrer cette réunion avec Vibe ?",
   "meetingPromptStart": "Enregistrer",

@@ -340,6 +340,7 @@
   "recordingDevicesLocked": "Kayıt sırasında cihazlar değiştirilemez.",
   "recordingDeviceFailed": "{name} açılamadı ve hariç tutuldu.",
   "recordingDeviceLost": "{name} bağlantısı kesildi; diğerleri kayda devam ederken parçası durdu.",
+  "recordingDeviceSilent": "{name} cihazından ses gelmedi. Toplantı uygulamasının hangi çıkış cihazına ses verdiğini kontrol edin.",
   "recordingInProgress": "Kayıt devam ediyor",
   "meetingPromptDescription": "Bu toplantı Vibe ile kaydedilsin mi?",
   "meetingPromptStart": "Kaydet",

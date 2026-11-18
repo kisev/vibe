@@ -41,7 +41,7 @@ export async function openSettings(page: Page): Promise<void> {
 export const settingsNav = (page: Page) => page.getByRole('navigation')
 
 /** The settings sheet: the sidebar div (`nav` parent) and the section column share it. */
-const settingsSurface = (page: Page) => settingsNav(page).locator('xpath=../..')
+export const settingsSurface = (page: Page) => settingsNav(page).locator('xpath=../..')
 
 /**
  * The active section's title. It must stay scoped to the settings sheet: the main page

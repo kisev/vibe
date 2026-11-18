@@ -340,6 +340,7 @@
   "recordingDevicesLocked": "Geräte können während einer Aufnahme nicht geändert werden.",
   "recordingDeviceFailed": "{name} konnte nicht geöffnet werden und wurde ausgeschlossen.",
   "recordingDeviceLost": "{name} wurde getrennt; seine Spur wurde beendet, während die anderen weiter aufnehmen.",
+  "recordingDeviceSilent": "Von {name} kam kein Audio an. Prüfen Sie, an welches Ausgabegerät die Besprechungs-App den Ton ausgibt.",
   "recordingInProgress": "Aufnahme läuft",
   "meetingPromptDescription": "Diese Besprechung mit Vibe aufnehmen?",
   "meetingPromptStart": "Aufnehmen",

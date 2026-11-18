@@ -1,0 +1,118 @@
+//! Windows diagnostic: prove that WASAPI loopback capture receives audio on this machine.
+//!
+//! Run on the Windows host with `cargo run --example loopback_probe`. It plays a quiet 440 Hz
+//! tone to the default output for two seconds while capturing the same endpoint through the
+//! loopback path the recorder uses, then prints the frames and peak it saw. A non-zero frame
+//! count with a non-zero peak means system-audio recording works here; silence points at the
+//! endpoint, the driver, or the audio service rather than the app.
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("loopback_probe runs on Windows only");
+}
+
+#[cfg(windows)]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write;
+    use std::time::{Duration, Instant};
+    use wasapi::{initialize_mta, AudioClient, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
+
+    /// 0..1 amplitude of the test tone; quiet enough not to startle, loud enough to be captured.
+    const AMPLITUDE: f32 = 0.05;
+    const TONE_SECONDS: f32 = 2.0;
+    const SAMPLE_RATE: u32 = 48_000;
+
+    initialize_mta()?;
+    let enumerator = DeviceEnumerator::new()?;
+    let device = enumerator.get_default_device(Direction::Render)?;
+    eprintln!("Default render endpoint: {}", device.get_friendlyname().unwrap_or_default());
+
+    let mut client = device.get_iaudioclient()?;
+    let format: WaveFormat = client.get_mixformat()?;
+    let (period, _) = client.get_device_period()?;
+    client.initialize_client(
+        &format,
+        Direction::Capture,
+        StreamMode::EventsShared {
+            autoconvert: false,
+            buffer_duration_hns: period,
+        },
+        None,
+    )?;
+    let event = client.set_get_eventhandle()?;
+    let capture = client.get_audiocaptureclient()?;
+    client.start_stream()?;
+
+    // Write a mono tone and play it on the default endpoint while the loopback capture runs.
+    let tone_path = std::env::temp_dir().join(format!("vibe-loopback-probe-{}.wav", std::process::id()));
+    {
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: SAMPLE_RATE,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut writer = hound::WavWriter::create(&tone_path, spec)?;
+        let frames = (SAMPLE_RATE as f32 * TONE_SECONDS) as u32;
+        for frame in 0..frames {
+            let phase = 2.0 * std::f32::consts::PI * 440.0 * frame as f32 / SAMPLE_RATE as f32;
+            writer.write_sample((phase.sin() * AMPLITUDE).clamp(-1.0, 1.0))?;
+        }
+        writer.finalize()?;
+    }
+    let tone_for_player = tone_path.clone();
+    let player = std::thread::spawn(move || {
+        let script = format!("(New-Object Media.SoundPlayer '{}').PlaySync()", tone_for_player.display());
+        let _ = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", &script])
+            .status();
+    });
+
+    let channels = format.get_nchannels() as usize;
+    let blockalign = format.get_blockalign() as usize;
+    let buffer_frames = client.get_buffer_size()? as usize;
+    let mut buffer = vec![0u8; blockalign.max(1) * buffer_frames.max(1)];
+    let is_float = matches!(format.get_subformat()?, SampleType::Float);
+    let started = Instant::now();
+    let mut counted = 0u64;
+    let mut peak = 0.0f32;
+
+    while started.elapsed() < Duration::from_secs(TONE_SECONDS as u64 + 1) {
+        let _ = event.wait_for_event(200);
+        loop {
+            match capture.get_next_packet_size()? {
+                Some(available) if available > 0 => {}
+                _ => break,
+            }
+            let (read, _) = capture.read_from_device(&mut buffer)?;
+            if read == 0 {
+                break;
+            }
+            counted += read as u64;
+            if is_float {
+                let bytes = &buffer[..read as usize * blockalign];
+                for chunk in bytes.chunks_exact(4) {
+                    let sample = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                    peak = peak.max(sample.abs());
+                }
+            }
+        }
+    }
+    client.stop_stream()?;
+    let _ = player.join();
+    std::fs::remove_file(&tone_path).ok();
+
+    println!("channels={channels} frames={counted} peak={peak:.4}");
+    let mut stderr = std::io::stderr();
+    writeln!(stderr, "{counted} frames, peak {peak:.4}")?;
+    if counted == 0 {
+        return Err("loopback delivered no frames".into());
+    }
+    if peak < AMPLITUDE / 4.0 {
+        // Frames prove the stream; a zero peak can also mean the endpoint is muted (the capture
+        // buffer is taken after the session mix, and some drivers apply mute before loopback).
+        eprintln!("warning: loopback frames carried no tone (peak {peak:.4}); check endpoint mute/volume");
+    }
+    println!("loopback probe passed");
+    Ok(())
+}

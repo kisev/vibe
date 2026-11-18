@@ -3,7 +3,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelCapabilities } from '~/lib/model'
 import type { Preference } from '~/providers/preference'
-import { buildSharedOptions, findExistingJob, playbackTracks, reconcileProjectName, type Job } from './use-transcribe-queue'
+import {
+	buildSharedOptions,
+	findExistingJob,
+	jobsAfterNewSession,
+	playbackTracks,
+	reconcileProjectName,
+	shouldCelebrate,
+	type Job,
+} from './use-transcribe-queue'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => '/models') }))
 
@@ -75,9 +83,7 @@ describe('shared transcription options', () => {
 	})
 
 	it('carries the audio-processing settings when they do something', async () => {
-		const options = await buildSharedOptions(
-			preferenceWith(gigaam, { ffmpegOptions: { normalize_loudness: true, custom_command: null } }),
-		)
+		const options = await buildSharedOptions(preferenceWith(gigaam, { ffmpegOptions: { normalize_loudness: true, custom_command: null } }))
 		expect(options.ffmpeg_options).toEqual({ normalize_loudness: true, custom_command: null })
 	})
 
@@ -94,9 +100,7 @@ describe('shared transcription options', () => {
 	})
 
 	it('sends the diarization model selected in the catalog', async () => {
-		const options = await buildSharedOptions(
-			preferenceWith(gigaam, { diarizeEnabled: true, diarizationModelId: 'diar_streaming_sortformer_4spk-v2.1' }),
-		)
+		const options = await buildSharedOptions(preferenceWith(gigaam, { diarizeEnabled: true, diarizationModelId: 'diar_streaming_sortformer_4spk-v2.1' }))
 		expect(options.diarize_model).toBe('/models/diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf')
 	})
 
@@ -160,7 +164,8 @@ describe('shared transcription options', () => {
 	})
 })
 
-describe('project name reconciliation', () => {	it('keeps reconciling when the live title changes during a slow rename', async () => {
+describe('project name reconciliation', () => {
+	it('keeps reconciling when the live title changes during a slow rename', async () => {
 		let liveName = 'Second draft'
 		const rename = vi.fn(async (_path: string, name: string) => {
 			if (name === 'Second draft') liveName = 'Final title'
@@ -212,11 +217,36 @@ describe('meeting activity', () => {
 		expect(findExistingJob([saved], undefined, '/projects/Two/transcript.vibe.json')).toBeUndefined()
 	})
 
-	it('resolves a record\'s device tracks against its project folder for playback', () => {
+	it("resolves a record's device tracks against its project folder for playback", () => {
 		expect(playbackTracks({ tracks: [{ file: 'tracks/01-USB Mic.wav', name: 'USB Mic' }] }, '/projects/Standup')).toEqual([
 			{ file: 'tracks/01-USB Mic.wav', name: 'USB Mic', path: '/projects/Standup/tracks/01-USB Mic.wav' },
 		])
 		expect(playbackTracks({ tracks: [] }, '/projects/Standup')).toBeUndefined()
 		expect(playbackTracks({ tracks: [{ file: 'tracks/01-USB Mic.wav', name: 'USB Mic' }] }, null)).toBeUndefined()
+	})
+})
+
+describe('starting a new transcription', () => {
+	it('keeps running and queued jobs and drops idle and hydrated-done rows', () => {
+		const running = job({ id: 'running', status: 'running' })
+		const queued = job({ id: 'queued', status: 'queued' })
+		const done = job({ id: 'done', status: 'done' })
+		const hydrated = job({ id: 'hydrated', status: 'done', hydrated: true, savedPath: '/projects/Old/transcript.vibe.json' })
+		const failed = job({ id: 'failed', status: 'error' })
+		const cancelled = job({ id: 'cancelled', status: 'cancelled' })
+
+		expect(jobsAfterNewSession([done, running, hydrated, queued, failed, cancelled])).toEqual([running, queued])
+	})
+})
+
+describe('completion celebration', () => {
+	it('never celebrates an aborted run, even after a file finished', () => {
+		expect(shouldCelebrate({ completedAny: true, aborted: true })).toBe(false)
+	})
+
+	it('celebrates only a natural end that produced a result', () => {
+		expect(shouldCelebrate({ completedAny: true, aborted: false })).toBe(true)
+		expect(shouldCelebrate({ completedAny: false, aborted: false })).toBe(false)
+		expect(shouldCelebrate({ completedAny: false, aborted: true })).toBe(false)
 	})
 })

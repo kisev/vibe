@@ -320,6 +320,7 @@
   "recordingDevicesLocked": "Устройства нельзя изменить во время записи.",
   "recordingDeviceFailed": "Не удалось открыть {name}; устройство исключено.",
   "recordingDeviceLost": "{name} отключилось; его дорожка остановилась, остальные продолжают запись.",
+  "recordingDeviceSilent": "От {name} не поступил звук. Проверьте, на какое устройство вывода воспроизводит звук приложение встреч.",
   "recordingInProgress": "Идёт запись",
   "meetingPromptDescription": "Записать эту встречу с помощью Vibe?",
   "meetingPromptStart": "Записать",

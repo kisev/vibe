@@ -341,6 +341,7 @@
   "recordingDevicesLocked": "Không thể thay đổi thiết bị trong khi ghi âm.",
   "recordingDeviceFailed": "{name} không mở được và đã bị loại trừ.",
   "recordingDeviceLost": "{name} đã ngắt kết nối; kênh của nó dừng lại trong khi các kênh khác vẫn tiếp tục ghi âm.",
+  "recordingDeviceSilent": "Không có âm thanh nào phát ra từ {name}. Hãy kiểm tra xem ứng dụng họp đang phát qua thiết bị đầu ra nào.",
   "recordingInProgress": "Đang ghi âm",
   "meetingPromptDescription": "Ghi âm cuộc họp này bằng Vibe?",
   "meetingPromptStart": "Ghi âm",

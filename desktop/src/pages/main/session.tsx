@@ -451,6 +451,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		}
 	}, [])
 
+	// The device opened but delivered no samples: the meeting app is playing somewhere else.
+	useEffect(() => {
+		const unlisten: Promise<UnlistenFn> = listen<{ name?: string }>('record_device_silent', ({ payload }) => {
+			const name = payload?.name
+			if (!name) return
+			toast.warning(m.recordingDeviceSilent({ name }), { position: 'bottom-center' })
+		})
+		return () => {
+			unlisten.then((fn) => fn())
+		}
+	}, [])
+
 	const browse = useCallback(async () => {
 		/**
 		 * One picker for both: macOS' open panel takes files and folders together, so the native
@@ -474,7 +486,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	}, [enqueuePaths])
 
 	const startNew = useCallback(() => {
-		queue.reset()
+		// Only finished rows go: a running or queued batch must survive starting a new transcription.
+		queue.clearIdle()
 		setPanel('none')
 		setRecordingView(false)
 	}, [queue])
@@ -546,7 +559,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const hasUnsavedResults = queue.jobs.some((job) => job.status === 'done' && !job.hydrated && !job.savedPath)
 	useConfirmExit(preference.closeToTray, queue.running || hasUnsavedResults)
 
-	const mode: SessionMode = queue.jobs.length === 0 ? 'idle' : queue.running || queue.jobs.some((job) => job.status === 'queued') ? 'working' : 'done'
+	// Starting a new transcription deselects the open row without cancelling work, so the empty
+	// workspace is what "new" means even while a batch keeps running in the left menu.
+	const mode: SessionMode = !queue.selectedJob ? 'idle' : queue.running || queue.jobs.some((job) => job.status === 'queued') ? 'working' : 'done'
 
 	const value = useMemo<Session>(
 		() => ({

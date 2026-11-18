@@ -3,6 +3,7 @@ pub mod app;
 pub mod audio;
 mod audio_capture;
 mod audio_levels;
+mod audio_loopback;
 pub mod config;
 pub mod download;
 pub mod files;

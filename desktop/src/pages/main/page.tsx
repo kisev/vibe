@@ -2,7 +2,6 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import Layout, { SIDEBAR_STORAGE_KEY, TOGGLE_SIDEBAR_EVENT } from '~/components/layout'
-import ActivityDock from './components/activity-dock'
 import AssistantDock from './components/assistant-panel'
 import IdleHero from './components/idle-hero'
 import PlayerBar from './components/player-bar'
@@ -51,8 +50,6 @@ export function MainContent() {
 	return (
 		<div className="relative flex h-full min-h-0 w-full min-w-0 flex-col">
 			<RecordingBanner />
-			{/* Running and queued work stays visible and reachable from every view. */}
-			<ActivityDock />
 			<AnimatePresence mode="wait" initial={false}>
 				{showIdle || showRecording ? (
 					<motion.div

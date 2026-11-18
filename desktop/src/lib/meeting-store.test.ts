@@ -425,6 +425,175 @@ describe('variants', () => {
 	})
 })
 
+describe('meeting order', () => {
+	function segment(text: string) {
+		return [{ start: 0, stop: 100, text }]
+	}
+
+	async function saveMeeting(name: string, when: Date) {
+		const sourcePath = `/user/${name}.mp3`
+		disk.files.set(sourcePath, new Uint8Array([1, 2, 3]))
+		const saved = await saveTranscript({
+			name,
+			sourcePath,
+			projectsPath: '/projects',
+			createdAt: when,
+			segments: segment('Hello'),
+		})
+		expect(saved).not.toBeNull()
+		return saved!
+	}
+
+	it('keeps the creation time and position when a re-run is appended', async () => {
+		const morning = await saveMeeting('morning', new Date(2026, 7, 26, 9, 0, 0))
+		await saveMeeting('noon', new Date(2026, 7, 26, 12, 0, 0))
+		const before = await listMeetings('/projects')
+		expect(before.map((meeting) => meeting.name)).toEqual(['noon', 'morning'])
+		const createdAt = before.find((meeting) => meeting.name === 'morning')!.createdAt.toISOString()
+
+		const appended = await appendTranscriptVariant({
+			folder: morning.meetingFolder,
+			name: 'morning',
+			sourcePath: morning.mediaPath,
+			createdAt: new Date(2026, 7, 26, 18, 0, 0),
+			segments: segment('Hi'),
+			modelPath: '/models/medium.bin',
+		})
+		expect(appended).not.toBeNull()
+
+		const after = await listMeetings('/projects')
+		expect(after.map((meeting) => meeting.name)).toEqual(['noon', 'morning'])
+		expect(after.find((meeting) => meeting.name === 'morning')!.createdAt.toISOString()).toBe(createdAt)
+		expect(after.find((meeting) => meeting.name === 'morning')!.variants).toHaveLength(2)
+	})
+
+	it('keeps the creation time and position when variants are deleted, including the last one', async () => {
+		const morning = await saveMeeting('morning', new Date(2026, 7, 26, 9, 0, 0))
+		await saveMeeting('noon', new Date(2026, 7, 26, 12, 0, 0))
+		const first = (await listMeetings('/projects')).find((meeting) => meeting.name === 'morning')!
+		const appended = await appendTranscriptVariant({
+			folder: morning.meetingFolder,
+			name: 'morning',
+			sourcePath: morning.mediaPath,
+			createdAt: new Date(2026, 7, 26, 18, 0, 0),
+			segments: segment('Hi'),
+		})
+
+		expect(await deleteMeetingVariant(morning.meetingFolder, appended!.variant.id)).toBe(true)
+		const afterOne = await listMeetings('/projects')
+		expect(afterOne.map((meeting) => meeting.name)).toEqual(['noon', 'morning'])
+		expect(afterOne.find((meeting) => meeting.name === 'morning')!.createdAt.toISOString()).toBe(first.createdAt.toISOString())
+
+		// The last transcription goes too; the meeting remains, with the same date and place.
+		expect(await deleteMeetingVariant(morning.meetingFolder, first.variants[0]!.id)).toBe(true)
+		const afterLast = await listMeetings('/projects')
+		expect(afterLast.map((meeting) => meeting.name)).toEqual(['noon', 'morning'])
+		const meeting = afterLast.find((candidate) => candidate.name === 'morning')!
+		expect(meeting.variants).toHaveLength(0)
+		expect(meeting.createdAt.toISOString()).toBe(first.createdAt.toISOString())
+	})
+
+	it('orders same-day meetings by creation time with a folder tiebreak', async () => {
+		await saveMeeting('older-day', new Date(2026, 7, 25, 10, 0, 0))
+		await saveMeeting('early', new Date(2026, 7, 26, 9, 0, 0))
+		await saveMeeting('late', new Date(2026, 7, 26, 16, 0, 0))
+		// Identical creation times: the folder name alone decides, deterministically.
+		const tied = new Date(2026, 7, 26, 16, 0, 0)
+		await saveMeeting('alpha', tied)
+		await saveMeeting('beta', tied)
+
+		const meetings = await listMeetings('/projects')
+
+		expect(meetings.map((meeting) => meeting.name)).toEqual(['late', 'beta', 'alpha', 'early', 'older-day'])
+	})
+
+	it('keeps the canonical meeting creation time when a duplicate is merged into it', async () => {
+		const canonicalFolder = '/projects/dup-b-20260826-120000'
+		const donorFolder = '/projects/dup-a-20260826-100000'
+		const canonicalCreatedAt = '2026-08-26T09:00:00.000Z'
+		addDirectory(`${canonicalFolder}/transcripts`)
+		addDirectory(`${donorFolder}/transcripts`)
+		disk.files.set(
+			`${canonicalFolder}/meeting.json`,
+			JSON.stringify({
+				version: 1,
+				id: 'meeting-canonical',
+				name: 'dup',
+				sourcePath: '/user/dup.mp3',
+				captureDate: '2026-08-26',
+				createdAt: canonicalCreatedAt,
+				activeVariantId: 'canonical-v',
+				variants: [{ id: 'canonical-v', createdAt: '2026-08-26T12:00:00.000Z', modelPath: null, file: 'canonical-v.vibe.json' }],
+			}),
+		)
+		disk.files.set(
+			`${donorFolder}/meeting.json`,
+			JSON.stringify({
+				version: 1,
+				id: 'meeting-donor',
+				name: 'dup',
+				sourcePath: '/user/dup.mp3',
+				captureDate: '2026-08-26',
+				// Later than the canonical meeting's: the donor must not overwrite it on merge.
+				createdAt: '2026-08-26T20:00:00.000Z',
+				activeVariantId: 'donor-v',
+				variants: [{ id: 'donor-v', createdAt: '2026-08-26T10:00:00.000Z', modelPath: null, file: 'donor-v.vibe.json' }],
+			}),
+		)
+		disk.files.set(
+			`${donorFolder}/transcripts/donor-v.vibe.json`,
+			JSON.stringify({
+				version: 1,
+				name: 'dup',
+				sourcePath: '/user/dup.mp3',
+				createdAt: '2026-08-26T10:00:00.000Z',
+				segments: [{ start: 0, stop: 100, text: 'Hi' }],
+			}),
+		)
+
+		const meetings = await listMeetings('/projects')
+
+		expect(meetings).toHaveLength(1)
+		expect(meetings[0]?.variants).toHaveLength(2)
+		expect(meetings[0]?.folder).toBe(canonicalFolder)
+		expect(meetings[0]?.createdAt.toISOString()).toBe(canonicalCreatedAt)
+	})
+
+	it('backfills a legacy index without createdAt from its oldest variant', async () => {
+		const folder = '/projects/legacy-20260820-090000'
+		const oldest = '2026-08-20T09:00:00.000Z'
+		const newer = '2026-08-21T11:30:00.000Z'
+		addDirectory(`${folder}/transcripts`)
+		disk.files.set(
+			`${folder}/meeting.json`,
+			JSON.stringify({
+				version: 1,
+				id: 'meeting-legacy',
+				name: 'legacy',
+				sourcePath: '/user/legacy.mp3',
+				captureDate: '2026-08-20',
+				activeVariantId: 'newer',
+				variants: [
+					{ id: 'newer', createdAt: newer, modelPath: null, file: 'newer.vibe.json' },
+					{ id: 'oldest', createdAt: oldest, modelPath: null, file: 'oldest.vibe.json' },
+				],
+			}),
+		)
+
+		const index = await readMeetingIndex(folder)
+		expect(index?.createdAt).toBe(oldest)
+		// The normalized index was written back, so the next read no longer has to derive it.
+		expect(JSON.parse(disk.files.get(`${folder}/meeting.json`) as string).createdAt).toBe(oldest)
+
+		const [meeting] = await listMeetings('/projects')
+		expect(meeting!.createdAt.toISOString()).toBe(oldest)
+		// Deleting the newest variant leaves the meeting dated by its oldest transcription.
+		expect(await deleteMeetingVariant(folder, 'newer')).toBe(true)
+		const [after] = await listMeetings('/projects')
+		expect(after!.createdAt.toISOString()).toBe(oldest)
+	})
+})
+
 describe('meeting video', () => {
 	async function savedMeeting() {
 		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))

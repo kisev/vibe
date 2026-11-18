@@ -33,6 +33,11 @@ export interface MeetingIndex {
 	recordingId?: string
 	/** Capture date, `yyyy-MM-dd`. */
 	captureDate: string
+	/**
+	 * When the meeting itself was created (ISO). Fixed at creation and independent of its variants,
+	 * so re-transcribing or deleting a transcription never reorders the list.
+	 */
+	createdAt: string
 	/** The variant shown by default; empty when every transcription has been deleted. */
 	activeVariantId: string
 	variants: TranscriptVariant[]
@@ -53,7 +58,7 @@ export interface MeetingEntry {
 	sourcePath: string
 	recordingId?: string
 	captureDate: Date
-	/** Newest variant's time, or the capture date when the meeting has no transcription. */
+	/** When the meeting was created, not when its newest transcription was made. */
 	createdAt: Date
 	activeVariantId: string
 	variants: TranscriptVariant[]
@@ -123,6 +128,11 @@ export function newestVariant(variants: readonly TranscriptVariant[]): Transcrip
 	return [...variants].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]
 }
 
+/** The first transcription ever made of the meeting; the best legacy birth time it has. */
+export function oldestVariant(variants: readonly TranscriptVariant[]): TranscriptVariant | undefined {
+	return [...variants].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0]
+}
+
 function isVariant(value: unknown): value is TranscriptVariant {
 	if (typeof value !== 'object' || value === null) return false
 	const candidate = value as Partial<TranscriptVariant>
@@ -152,13 +162,18 @@ export function normalizeIndex(value: unknown): MeetingIndex | null {
 		typeof candidate.activeVariantId === 'string' && variants.some((variant) => variant.id === candidate.activeVariantId)
 			? candidate.activeVariantId
 			: (newestVariant(variants)?.id ?? '')
+	const captureDate = typeof candidate.captureDate === 'string' ? candidate.captureDate : new Date(0).toISOString().slice(0, 10)
+	// Legacy indexes predate the meeting's own timestamp: the oldest transcription dates it.
+	const createdAt =
+		typeof candidate.createdAt === 'string' && candidate.createdAt ? candidate.createdAt : (oldestVariant(variants)?.createdAt ?? `${captureDate}T00:00:00`)
 	return {
 		version: typeof candidate.version === 'number' ? candidate.version : MEETING_VERSION,
 		id: typeof candidate.id === 'string' && candidate.id ? candidate.id : meetingIdFor(candidate.sourcePath ?? '', candidate.captureDate ?? ''),
 		name: candidate.name,
 		sourcePath: typeof candidate.sourcePath === 'string' ? candidate.sourcePath : '',
 		recordingId: typeof candidate.recordingId === 'string' ? candidate.recordingId : undefined,
-		captureDate: typeof candidate.captureDate === 'string' ? candidate.captureDate : new Date(0).toISOString().slice(0, 10),
+		captureDate,
+		createdAt,
 		activeVariantId,
 		variants,
 		videoPath: typeof candidate.videoPath === 'string' && candidate.videoPath ? candidate.videoPath : undefined,
@@ -167,9 +182,12 @@ export function normalizeIndex(value: unknown): MeetingIndex | null {
 }
 
 export function entryFromIndex(folder: string, index: MeetingIndex): MeetingEntry {
-	const newest = newestVariant(index.variants)
 	const parsed = new Date(`${index.captureDate}T00:00:00`)
 	const captureDate = Number.isNaN(parsed.getTime()) ? new Date(0) : parsed
+	// The meeting's own creation time, never a variant's: appending or deleting a transcription
+	// must not move the row. Only an index with neither a timestamp nor a capture date falls back.
+	const parsedCreatedAt = index.createdAt ? new Date(index.createdAt) : null
+	const createdAt = parsedCreatedAt && !Number.isNaN(parsedCreatedAt.getTime()) ? parsedCreatedAt : captureDate
 	return {
 		id: index.id,
 		name: index.name,
@@ -177,8 +195,7 @@ export function entryFromIndex(folder: string, index: MeetingIndex): MeetingEntr
 		sourcePath: index.sourcePath,
 		recordingId: index.recordingId,
 		captureDate,
-		// Without a transcription the meeting is dated by the day it was captured.
-		createdAt: newest ? new Date(newest.createdAt) : captureDate,
+		createdAt,
 		activeVariantId: index.activeVariantId,
 		variants: index.variants,
 		videoPath: index.videoPath,
@@ -194,6 +211,7 @@ export function indexForNewMeeting(name: string, sourcePath: string, record: { c
 		name,
 		sourcePath,
 		captureDate,
+		createdAt: typeof record.createdAt === 'string' && record.createdAt ? record.createdAt : new Date().toISOString(),
 		activeVariantId: variant.id,
 		variants: [variant],
 	}

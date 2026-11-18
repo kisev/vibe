@@ -340,6 +340,7 @@
   "recordingDevicesLocked": "Zařízení nelze během nahrávání změnit.",
   "recordingDeviceFailed": "{name} se nepodařilo otevřít a bylo vynecháno.",
   "recordingDeviceLost": "{name} se odpojilo; jeho stopa se zastavila, zatímco ostatní pokračují v nahrávání.",
+  "recordingDeviceSilent": "Z {name} nepřišel žádný zvuk. Zkontrolujte, na které výstupní zařízení aplikace pro schůzky přehrává zvuk.",
   "recordingInProgress": "Probíhá nahrávání",
   "meetingPromptDescription": "Nahrát tuto schůzku pomocí Vibe?",
   "meetingPromptStart": "Nahrát",

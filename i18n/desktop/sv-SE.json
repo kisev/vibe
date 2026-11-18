@@ -340,6 +340,7 @@
   "recordingDevicesLocked": "Enheter kan inte ändras under en inspelning.",
   "recordingDeviceFailed": "{name} kunde inte öppnas och uteslöts.",
   "recordingDeviceLost": "{name} tappade anslutningen; dess spår stoppades medan de andra fortsätter spela in.",
+  "recordingDeviceSilent": "Det kom inget ljud från {name}. Kontrollera vilken utdataenhet mötesappen spelar upp ljudet på.",
   "recordingInProgress": "Inspelning pågår",
   "meetingPromptDescription": "Spela in det här mötet med Vibe?",
   "meetingPromptStart": "Spela in",

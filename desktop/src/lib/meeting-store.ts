@@ -192,7 +192,21 @@ async function readRawRecord(path: string): Promise<RawRecord | null> {
 export async function readMeetingIndex(folder: string): Promise<MeetingIndex | null> {
 	try {
 		const raw = await fs.readTextFile(await pathApi.join(folder, MEETING_INDEX_FILENAME))
-		return normalizeIndex(JSON.parse(raw))
+		const parsed: unknown = JSON.parse(raw)
+		const index = normalizeIndex(parsed)
+		if (!index) return null
+		// A legacy index has no meeting timestamp. Backfill it once from the oldest transcription
+		// so the row keeps its place after the variants change; a read still succeeds if the write
+		// fails, because the next listing derives the same value again.
+		const stored = typeof parsed === 'object' && parsed !== null ? (parsed as { createdAt?: unknown }).createdAt : undefined
+		if (typeof stored !== 'string' || !stored) {
+			try {
+				await writeMeetingIndex(folder, index)
+			} catch (error) {
+				console.warn('failed to backfill the meeting index:', folder, error)
+			}
+		}
+		return index
 	} catch {
 		return null
 	}
@@ -354,6 +368,14 @@ async function groupMeetings(indexed: IndexedFolder[]): Promise<MeetingEntry[]> 
 }
 
 /**
+ * Newest capture day first, then the meeting's own creation time, then the folder name. Variant
+ * times never take part: re-transcribing or deleting a transcription must not reorder the list.
+ */
+export function compareMeetings(a: MeetingEntry, b: MeetingEntry) {
+	return b.captureDate.getTime() - a.captureDate.getTime() || b.createdAt.getTime() - a.createdAt.getTime() || b.folder.localeCompare(a.folder)
+}
+
+/**
  * Every meeting in the store, newest first. Migrates legacy project and flat saves on the way,
  * then groups duplicate transcripts of the same source and capture date into one meeting.
  */
@@ -377,7 +399,7 @@ export async function listMeetings(projectsPath?: string | null): Promise<Meetin
 			if (migrated) indexed.push(migrated)
 		}
 		const meetings = await groupMeetings(indexed)
-		return meetings.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.folder.localeCompare(a.folder))
+		return [...meetings].sort(compareMeetings)
 	} catch (error) {
 		console.warn('failed to list meetings:', error)
 		return []

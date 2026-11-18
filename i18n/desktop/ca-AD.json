@@ -340,6 +340,7 @@
   "recordingDevicesLocked": "Els dispositius no es poden canviar durant l'enregistrament.",
   "recordingDeviceFailed": "No s'ha pogut obrir {name} i s'ha exclòs.",
   "recordingDeviceLost": "{name} s'ha desconnectat; la seva pista s'ha aturat mentre les altres continuen enregistrant.",
+  "recordingDeviceSilent": "No ha arribat cap àudio de {name}. Comprova quin dispositiu de sortida fa servir l'aplicació de reunions.",
   "recordingInProgress": "Enregistrament en curs",
   "meetingPromptDescription": "Voleu enregistrar aquesta reunió amb Vibe?",
   "meetingPromptStart": "Enregistra",

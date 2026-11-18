@@ -336,6 +336,7 @@
   "recordingDevicesLocked": "Os dispositivos não podem ser alterados durante uma gravação.",
   "recordingDeviceFailed": "Não foi possível abrir {name}; o dispositivo foi excluído.",
   "recordingDeviceLost": "{name} foi desconectado; sua faixa parou enquanto as outras continuam gravando.",
+  "recordingDeviceSilent": "Nenhum áudio chegou de {name}. Verifique em qual dispositivo de saída o aplicativo de reunião está reproduzindo.",
   "recordingInProgress": "Gravação em andamento",
   "meetingPromptDescription": "Gravar esta reunião com o Vibe?",
   "meetingPromptStart": "Gravar",

@@ -340,6 +340,7 @@
   "recordingDevicesLocked": "录制期间无法更改设备。",
   "recordingDeviceFailed": "无法打开 {name}，已将其排除。",
   "recordingDeviceLost": "{name} 已断开连接；其音轨已停止，其他音轨继续录音。",
+  "recordingDeviceSilent": "未从 {name} 收到音频。请检查会议应用正在向哪个输出设备播放。",
   "recordingInProgress": "正在录音",
   "meetingPromptDescription": "使用 Vibe 录制此会议？",
   "meetingPromptStart": "录制",

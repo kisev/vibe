@@ -8,13 +8,16 @@ system audio are recorded together instead of forcing a choice between them.
 1. Open the **Record** source on the home page.
 1. Open **Microphone** and check every input that should be captured.
 1. Open **Speakers** and check every output whose loopback should be captured. The same gesture
-   unchecks a device.
+   unchecks a device. On Windows the output is captured through WASAPI loopback, so pick the
+   endpoint the meeting app actually plays to; a Bluetooth headset often exposes two endpoints
+   (`Headphones` and `Headset`), and only the one carrying the call has audio.
 1. Read the panel before pressing **Record**: every selected device has a meter, the total track
    count is shown, and an estimate gives the disk use of an hour of recording.
 
 An empty selection blocks the start. A device that cannot be opened is named before the recording
-starts and is left out of that run; the others still record. An output that exposes no
-loopback/monitor source is listed but marked **No loopback** and cannot be selected.
+starts and is left out of that run; the others still record. A microphone that opens but delivers
+no samples is named and excluded the same way. An output that exposes no loopback/monitor source
+is listed but marked **No loopback** and cannot be selected.
 
 The same devices drive the meeting browser's chrome and the global recording shortcut. A running
 recording cannot be retargeted: the pickers lock until it stops.
@@ -34,7 +37,9 @@ tracks are resampled in periodic blocks to keep a long meeting aligned.
 
 A device that disappears mid-meeting ends only its own track. The remaining devices keep
 recording, Vibe names the lost device in a warning, and the track is marked truncated in the
-project record.
+project record. A selected output that never receives a packet — for example because the meeting
+app plays to another endpoint — is named once with the same warning style; its track stays open in
+case audio starts later, and the other tracks are unaffected.
 
 ## Disk use and cleanup
 

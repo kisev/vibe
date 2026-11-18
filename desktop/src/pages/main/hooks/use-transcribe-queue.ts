@@ -122,6 +122,19 @@ export function findExistingJob(jobs: readonly Job[], meeting: MeetingTarget | u
 	return meeting ? jobs.find((job) => job.meeting?.folder === meeting.folder) : jobs.find((job) => job.savedPath === savedPath)
 }
 
+/**
+ * The rows a new transcription clears: everything that is no longer working. Running and queued
+ * jobs belong to the batch still in flight, so starting a new one never kills them.
+ */
+export function jobsAfterNewSession(jobs: readonly Job[]) {
+	return jobs.filter((job) => job.status === 'running' || job.status === 'queued')
+}
+
+/** A finished run earns the completion sound and the focus grab only when it ended naturally. */
+export function shouldCelebrate({ completedAny, aborted }: { completedAny: boolean; aborted: boolean }) {
+	return completedAny && !aborted
+}
+
 /** One transcription input. `projectName` re-runs an existing project under the title it already has. */
 export interface EnqueueItem extends NamedPath {
 	/** Title of the project this input came from; used verbatim, without a source prefix. */
@@ -263,10 +276,11 @@ export interface TranscribeQueue {
 	/** Fold one diarized slot into another that matched the same profile. */
 	mergeVoices: (jobId: string, from: number, into: number) => Promise<void>
 	cancelCurrent: () => void
-	/** Cancel one named job from the activity list, running or waiting. */
+	/** Cancel one named job from the in-progress list, running or waiting. */
 	cancelJob: (id: string) => void
 	cancelAll: () => void
-	reset: () => void
+	/** Drop idle rows when a new transcription starts; running and queued work stays in the queue. */
+	clearIdle: () => void
 	/** Progress across a run of several files, null for a single file or when idle. */
 	batch: BatchProgress | null
 	/** The finished card's content, until dismissed. */
@@ -671,6 +685,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 		setIsAborting(false)
 		startKeepAwake(KEEP_AWAKE.queue)
 		let completedAny = false
+		// True when the last file this run touched was cancelled, or the whole run was aborted.
+		let aborted = false
 		const runStartedAt = Date.now()
 		const runTotal = jobsRef.current.filter((job) => job.status === 'queued').length
 		const runIds = new Set(jobsRef.current.filter((job) => job.status === 'queued').map((job) => job.id))
@@ -783,6 +799,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 					}
 					patch(next.id, { status: 'done', progress: 100, segments: result.segments, seconds, ...speakerPatch })
 					completedAny = true
+					aborted = false
 					runDone += 1
 					runSeconds += seconds
 					if (runTotal > 1) setBatch({ total: runTotal, done: runDone, startedAt: runStartedAt, secondsPerFile: runSeconds / runDone })
@@ -801,6 +818,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 					if (!abortCurrentRef.current && !abortAllRef.current) void autoExportJob(next, result.segments)
 				} catch (error) {
 					if (abortCurrentRef.current || abortAllRef.current) {
+						aborted = true
 						patch(next.id, { status: 'cancelled', progress: 0 })
 					} else {
 						const { code, message } = errorParts(error)
@@ -867,7 +885,9 @@ export function useTranscribeQueue(): TranscribeQueue {
 					: m.batchFinishedFiles({ count: String(runDone) })
 				void notify(m.batchFinishedTitle(), exportedLine)
 			}
-			if (completedAny) {
+			// A run that was aborted — a cancelled last file, "Cancel all", or "New transcription" —
+			// must not play the completion sound or steal focus, even when an earlier file finished.
+			if (shouldCelebrate({ completedAny, aborted: aborted || abortAllRef.current || abortCurrentRef.current })) {
 				const finished = preferenceRef.current
 				if (finished.soundOnFinish) new Audio(successSound).play()
 				if (finished.focusOnFinish) {
@@ -1547,12 +1567,16 @@ export function useTranscribeQueue(): TranscribeQueue {
 		commit(jobsRef.current.map((job) => (job.status === 'queued' ? { ...job, status: 'cancelled' } : job)))
 	}, [commit])
 
-	const reset = useCallback(() => {
-		if (runningRef.current) cancelAll()
-		pinnedRef.current = false
-		commit([])
+	/**
+	 * "New transcription" clears the rows that are done and returns to the empty workspace; the
+	 * batch still in flight keeps running and stays visible in the left menu. The empty view is a
+	 * deliberate choice, so the queue does not auto-select the next job over it.
+	 */
+	const clearIdle = useCallback(() => {
+		pinnedRef.current = true
+		commit(jobsAfterNewSession(jobsRef.current))
 		select(null)
-	}, [cancelAll, commit, select])
+	}, [commit, select])
 
 	const selectedJob = jobs.find((job) => job.id === selectedId) ?? null
 	const hasResults = jobs.some((job) => job.segments.length > 0)
@@ -1587,7 +1611,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 		cancelCurrent,
 		cancelJob,
 		cancelAll,
-		reset,
+		clearIdle,
 		batch,
 		batchSummary,
 		dismissBatchSummary,

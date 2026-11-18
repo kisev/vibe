@@ -339,6 +339,7 @@
   "recordingDevicesLocked": "Устройствата не могат да се сменят по време на запис.",
   "recordingDeviceFailed": "{name} не можа да бъде отворено и беше изключено.",
   "recordingDeviceLost": "{name} се прекъсна; неговата писта спря, докато останалите продължават да записват.",
+  "recordingDeviceSilent": "От {name} не пристигна звук. Проверете към кое изходно устройство пуска звука приложението за срещи.",
   "recordingInProgress": "Тече запис",
   "meetingPromptDescription": "Да запишете тази среща с Vibe?",
   "meetingPromptStart": "Записване",
