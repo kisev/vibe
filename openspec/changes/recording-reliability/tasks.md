@@ -18,6 +18,7 @@
 
 - [x] 3.1 Store `createdAt` in `meeting.json` at creation, backfill legacy indexes from the oldest variant, and stop deriving the row date from the newest variant.
 - [x] 3.2 Order the list by capture date, then meeting creation time, then folder; test that appending and deleting variants never moves a row.
+- [x] 3.3 Group the recents list under a `yyyy-MM-dd` day heading and cover the grouping and its local-day key with unit tests.
 
 ## 4. Validation
 

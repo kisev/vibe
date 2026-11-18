@@ -98,10 +98,14 @@ function identityHash(text: string) {
 	return (hash >>> 0).toString(16).padStart(8, '0')
 }
 
-/** The capture date of a record: the day it was created, as stored. */
+/** The capture date of a record: the local calendar day it was created, as `yyyy-MM-dd`. */
 export function captureDateOf(record: { createdAt?: string }): string {
 	const iso = typeof record.createdAt === 'string' ? record.createdAt : new Date(0).toISOString()
-	return iso.slice(0, 10)
+	const date = new Date(iso)
+	if (Number.isNaN(date.getTime())) return new Date(0).toISOString().slice(0, 10)
+	// Local parts, not the UTC slice: a meeting recorded at 00:30 local time belongs to that day,
+	// and a UTC slice would file it under the previous one in any zone ahead of UTC.
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 /** What makes two transcripts the same meeting. */
@@ -215,4 +219,34 @@ export function indexForNewMeeting(name: string, sourcePath: string, record: { c
 		activeVariantId: variant.id,
 		variants: [variant],
 	}
+}
+
+/** One day of the recents list: the label above its meetings. */
+export interface MeetingDayGroup {
+	/** `yyyy-MM-dd` in the person's own time zone, as the group heading shows it. */
+	day: string
+	entries: MeetingEntry[]
+}
+
+/** The local calendar day of a meeting's capture date, formatted `yyyy-MM-dd`. */
+export function meetingDayKey(date: Date): string {
+	const month = String(date.getMonth() + 1).padStart(2, '0')
+	const day = String(date.getDate()).padStart(2, '0')
+	return `${date.getFullYear()}-${month}-${day}`
+}
+
+/**
+ * Split a sorted meeting list into day groups, preserving order. The list reaches this already
+ * ordered (capture date, then creation time), so consecutive entries with the same day form one
+ * group and no re-sorting can move a meeting between days.
+ */
+export function groupMeetingsByDay(entries: readonly MeetingEntry[]): MeetingDayGroup[] {
+	const groups: MeetingDayGroup[] = []
+	for (const entry of entries) {
+		const day = meetingDayKey(entry.captureDate)
+		const current = groups[groups.length - 1]
+		if (current && current.day === day) current.entries.push(entry)
+		else groups.push({ day, entries: [entry] })
+	}
+	return groups
 }

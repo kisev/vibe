@@ -23,3 +23,12 @@ The recents list SHALL be ordered by capture date (newest day first) and, within
 
 - **WHEN** the person records several meetings on the same day
 - **THEN** the rows appear newest first by their creation time and never reshuffle on unrelated writes
+
+### Requirement: Meetings are grouped under their day
+
+The recents list SHALL render a date heading (`yyyy-MM-dd`, local calendar day) above each day's meetings, and the meetings of that day SHALL sit directly under it.
+
+#### Scenario: Two days in the list
+
+- **WHEN** the person has meetings from two different days
+- **THEN** each day has its own heading and its meetings are listed under it, newest day first

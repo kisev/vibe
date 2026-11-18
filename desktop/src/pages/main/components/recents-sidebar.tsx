@@ -20,6 +20,7 @@ import {
 	type MeetingEntry,
 	type MeetingTarget,
 } from '~/lib/meeting-store'
+import { groupMeetingsByDay } from '~/lib/meeting-model'
 import { TRANSCRIPTS_CHANGED_EVENT, TRANSCRIPT_VERSION } from '~/lib/transcripts-store'
 
 import { openSettingsSection } from '~/lib/app'
@@ -43,6 +44,8 @@ const MAX_WIDTH = 380
 const CLOSE_EDGE = 56
 /** A recent row is two lines of text plus its padding; the virtualizer measures the real height after mount. */
 const ROW_HEIGHT = 52
+/** A day heading is one short, uppercase line above its meetings. */
+const DAY_HEADER_HEIGHT = 30
 const WIDTH_STORAGE_KEY = 'vibe_sidebar_width'
 
 function clampWidth(width: number) {
@@ -385,11 +388,21 @@ function RecentsList({
 	onChanged: () => void
 }) {
 	const scrollRef = useRef<HTMLDivElement>(null)
+	// Day headings interleave with the rows: one flat list keeps the virtualizer simple, and the
+	// headings are what make "newest first" legible as days instead of an undifferentiated stream.
+	const rows = useMemo(() => {
+		const flat: ({ kind: 'day'; day: string; key: string } | { kind: 'entry'; entry: MeetingEntry; key: string })[] = []
+		for (const group of groupMeetingsByDay(entries)) {
+			flat.push({ kind: 'day', day: group.day, key: `day:${group.day}` })
+			for (const entry of group.entries) flat.push({ kind: 'entry', entry, key: entry.folder })
+		}
+		return flat
+	}, [entries])
 	const virtualizer = useVirtualizer({
-		count: entries.length,
+		count: rows.length,
 		getScrollElement: () => scrollRef.current,
-		estimateSize: () => ROW_HEIGHT,
-		getItemKey: (index) => entries[index]?.folder ?? index,
+		estimateSize: (index) => (rows[index]?.kind === 'day' ? DAY_HEADER_HEIGHT : ROW_HEIGHT),
+		getItemKey: (index) => rows[index]?.key ?? index,
 		// A row grows when its name wraps, and shrinks while it is being renamed.
 		measureElement: (element) => element.getBoundingClientRect().height,
 		overscan: 8,
@@ -399,9 +412,9 @@ function RecentsList({
 		<div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
 			<div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
 				{virtualizer.getVirtualItems().map((item) => {
-					const entry = entries[item.index]
-					if (!entry) return null
-					const active = entry.folder === activeFolder
+					const row = rows[item.index]
+					if (!row) return null
+					const active = row.kind === 'entry' && row.entry.folder === activeFolder
 					return (
 						<div
 							key={item.key}
@@ -409,13 +422,17 @@ function RecentsList({
 							data-index={item.index}
 							className="absolute inset-x-0 top-0"
 							style={{ transform: `translateY(${item.start}px)` }}>
-							<RecentRow
-								entry={active && activeName ? { ...entry, name: activeName } : entry}
-								active={active}
-								onOpen={() => onOpen(entry)}
-								onDeleted={onChanged}
-								onRenamed={onChanged}
-							/>
+							{row.kind === 'day' ? (
+								<p className="px-3 pt-3 pb-1 text-[11px] font-medium tracking-[0.08em] text-muted-foreground tabular-nums">{row.day}</p>
+							) : (
+								<RecentRow
+									entry={active && activeName ? { ...row.entry, name: activeName } : row.entry}
+									active={active}
+									onOpen={() => onOpen(row.entry)}
+									onDeleted={onChanged}
+									onRenamed={onChanged}
+								/>
+							)}
 						</div>
 					)
 				})}

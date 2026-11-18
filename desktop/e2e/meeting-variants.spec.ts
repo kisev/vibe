@@ -31,6 +31,10 @@ test('deleting the only variant keeps the meeting, and transcribing it again add
 	const row = savedRow(page, 'File-sample')
 	await expect(row).toBeVisible({ timeout: 20_000 })
 	await expect(sidebar(page).getByText('In progress', { exact: true })).toHaveCount(0)
+	// Meetings are grouped under their day, newest first.
+	const today = new Date()
+	const dayLabel = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+	await expect(sidebar(page).getByText(dayLabel, { exact: true })).toBeVisible()
 
 	// Open it from the recents list; the variant bar proves the saved meeting is on screen.
 	await row.locator(`button[title="File-sample"]`).click()

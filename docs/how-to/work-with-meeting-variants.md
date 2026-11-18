@@ -1,6 +1,6 @@
 # Work with meeting variants
 
-A **meeting** is one recording or one media file: it owns one row in the recents list, one date, and one place to work. A **variant** is one transcription of that meeting's audio. Transcribing the same audio again — with another model, another language, or different options — adds a variant instead of another row.
+A **meeting** is one recording or one media file: it owns one row in the recents list, one date, and one place to work. The list groups meetings under a `yyyy-MM-dd` heading for the day they were captured, newest day first. A **variant** is one transcription of that meeting's audio. Transcribing the same audio again — with another model, another language, or different options — adds a variant instead of another row.
 
 ## Re-run a meeting
 
