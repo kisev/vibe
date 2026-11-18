@@ -43,4 +43,4 @@ CI runs `.github/workflows/dependency-updates.yml` weekly: one grouped pull requ
 
 - Update crates and the lockfile in a dedicated commit so a revert is one step.
 - Do not bump important crates such as Tauri while the current version is stable and the bump has no concrete need.
-- The `transcribe-cpp` pin is exact (`=0.4.1`) because engine upgrades are deliberate parity events, not a `cargo update` side effect. Treat a change to it as an engine change and follow `server/docs/BUILDING.md`.
+- The `transcribe-cpp` pin is exact (`=0.4.2`) because engine upgrades are deliberate parity events, not a `cargo update` side effect. Treat a change to it as an engine change and follow `server/docs/BUILDING.md`.

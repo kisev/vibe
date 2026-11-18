@@ -72,7 +72,7 @@ describe('availability', () => {
 
 	it('compares dot versions numerically', () => {
 		expect(engineAtLeast('0.4.1')).toBe(true)
-		expect(engineAtLeast('0.4.2')).toBe(false)
+		expect(engineAtLeast('0.4.2')).toBe(true)
 		expect(engineAtLeast('1.0', '0.4.1')).toBe(false)
 		expect(engineAtLeast('0.2.4', '0.4.1')).toBe(true)
 	})

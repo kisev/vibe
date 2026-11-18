@@ -18,7 +18,7 @@ const docsPath = join(root, '..', 'i18n', 'docs', 'en-US', 'reference', 'models.
 
 // --- catalog helpers, mirrored from src/lib/catalog.ts (the source of truth) ---
 
-const ENGINE_VERSION = '0.4.1'
+const ENGINE_VERSION = '0.4.2'
 /** Preferred quantization order for the per-entry download links. */
 const QUANT_PREFERENCE = ['Q8_0', 'Q6_K', 'Q5_K_M', 'Q4_K_M', 'F16', 'F32']
 const PROVIDER_NAMES = {

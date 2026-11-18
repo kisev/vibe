@@ -267,7 +267,9 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 		if (aiNoticeShown.current || ai.notice !== 'remote-provider-removed') return
 		aiNoticeShown.current = true
 		toast.warning(m.aiProviderRemoved(), { position: 'bottom-center', duration: 8000 })
-	}, [ai.notice])
+		// A migration is a one-time event: clearing the notice keeps it out of Settings forever.
+		setAi({ ...ai, notice: null })
+	}, [ai, setAi])
 	const [ytDlpVersion, setYtDlpVersion] = usePersisted<string | null>(CONFIG_KEYS.ytDlpVersion, null)
 	const [shouldCheckYtDlpVersion, setShouldCheckYtDlpVersion] = usePersisted<boolean>(CONFIG_KEYS.shouldCheckYtDlpVersion, true)
 	const [ytDlpLastUpdateCheck, setYtDlpLastUpdateCheck] = usePersisted<number>(CONFIG_KEYS.ytDlpLastUpdateCheck, 0)

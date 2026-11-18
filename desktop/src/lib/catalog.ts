@@ -58,7 +58,7 @@ export interface CatalogData {
  * Keep in sync with the `transcribe-cpp` pin in server/crates/vibe-server/Cargo.toml and the
  * mirror in scripts/generate-models-docs.mjs.
  */
-export const ENGINE_VERSION = '0.4.1'
+export const ENGINE_VERSION = '0.4.2'
 
 /** Download URL for one file of an entry. */
 export function fileUrl(model: CatalogModel, file: CatalogFileEntry): string {

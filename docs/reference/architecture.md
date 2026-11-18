@@ -12,7 +12,7 @@ Vibe is a desktop transcription app built with Tauri (Rust plus a TypeScript/Rea
 
 ### Server (`server/`)
 
-- **Language**: Rust on ggml, through the `transcribe-cpp` dependency (`=0.4.1`, exact-pinned).
+- **Language**: Rust on ggml, through the `transcribe-cpp` dependency (`=0.4.2`, exact-pinned).
 - **Workspace**: its own Cargo workspace; the crate and binary are `vibe-server`.
 - **Purpose**: one local process for audio transcription, model loading, streaming, and diarization, behind an OpenAI-compatible HTTP API.
 - Every ASR family (whisper, gigaam, parakeet, nemotron, canary, qwen3, voxtral) plus Silero VAD and Sortformer diarization runs through the one ggml — exactly one `ggml_*` symbol set links into the binary.

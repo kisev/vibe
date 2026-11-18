@@ -193,12 +193,6 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 
 	return (
 		<div className="space-y-6">
-			{ai.notice === 'remote-provider-removed' && (
-				<SettingsNote>
-					<span className="text-destructive">{m.aiProviderRemoved()}</span>
-				</SettingsNote>
-			)}
-
 			<SettingsGroup title={m.aiTasks()}>
 				<SettingsRow label={m.aiSummaryTask()} description={presetLabel(tasks.summary.preset)}>
 					<Button variant="outline" size="sm" className="rounded-lg" onClick={() => onOpenPrompt('summary')}>

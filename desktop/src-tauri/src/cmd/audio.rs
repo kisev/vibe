@@ -189,12 +189,20 @@ fn open_device(host: &cpal::Host, audio_device: &AudioDevice) -> Result<(Device,
 
 /// A track that is still being written. The writer is shared with the stream callback and is
 /// finalized either by the stop path or, for a lost device, by the stream's error callback.
+/// The lost-device probe's exit handshake: release the token, then re-take it when an error arrived
+/// during the last window. Returns true when this thread owns the token again and must keep probing.
+fn reprobe_needed(checking: &AtomicBool, pending: &AtomicBool) -> bool {
+    checking.store(false, Ordering::Release);
+    pending.swap(false, Ordering::AcqRel) && !checking.swap(true, Ordering::AcqRel)
+}
+
 struct LiveTrack {
     name: String,
     path: PathBuf,
     writer: WavWriterHandle,
     samples: Arc<AtomicU64>,
     truncated: Arc<AtomicBool>,
+    stopped: Arc<AtomicBool>,
     stream: Option<StreamHandle>,
 }
 
@@ -282,22 +290,103 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
         // every other stream keeps running.
         let lost_writer = writer.clone();
         let lost_truncated = truncated.clone();
+        let lost_samples = samples.clone();
         let lost_name = audio_device.name.clone();
         let lost_app = app_handle.clone();
+        let stopped = Arc::new(AtomicBool::new(false));
+        // Duplicate friendly names are real (two identical USB microphones): the lost test compares
+        // how many devices carry this name now against how many did when the stream opened.
+        let initial_name_count = cpal::default_host()
+            .devices()
+            .map(|mut devices| {
+                devices
+                    .filter(|candidate| {
+                        candidate
+                            .description()
+                            .map(|description| description.to_string() == lost_name)
+                            .unwrap_or(false)
+                    })
+                    .count()
+            })
+            .unwrap_or(1)
+            .max(1);
+        // cpal reports transient stream errors while the device stays plugged in. A probe waits and
+        // ends the track only when the sample counter stopped and the device left the enumeration;
+        // a reversible pause keeps probing instead of killing the track.
+        let checking = Arc::new(AtomicBool::new(false));
+        let pending = Arc::new(AtomicBool::new(false));
+        let lost_stopped = stopped.clone();
         let stream = build_input_stream(&device, config, writer.clone(), meter, samples.clone(), move |error| {
-            tracing::error!("Device '{}' stopped delivering audio: {error}", lost_name);
-            lost_truncated.store(true, Ordering::Release);
-            if let Ok(mut guard) = lost_writer.try_lock() {
-                if let Some(writer) = guard.take() {
-                    if let Err(error) = writer.finalize() {
-                        tracing::error!("Could not finalize the track of '{}': {error}", lost_name);
+            tracing::warn!("Device '{}' reported a stream error: {error}", lost_name);
+            pending.store(true, Ordering::Release);
+            if checking.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            let writer = lost_writer.clone();
+            let truncated = lost_truncated.clone();
+            let samples = lost_samples.clone();
+            let app = lost_app.clone();
+            let checking = checking.clone();
+            let pending = pending.clone();
+            let stopped = lost_stopped.clone();
+            let name = lost_name.clone();
+            std::thread::spawn(move || loop {
+                'probe: loop {
+                    pending.store(false, Ordering::Release);
+                    let before = samples.load(Ordering::Acquire);
+                    std::thread::sleep(std::time::Duration::from_millis(3_000));
+                    if stopped.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let after = samples.load(Ordering::Acquire);
+                    if after > before {
+                        if pending.load(Ordering::Acquire) {
+                            continue 'probe;
+                        }
+                        break;
+                    }
+                    let current = cpal::default_host().devices().map(|mut devices| {
+                        devices
+                            .filter(|candidate| {
+                                candidate
+                                    .description()
+                                    .map(|description| description.to_string() == name)
+                                    .unwrap_or(false)
+                            })
+                            .count()
+                    });
+                    match current {
+                        Ok(count) if count >= initial_name_count => {
+                            tracing::warn!("Device '{}' stalled but is still present", name);
+                            continue 'probe;
+                        }
+                        Ok(_) => {
+                            if truncated.swap(true, Ordering::AcqRel) {
+                                break;
+                            }
+                            tracing::error!("Device '{}' stopped delivering audio", name);
+                            if let Ok(mut guard) = writer.try_lock() {
+                                if let Some(writer) = guard.take() {
+                                    if let Err(error) = writer.finalize() {
+                                        tracing::error!("Could not finalize the track of '{}': {error}", name);
+                                    }
+                                }
+                            }
+                            app.emit("record_device_lost", json!({ "name": name }))
+                                .map_err(|error| eyre!("{error:?}"))
+                                .log_error();
+                            break;
+                        }
+                        Err(error) => {
+                            tracing::warn!("Could not enumerate devices while probing '{}': {error}", name);
+                            continue 'probe;
+                        }
                     }
                 }
-            }
-            lost_app
-                .emit("record_device_lost", json!({ "name": lost_name }))
-                .map_err(|error| eyre!("{error:?}"))
-                .log_error();
+                if !reprobe_needed(&checking, &pending) {
+                    return;
+                }
+            });
         });
 
         let stream = match stream {
@@ -333,6 +422,7 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
             writer,
             samples,
             truncated,
+            stopped,
             stream: Some(StreamHandle(stream)),
         });
     }
@@ -348,6 +438,7 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
         let mut captured: Vec<CapturedTrack> = Vec::new();
         let mut warnings: Vec<String> = Vec::new();
         for live in live_tracks {
+            live.stopped.store(true, Ordering::Release);
             if let Some(stream) = live.stream {
                 tracing::debug!("Pausing stream for '{}'", live.name);
                 stream.0.pause().map_err(|error| eyre!("{error:?}")).log_error();
