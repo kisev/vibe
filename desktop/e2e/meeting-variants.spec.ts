@@ -36,6 +36,8 @@ test('deleting the only variant keeps the meeting, and transcribing it again add
 	await row.locator(`button[title="File-sample"]`).click()
 	await expect(page.getByRole('combobox', { name: 'Versions' })).toBeVisible()
 	await expect(page.getByRole('button', { name: 'Delete variant' })).toBeVisible()
+	// The saved record's text is on screen, not only its version entry.
+	await expect(page.getByText('Welcome to Vibe running in browser mock mode.')).toBeVisible()
 
 	// `@tauri-apps/plugin-dialog`'s ask() is a YesNo message dialog; the mock answers it here.
 	await overrideCommand(page, 'plugin:dialog|message', 'Yes')
@@ -54,6 +56,7 @@ test('deleting the only variant keeps the meeting, and transcribing it again add
 	await transcribe.click()
 	await expect(page.getByRole('combobox', { name: 'Versions' })).toBeVisible({ timeout: 20_000 })
 	await expect(page.getByRole('button', { name: 'Delete variant' })).toBeVisible()
+	await expect(page.getByText('Welcome to Vibe running in browser mock mode.')).toBeVisible()
 	await expect(row).toBeVisible()
 	await expect(row.getByText('No transcript')).toHaveCount(0)
 })

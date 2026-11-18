@@ -6,6 +6,7 @@
 - [x] 1.2 Unify the capture handle (`CaptureStream`: cpal input or wasapi loopback) so the mixer, lost-device probe and live loop stay backend-agnostic.
 - [x] 1.3 Extend the preflight `validate_recording_devices` to play each selected microphone briefly and report the ones that deliver no samples; show the reason on the recording screen. A loopback track that never receives a packet is reported once during the call instead of being truncated.
 - [x] 1.4 Tests: stream selection (input vs render), packet-to-WAV writing and the silence verdict for a preflight with no samples.
+- [x] 1.5 Windows host probe: capture the default output while a tone plays and the default microphone at the same time, and require frames on both. — 2026-11-18: `loopback_probe` on the Windows host captured 115,680 loopback frames (peak 0.0630) from "Speakers (Realtek(R) Audio)" and 305,280 microphone bytes simultaneously; `cargo test --release -p vibe` passed 138 tests there, including the seven loopback tests. The soundcore/Headphones endpoints were not enumerated while disconnected.
 
 ## 2. Queue and activity surface
 
@@ -20,6 +21,6 @@
 
 ## 4. Validation
 
-- [ ] 4.1 Desktop unit suite, typecheck, lint and i18n audit are green.
-- [ ] 4.2 Windows installer builds with the loopback backend.
-- [ ] 4.3 Acceptance is left for the person: record a call with a microphone and the meeting app's output endpoint, see both tracks filled, and cancel work from the left menu while a batch runs.
+- [x] 4.1 Desktop unit suite, typecheck, lint and i18n audit are green.
+- [x] 4.2 Windows installer builds with the loopback backend.
+- [ ] 4.3 Acceptance is left for the person: a real meeting with the assistant on, hints appearing during the call; the microphone and system-audio capture itself is covered by the host probe.

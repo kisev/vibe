@@ -1,10 +1,10 @@
-//! Windows diagnostic: prove that WASAPI loopback capture receives audio on this machine.
+//! Windows diagnostic: prove that system-audio loopback and the microphone record together.
 //!
-//! Run on the Windows host with `cargo run --example loopback_probe`. It plays a quiet 440 Hz
-//! tone to the default output for two seconds while capturing the same endpoint through the
-//! loopback path the recorder uses, then prints the frames and peak it saw. A non-zero frame
-//! count with a non-zero peak means system-audio recording works here; silence points at the
-//! endpoint, the driver, or the audio service rather than the app.
+//! Run on the Windows host with `cargo run --release --example loopback_probe`. It plays a quiet
+//! 440 Hz tone to the default output for two seconds while capturing the same endpoint through
+//! the loopback path the recorder uses, and captures the default microphone at the same time.
+//! Non-zero frames on both sides mean a call's two sides can be recorded on this machine;
+//! zero loopback frames point at the endpoint, the driver or the audio service, not the app.
 
 #[cfg(not(windows))]
 fn main() {
@@ -13,19 +13,42 @@ fn main() {
 
 #[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
-    use wasapi::{initialize_mta, AudioClient, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
+    use wasapi::{initialize_mta, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
 
     /// 0..1 amplitude of the test tone; quiet enough not to startle, loud enough to be captured.
     const AMPLITUDE: f32 = 0.05;
     const TONE_SECONDS: f32 = 2.0;
     const SAMPLE_RATE: u32 = 48_000;
 
-    initialize_mta()?;
+    initialize_mta().ok()?;
     let enumerator = DeviceEnumerator::new()?;
-    let device = enumerator.get_default_device(Direction::Render)?;
-    eprintln!("Default render endpoint: {}", device.get_friendlyname().unwrap_or_default());
+    // An endpoint name (or a part of it) as the first argument picks that output; otherwise the
+    // default one is used. This makes the probe check the exact device from a failed recording.
+    let wanted = std::env::args().nth(1).map(|value| value.to_lowercase());
+    let device = match wanted {
+        Some(needle) => {
+            let collection = enumerator.get_device_collection(Direction::Render)?;
+            let count = collection.get_nbr_devices()?;
+            let mut found = None;
+            for index in 0..count {
+                let candidate = collection.get_device_at_index(index)?;
+                if let Ok(friendly) = candidate.get_friendlyname() {
+                    if friendly.to_lowercase().contains(&needle) {
+                        found = Some(candidate);
+                        break;
+                    }
+                }
+            }
+            found.ok_or_else(|| format!("no render endpoint matched '{needle}'"))?
+        }
+        None => enumerator.get_default_device(Direction::Render)?,
+    };
+    eprintln!("Render endpoint: {}", device.get_friendlyname().unwrap_or_default());
 
     let mut client = device.get_iaudioclient()?;
     let format: WaveFormat = client.get_mixformat()?;
@@ -43,20 +66,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let capture = client.get_audiocaptureclient()?;
     client.start_stream()?;
 
+    // A second device at the same time: the recorder captures microphones and the endpoint
+    // together, so the probe proves that pairing, not just the loopback in isolation.
+    let host = cpal::default_host();
+    let mic_bytes = Arc::new(AtomicU64::new(0));
+    let mut mic_stream = None;
+    let mut mic_name = None;
+    if let Some(mic) = host.default_input_device() {
+        if let Ok(config) = mic.default_input_config() {
+            let format = config.sample_format();
+            let counter = mic_bytes.clone();
+            let stream = mic.build_input_stream_raw(
+                config.into(),
+                format,
+                move |data, _: &_| {
+                    counter.fetch_add(data.len() as u64, Ordering::Relaxed);
+                },
+                |error| eprintln!("microphone stream error: {error}"),
+                None,
+            )?;
+            stream.play()?;
+            mic_name = mic.description().ok().map(|description| description.to_string());
+            mic_stream = Some(stream);
+        }
+    }
+
     // Write a mono tone and play it on the default endpoint while the loopback capture runs.
     let tone_path = std::env::temp_dir().join(format!("vibe-loopback-probe-{}.wav", std::process::id()));
     {
         let spec = hound::WavSpec {
             channels: 1,
             sample_rate: SAMPLE_RATE,
-            bits_per_sample: 32,
-            sample_format: hound::SampleFormat::Float,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
         };
         let mut writer = hound::WavWriter::create(&tone_path, spec)?;
         let frames = (SAMPLE_RATE as f32 * TONE_SECONDS) as u32;
         for frame in 0..frames {
             let phase = 2.0 * std::f32::consts::PI * 440.0 * frame as f32 / SAMPLE_RATE as f32;
-            writer.write_sample((phase.sin() * AMPLITUDE).clamp(-1.0, 1.0))?;
+            writer.write_sample((phase.sin() * AMPLITUDE * i16::MAX as f32) as i16)?;
         }
         writer.finalize()?;
     }
@@ -99,12 +147,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     client.stop_stream()?;
+    if let Some(stream) = &mic_stream {
+        stream.pause().ok();
+    }
     let _ = player.join();
     std::fs::remove_file(&tone_path).ok();
 
-    println!("channels={channels} frames={counted} peak={peak:.4}");
+    let mic_count = mic_bytes.load(Ordering::Relaxed);
+    println!(
+        "channels={channels} frames={counted} peak={peak:.4} microphone={} mic_bytes={mic_count}",
+        mic_name.as_deref().unwrap_or("(none)")
+    );
     let mut stderr = std::io::stderr();
-    writeln!(stderr, "{counted} frames, peak {peak:.4}")?;
+    writeln!(stderr, "{counted} frames, peak {peak:.4}, mic {mic_count} bytes")?;
+    if mic_stream.is_some() && mic_count == 0 {
+        return Err("the microphone delivered no samples".into());
+    }
     if counted == 0 {
         return Err("loopback delivered no frames".into());
     }
