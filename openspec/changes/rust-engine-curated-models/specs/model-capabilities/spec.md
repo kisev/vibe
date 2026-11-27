@@ -21,6 +21,16 @@ The model metadata endpoint SHALL report, for any supported model file, the engi
 - **WHEN** metadata is requested for a Parakeet Ultra GGUF
 - **THEN** the response reports engine `parakeet`, its 25 languages, language detection on, VAD required, streaming off, translation off, prompts off, and timestamps on
 
+#### Scenario: Nemotron Unified metadata
+
+- **WHEN** metadata is requested for Nemotron Labs Unified ASR 0.6B
+- **THEN** the response reports engine `nemotron`, its 25 languages, language detection on, VAD required, streaming on, translation off, prompts off, and timestamps on
+
+#### Scenario: Nemotron 3.5 metadata
+
+- **WHEN** metadata is requested for Nemotron 3.5 ASR Streaming 0.6B
+- **THEN** the response reports engine `nemotron`, its 32 languages, language detection on, VAD required, streaming on, translation off, prompts off, and timestamps on
+
 #### Scenario: Unsupported model
 
 - **WHEN** metadata is requested for a GGUF whose architecture is not supported
@@ -32,8 +42,8 @@ Clients SHALL NOT send or present options that the reported capabilities mark un
 
 #### Scenario: Language selection
 
-- **WHEN** a GigaAM v4 model is selected, then a Multilingual v2 model, then Parakeet Ultra
-- **THEN** the UI offers Russian and English without automatic detection for v4, the full language list with automatic selection for Multilingual v2, and the 25 Parakeet languages with detection for Ultra
+- **WHEN** a GigaAM v4 model is selected, then a Multilingual v2 model, then Parakeet Ultra, then either Nemotron model
+- **THEN** the UI offers Russian and English without automatic detection for v4, the full language list with automatic selection for Multilingual v2, the 25 Parakeet languages with detection for Ultra, and the 25 or 32 Nemotron languages with detection
 
 #### Scenario: VAD requirement
 

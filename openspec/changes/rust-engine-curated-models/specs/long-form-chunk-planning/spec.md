@@ -27,7 +27,7 @@ A streaming run SHALL process live audio without an external chunk plan, while a
 
 #### Scenario: Long live stream
 
-- **WHEN** a GigaAM model streams audio longer than its batch window
+- **WHEN** a GigaAM or Nemotron model streams audio longer than its batch window
 - **THEN** the stream keeps transcribing without planner chunks
 
 #### Scenario: Batch keeps the bound
@@ -56,6 +56,16 @@ The system MUST NOT send a model more than its declared maximum input duration. 
 - **WHEN** a Parakeet Ultra model processes a 40-minute recording with the default setting
 - **THEN** every model input is at most that model's declared window
 
+#### Scenario: Nemotron Unified bound
+
+- **WHEN** Nemotron Labs Unified processes a 40-minute recording with the default setting
+- **THEN** every model input is at most that model's declared window
+
+#### Scenario: Nemotron 3.5 bound
+
+- **WHEN** Nemotron 3.5 ASR Streaming processes a 40-minute recording with the default setting
+- **THEN** every model input is at most that model's declared window
+
 #### Scenario: Custom bound
 
 - **WHEN** a request sets a chunk duration smaller than the engine bound
@@ -79,6 +89,11 @@ The system SHALL report each engine's maximum input duration through model metad
 
 - **WHEN** metadata is requested for Parakeet Ultra
 - **THEN** the response reports its maximum input duration
+
+#### Scenario: Metadata reports the Nemotron bound
+
+- **WHEN** metadata is requested for either Nemotron ASR model
+- **THEN** the response reports that model's maximum input duration
 
 #### Scenario: Client validation
 
