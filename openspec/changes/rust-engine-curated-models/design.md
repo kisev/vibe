@@ -1,0 +1,112 @@
+# Design
+
+## Context
+
+See `proposal.md` for the motivation. The constraints that shape this design:
+
+- `transcribe.cpp` is the only ASR engine today; the old Rust host and most of
+  its crates are still in the tree, dormant. Upstream vibe still uses that Rust
+  stack.
+- `d46a6f95` is the last native host: a 527-line `engine.rs` over
+  `whisper-rs`, `parakeet-rs`, `nemotron-rs`, `gigaam-rs` and `vad-rs`.
+- `gigaam-rs` v3 at `f6a5f0c9^` already reads the same GGUF keys
+  (`stt.gigaam.*`, `general.*`) the current GigaAM v3 GGUFs use. It is the base
+  for Zapformer v4/MLv2.
+- `nemotron-diarize-rs` is a Rust library over the prebuilt GGML and already
+  exports the speaker turns. `vibe-diarize-native` exists only because two
+  GGML builds cannot share a binary; removing `transcribe.cpp` removes that
+  reason.
+- TitaNet is already published as
+  `kisev/nvidia-titanet-large-speaker-embedding-gguf@388c45b` with F16 and
+  Q8_0 files.
+- The catalog, model selection, quantization choice, provider metadata,
+  comparison lab and custom URL downloads are product features and stay.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- One native Rust engine and one GGML runtime in the server.
+- Two curated ASR models, three VAD choices, one SD model and one SID model,
+  all data-driven through the catalog.
+- No C++ engine, no cmake, no fork and no diarization sidecar.
+- The dependency refresh lands first; this change starts from it.
+
+**Non-Goals:**
+
+- Supporting Whisper, Parakeet, Nemotron ASR, Qwen3, GigaAM v3/CTC or any
+  other ASR family.
+- Translation, word timestamps or a separate language-identification model.
+- Removing catalog features the user did not approve removing.
+- Reworking the desktop flows beyond model data and capability-driven gating.
+
+## Decisions
+
+- **Restore the native host instead of inventing one.** `engine.rs` returns to
+  the `d46a6f95` shape, adapted to the current server API. The engine enum has
+  the two GigaAM models and a support-model bundle; no `transcribe_cpp` types
+  remain.
+- **Link the prebuilt GGML.** `ggml-rs-sys` becomes the only native binding;
+  CPU, Vulkan and Metal archives come from the existing `libs:fetch` supply
+  chain. The build no longer needs cmake or a C++ compiler. Bindings may be
+  committed to remove the libclang build dependency later.
+- **ASR is a curated allowlist over the catalog.** The catalog UI, providers,
+  quants, comparison and custom URLs stay; the ASR list is filtered to
+  `gigaam-v4-rnnt` and `gigaam-multilingual-v2-rnnt`. The vendored upstream
+  catalog may remain as a data source for support entries, but it is not an ASR
+  source.
+- **GigaAM v4/MLv2 are one crate.** `gigaam-rs` keeps the Conformer code only as
+  a reference during the port; the shipped engine implements the Zapformer
+  frontend, encoder, dual RNN-T heads, paired tokenizers, language conditioning
+  and streaming state. v3 GGUFs fail with a named unsupported-generation error.
+- **Support models share the engine process.** Silero v6.3 stays on `vad-rs`;
+  MarbleNet v2.0 gets a small `marblenet-rs`; Nemotron-3 VAD uses the
+  diarizer's frame probabilities; Nemotron-3 SD links through
+  `nemotron-diarize-rs`; TitaNet-Large gets `titanet-rs` and reuses the
+  published GGUF. `vibe-diarize-native` is deleted.
+- **LID is not a model.** GigaAM v4 is ru/en by contract; Multilingual v2 uses
+  its built-in `auto` slot. No VoxLingua or other LID model ships.
+- **The catalog stays, the data is owned here.** New GGUFs and the Nemotron
+  mirror live under `kisev` with exact revisions, sizes and hashes. The provider
+  map adds `kisev`; existing `vibe-app` links move where the artifact moves.
+- **ffmpeg 9.1 is bundled everywhere.** evermeet for macOS Intel, osxexperts
+  for macOS arm, gyan for Windows, a pinned Linux build for Linux.
+- **Cache schema bumps once.** The engine identity and support-model selection
+  are part of the key; old entries are orphaned rather than mixed.
+- **Upstream sync narrows.** Desktop and shared app changes still merge; the
+  server engine is fork-owned and upstream `server/` changes are skipped or
+  adapted.
+
+## Risks / Trade-offs
+
+- [Zapformer on Rust is the project] → staged parity against the official
+  PyTorch model at F32, then the quant matrix; no catalog entry before parity.
+- [MarbleNet/TitaNet/Silero v6.3 ports are new code] → implement them behind
+  the same GGML runtime and validate each against its reference embeddings or
+  VAD decisions before the catalog points at them.
+- [Dependency majors break the tree] → the separate `dependency-refresh` lands
+  first, green on `task verify` and CI.
+- [Old installed ASR files stop loading] → the native loader names the
+  unsupported model and points at the catalog; old files are not deleted.
+- [TitaNet is English-trained] → the user already validates it on Russian;
+  keep it as the SID model and record the checks.
+- [License obligations] → ship the NVIDIA Open Model License and NOTICE for
+  MarbleNet and Nemotron, CC-BY-4.0 for TitaNet, MIT for GigaAM, and the
+  corresponding notices in the model repositories.
+
+## Migration Plan
+
+1. Land `dependency-refresh` first.
+1. Restore the native host and prove the in-process GGML path with the support
+   models and TitaNet; no `transcribe.cpp` in the build.
+1. Port GigaAM v4 RNN-T batch, then Multilingual v2, then streaming.
+1. Publish the GGUFs under `kisev` and switch the catalog to the two ASR
+   entries plus the three VAD choices, Nemotron SD and TitaNet SID.
+1. Remove `transcribe.cpp`, the old ASR crates and the diarization sidecar;
+   release the server and update the app pin.
+1. Rollback is the previous server release and the previous catalog data; old
+   model files remain on disk.
+
+## Open Questions
+
+None. Default quantization is Q8_0; the catalog still offers other quants.

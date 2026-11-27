@@ -1,0 +1,46 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Metadata reports engine capabilities
+
+The model metadata endpoint SHALL report, for any supported model file, the engine name, supported languages, whether language detection is available, whether VAD is required, whether streaming and translation are available, whether prompts are accepted, and whether timestamps are produced.
+
+#### Scenario: GigaAM metadata
+
+- **WHEN** metadata is requested for a GigaAM v4 GGUF
+- **THEN** the response reports engine `gigaam`, languages `["ru", "en"]`, language detection off, VAD required, streaming on, translation off, prompts off, and timestamps on
+
+#### Scenario: Multilingual v2 metadata
+
+- **WHEN** metadata is requested for a GigaAM Multilingual v2 GGUF
+- **THEN** the response reports engine `gigaam`, its 21 languages, language detection on, VAD required, streaming on, translation off, prompts off, and timestamps on
+
+#### Scenario: Unsupported model
+
+- **WHEN** metadata is requested for a GGUF whose architecture is not supported
+- **THEN** the response is a `400` error with code `unsupported_model` and names the unsupported architecture
+
+### Requirement: Clients gate unsupported options
+
+Clients SHALL NOT send or present options that the reported capabilities mark unsupported.
+
+#### Scenario: Language selection
+
+- **WHEN** a GigaAM v4 model is selected, then a Multilingual v2 model
+- **THEN** the UI offers Russian and English without automatic detection for v4, and the full language list with automatic selection for Multilingual v2
+
+#### Scenario: VAD requirement
+
+- **WHEN** a model that requires VAD is selected and no VAD model is installed
+- **THEN** the UI offers to download the selected VAD model before transcription
+
+#### Scenario: Whisper-only controls
+
+- **WHEN** a non-whisper model is selected
+- **THEN** whisper-only controls such as stable timestamps and word timestamps do not appear enabled or effectual
+
+#### Scenario: Translation and prompts
+
+- **WHEN** a model reports translation or prompt support as off
+- **THEN** those options are neither sent with a request nor shown as active

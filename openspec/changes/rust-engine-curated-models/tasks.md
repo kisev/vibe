@@ -1,0 +1,61 @@
+# Tasks
+
+## 1. Dependency refresh
+
+- [ ] 1.1 Land the `dependency-refresh` change first and verify `task verify` plus the five-platform CI on that tree before starting the engine work
+
+## 2. Native host and support models
+
+- [ ] 2.1 Restore the native engine host from `d46a6f95` and replace the `transcribe_cpp` types in `engine.rs`, `engine_tests.rs` and `diarization.rs`; verify the server builds without `transcribe-cpp`, cmake or a C++ compiler
+- [ ] 2.2 Wire `ggml-rs-sys` and the prebuilt CPU/Vulkan/Metal archives as the only native binding; verify CPU, Vulkan and Metal loads and the CPU fallback on a GPU failure
+- [ ] 2.3 Make `nemotron-diarize-rs` run in-process and delete `vibe-diarize-native`, its IPC, `externalBin` entries, build task and workflow steps; verify diarization produces the same speaker turns without the sidecar
+- [ ] 2.4 Update Silero to v6.3 on `vad-rs` and verify its segment decisions on the existing audio fixtures
+- [ ] 2.5 Add `marblenet-rs` for `nvidia/Frame_VAD_Multilingual_MarbleNet_v2.0`, convert the model to GGUF, and verify its speech/silence decisions match the reference on the fixtures
+- [ ] 2.6 Use Nemotron-3 frame probabilities as the third VAD choice, with Nemotron-3 as the default; verify all three VAD choices produce deterministic chunk plans
+- [ ] 2.7 Add `titanet-rs` for `kisev/nvidia-titanet-large-speaker-embedding-gguf@388c45b` and verify embeddings and Russian speaker checks against the user's working setup
+- [ ] 2.8 Expose support-model selection in the engine API and catalog; verify VAD, SD and SID choices survive a restart and appear in model metadata
+
+## 3. GigaAM v4 batch
+
+- [ ] 3.1 Extend the GigaAM GGUF schema for Zapformer v4 and write the converter for `ai-sage/GigaAM-v4` at the pinned revision; verify the F32 GGUF loads and both heads/tokenizers are present
+- [ ] 3.2 Implement the Zapformer frontend (causal ConvNeXt, 64-band mel, downsampling) and verify the pre-encode output against the PyTorch reference dump
+- [ ] 3.3 Implement the Zapformer encoder (RMSNorm, orthogonal linear, RoPE, windowed attention, convolution, dual-mode chunks) and verify every stage against the reference
+- [ ] 3.4 Implement the dual RNN-T heads and both tokenizers, decode the e2e head, and verify Russian and English transcripts against the reference
+- [ ] 3.5 Measure the full-context window, write it into the GGUF metadata, and verify long-file batch runs stay inside it; verify v3 and unsupported GigaAM files fail by name
+- [ ] 3.6 Add the v4 model to the gated engine and CLI suites and verify load, transcription, language rejection and metadata
+
+## 4. Multilingual v2 and streaming
+
+- [ ] 4.1 Extend the converter for `ai-sage/GigaAM-Multilingual-v2` and verify the F32 GGUF with both heads and both tokenizers
+- [ ] 4.2 Implement language conditioning (32-slot embedding, FiLM every fourth layer, late-fusion MLP, `auto` slot) and verify conditioned outputs against the reference for Russian, English and `auto`
+- [ ] 4.3 Verify all 21 languages on representative clips and record WER next to the published reference
+- [ ] 4.4 Implement the 160/320/640 ms streaming state and verify committed text against the PyTorch streaming reference at each setting
+- [ ] 4.5 Wire the GigaAM stream into `transcribe_stream` and verify incremental segments for v4 and Multilingual v2, plus the batch/stream final-flush agreement
+
+## 5. Conversion and publication
+
+- [ ] 5.1 Add the conversion and quantization path for F16, Q8_0, Q6_K, Q5_K_M and Q4_K_M; verify every preset loads and stays within the agreed WER delta
+- [ ] 5.2 Publish GigaAM v4, Multilingual v2 and MarbleNet under `kisev` with pinned revisions, sizes, SHA-256, licenses and NOTICE files; verify the download URLs resolve
+- [ ] 5.3 Mirror Nemotron-3 to `kisev` and verify the existing catalog link moves to the mirror
+- [ ] 5.4 Record WER and RTF for both ASR models and the VAD choices; verify the published claims match the measurements
+
+## 6. Catalog, desktop and docs
+
+- [ ] 6.1 Filter the ASR catalog to the two GigaAM entries while keeping the catalog, selection, quants, providers, comparison lab and custom URLs; verify the desktop tests and that no other ASR entry is selectable
+- [ ] 6.2 Add the three VAD choices, Nemotron SD and TitaNet SID to the catalog and settings, with Nemotron-3 as VAD default; verify the component tests and persisted selections
+- [ ] 6.3 Point the default model selection at the system locale (ru/en → v4, otherwise Multilingual v2) and verify first-run downloads, VAD download and model switching
+- [ ] 6.4 Update the model docs generator and translations for the curated catalog; verify `task docs:models:check`, the i18n audit and the generated pages
+- [ ] 6.5 Verify the model comparison lab and custom URL flows still work with the curated set and that an unsupported download fails with the named error
+
+## 7. Removal and release
+
+- [ ] 7.1 Remove `transcribe.cpp` from the workspace, lockfile, workflows, release packaging, docs and plans; verify no cmake or C++ engine step remains
+- [ ] 7.2 Remove `whisper-rs`, `parakeet-rs`, `nemotron-rs` and their tests from the workspace, and keep only the crates the new engine uses; verify the server clippy and test suites
+- [ ] 7.3 Bundle ffmpeg 9.1 on Linux and verify the packaged app finds and runs it; update the macOS Intel/arm and Windows pins to 9.1
+- [ ] 7.4 Bump the server version to the next minor, publish the release, move `.server-version` after all assets exist, and rebuild the app pin
+- [ ] 7.5 Run `task verify`, the gated model suite and the five-platform dev build; verify the manual desktop path for Russian, English, `auto`, VAD choices, diarization and TitaNet
+
+## Workflow follow-up
+
+- Archive the change after review requirements are satisfied.
+- Verify the archived specs match the implemented behavior.

@@ -1,0 +1,81 @@
+# Spec Delta
+
+## Purpose
+
+Defines the native Rust inference engine Vibe ships: which GGUF models it loads, how it reports their capabilities, which support models run in-process, and which GGML backends it exposes without a C++ engine build.
+
+## ADDED Requirements
+
+### Requirement: Native engine host
+
+The server SHALL run ASR inference through a native Rust engine linked to the prebuilt GGML libraries, and the build SHALL NOT require a C++ compiler, cmake or a vendored C++ engine.
+
+#### Scenario: Source build
+
+- **WHEN** a clean checkout is built on a supported platform
+- **THEN** the build fetches the prebuilt GGML archives and compiles Rust only
+
+#### Scenario: One GGML runtime
+
+- **WHEN** the server binary is inspected
+- **THEN** exactly one GGML symbol set is linked, with CPU and the platform GPU backend
+
+### Requirement: Supported ASR models
+
+The engine SHALL load GigaAM v4 RNN-T and GigaAM Multilingual v2 RNN-T GGUFs and SHALL reject any other ASR architecture by name instead of decoding it.
+
+#### Scenario: GigaAM v4 loads
+
+- **WHEN** a GigaAM v4 RNN-T GGUF is loaded
+- **THEN** the model loads and transcribes
+
+#### Scenario: Multilingual v2 loads
+
+- **WHEN** a GigaAM Multilingual v2 RNN-T GGUF is loaded
+- **THEN** the model loads and transcribes
+
+#### Scenario: Unsupported ASR model
+
+- **WHEN** a Whisper, Parakeet, Nemotron ASR, GigaAM v3 or other ASR GGUF is loaded
+- **THEN** loading fails with an error naming the unsupported architecture and pointing at the catalog
+
+### Requirement: GGUF is the only ASR container
+
+The engine SHALL accept GGUF ASR models and SHALL reject the legacy whisper `.bin` container with an error naming the format and the catalog.
+
+#### Scenario: Legacy container
+
+- **WHEN** a `.bin` ASR model is loaded
+- **THEN** loading fails with a named-format error and no inference starts
+
+### Requirement: Capabilities come from the model
+
+Model metadata SHALL report the loaded model's engine, languages, language detection, VAD requirement, streaming, translation, prompts, timestamps and maximum input duration, and a loaded model's capabilities SHALL equal its metadata.
+
+#### Scenario: Probe and load agree
+
+- **WHEN** metadata is probed and then the same GGUF is loaded
+- **THEN** both reports are identical
+
+### Requirement: Support models run in-process
+
+VAD, speaker diarization and speaker identification SHALL run in the same server process on the same GGML runtime; the separate diarization sidecar and its IPC SHALL NOT remain.
+
+#### Scenario: Diarization without a sidecar
+
+- **WHEN** a transcription requests speakers
+- **THEN** diarization runs in-process and the packaged server has no `vibe-diarize-native` binary
+
+### Requirement: Backends and fallback
+
+The engine SHALL use the prebuilt Vulkan backend on Windows and Linux and Metal on macOS, SHALL run on CPU when no usable GPU is present, and SHALL keep the existing CPU fallback when a GPU load fails.
+
+#### Scenario: GPU available
+
+- **WHEN** a working GPU backend is present
+- **THEN** the device list exposes it and the model can load on it
+
+#### Scenario: No usable GPU
+
+- **WHEN** no Vulkan loader or Metal device is usable
+- **THEN** the server runs on CPU without a crash or a new runtime dependency
