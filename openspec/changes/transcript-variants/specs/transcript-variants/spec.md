@@ -68,3 +68,32 @@ On upgrade, transcripts whose source and capture date match SHALL become variant
 
 - **WHEN** the app opens with several transcripts of the same source
 - **THEN** the list shows one meeting with every transcript present as a variant
+
+### Requirement: A deletion either does what it promised or says why it could not
+
+Every delete action SHALL name exactly what it removes in its confirmation, SHALL report a named error and keep the row when the removal fails, and the app SHALL release its own holds on a meeting's files (the player and any excerpt playback) before deleting, so its own playback cannot block the deletion. Deleting the meeting that is currently open SHALL close its view.
+
+#### Scenario: Deleting one variant
+
+- **WHEN** the user picks the row action that the dialog names as deleting one transcript variant
+- **THEN** only that variant disappears and the meeting row stays
+
+#### Scenario: Deleting the meeting
+
+- **WHEN** the user picks the row action that the dialog names as deleting the meeting and its media
+- **THEN** the row disappears from the list
+
+#### Scenario: The removal fails
+
+- **WHEN** a file inside the meeting folder cannot be removed
+- **THEN** a visible error names the failure and the row stays, and the user can retry
+
+#### Scenario: Deleting right after listening
+
+- **WHEN** the user deletes a meeting whose audio or excerpt was playing
+- **THEN** playback stops first and the deletion succeeds
+
+#### Scenario: Deleting the open meeting
+
+- **WHEN** the deleted meeting is the one shown in the session
+- **THEN** the session returns to the empty state instead of a view whose media is gone

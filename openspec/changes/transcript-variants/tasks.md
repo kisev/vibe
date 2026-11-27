@@ -29,3 +29,11 @@
 - [x] 5.2 Docs: what a meeting is, what a variant is, how to re-run and compare, and what deletion removes.
 - [x] 5.3 Acceptance: one meeting row, a second transcription as a variant, a comparison, and speaker naming in each variant.
 - [x] 5.4 Deleting a transcription keeps the meeting: folder, audio, tracks and video stay, and the last deletion leaves a recording ready to transcribe.
+
+## 6. Deletion reliability and feedback
+
+- [ ] 6.1 Check every delete call's result (the row menu, the in-view variant delete, and delete-all) and surface a named error toast when a removal fails, keeping the row; verify component and store tests cover the failed path
+- [ ] 6.2 Release the app's own holds before deleting: stop the player-bar audio element and any excerpt playback for that meeting, then retry the removal once; verify deleting right after listening succeeds and a store test covers the locked-file path
+- [ ] 6.3 Split the row menu's delete into the two actions the dialogs promise — delete one transcript variant (the meeting row stays) and delete the meeting with its media (the row goes) — with localized confirmations naming exactly what is removed; verify the sidebar tests and the dialog copy in every locale
+- [ ] 6.4 Close the open meeting's session view when its meeting is deleted; verify the session returns to the empty state with no playback references left
+- [ ] 6.5 Update `docs/how-to/work-with-meeting-variants.md` with the two delete actions and the failure behavior; verify the documented flows run as written

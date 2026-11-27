@@ -12,6 +12,7 @@ Re-transcribing a recording creates another row in the left menu. The meeting is
 - Two variants can be compared: aligned by time, with the differing segments marked, both readable side by side.
 - Speaker profiles and names are handled per variant from the same pane, so a run's speakers can be named, confirmed or corrected without leaving the meeting.
 - Existing duplicate rows for the same source are migrated into one meeting with its variants.
+- A deletion either does what its dialog promised or says why it could not: the row menu separates deleting one transcript variant from deleting the whole meeting with its media, a failed removal (a locked file) surfaces a named error and keeps the row, the app releases its own playback holds before deleting, and deleting the open meeting closes its view.
 
 ## Capabilities
 
