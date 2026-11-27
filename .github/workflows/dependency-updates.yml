@@ -38,13 +38,14 @@ jobs:
                   fi
 
             - name: Renovate
-              # v41.0.22, pinned to a commit SHA: this job runs on a schedule with
-              # a PAT and no reviewer sees the code it downloads.
-              uses: renovatebot/github-action@8ac70de2fe55752c573155866e30735411e3b61c # v41.0.22
+              # v48.0.0, pinned to a commit SHA: this job runs on a schedule with
+              # a PAT and no reviewer sees the code it downloads. v48 defaults
+              # to the Renovate 45 line, which the image's Node 24 satisfies.
+              uses: renovatebot/github-action@1376d90bcd3a4d4e7393ae762eea56ac684aee38 # v48.0.0
               with:
                   token: ${{ secrets.RENOVATE_TOKEN }}
                   # Same version as mise.toml, so a local dry run matches this run.
-                  renovate-version: 44.234.1
+                  renovate-version: 45.1.1
               env:
                   RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
                   RENOVATE_CONFIG_FILE: renovate.json
