@@ -64,3 +64,35 @@ Clients SHALL NOT send or present options that the reported capabilities mark un
 
 - **WHEN** a model reports translation or prompt support as off
 - **THEN** those options are neither sent with a request nor shown as active
+
+## ADDED Requirements
+
+### Requirement: Retired ASR selections migrate to a curated successor
+
+The app SHALL, at startup, revalidate the persisted ASR selection: when the
+file is present but the engine rejects its architecture as retired, the app
+SHALL offer the curated successor exactly once — GigaAM v3 to GigaAM v4
+RNN-T, every other retired family to the locale default — switch the
+selection on success while leaving the superseded file on disk, and disable
+the selection with a visible notice when the offer is declined or fails. The
+migration SHALL be idempotent.
+
+#### Scenario: A retired GigaAM v3 selection
+
+- **WHEN** the app starts with GigaAM v3 selected and the native engine rejects the file by name
+- **THEN** the app offers the GigaAM v4 RNN-T download exactly once and switches the selection on success
+
+#### Scenario: A retired Whisper selection
+
+- **WHEN** the app starts with a Whisper model selected and the engine rejects the file by name
+- **THEN** the app offers the locale-default curated model exactly once
+
+#### Scenario: The offer is declined
+
+- **WHEN** the successor download is declined or fails
+- **THEN** the selection is disabled with a visible notice naming the reason
+
+#### Scenario: Nothing to migrate
+
+- **WHEN** the app starts with a curated model selected or no selection at all
+- **THEN** no dialog appears and no files change

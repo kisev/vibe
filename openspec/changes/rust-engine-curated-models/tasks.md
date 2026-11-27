@@ -4,81 +4,87 @@
 
 - [ ] 1.1 Land the `dependency-refresh` change first and verify `task verify` plus the five-platform CI on that tree before starting the engine work
 
-## 2. Shared asr-core
+## 2. Native host restore
 
-- [ ] 2.1 Create `server/crates/asr-core` with the shared infrastructure: GGUF metadata and weight loading, the GGML runtime/backend/device layer, tensor and graph helpers, mel/fbank primitives, SentencePiece and char tokenizers, RNN-T/TDT/CTC greedy decoders, segment/timestamp helpers, streaming-state traits and the common `Model`/`Session`/`Stream` traits
-- [ ] 2.2 Move the common implementations out of the dormant `gigaam-rs`, `parakeet-rs` and `nemotron-rs` and delete the duplicates; verify `asr-core` owns the loader, runtime, tokenizer, decoder and segment modules
-- [ ] 2.3 Make the family crates depend on `asr-core` and keep only their encoder, head, config and language-conditioning code; verify each family crate has no copied runtime/tokenizer/loader module
-- [ ] 2.4 Verify `engine.rs` routes through the common traits with no family-specific duplicate logic; verify `asr-core` unit tests and the family smoke tests
-- [ ] 2.5 Document the boundary in the design and verify the dependency graph shows one shared core and no duplicate infrastructure
+- [ ] 2.1 Restore the native engine host from `d46a6f95` and replace the `transcribe_cpp` types in `engine.rs`, `engine_tests.rs` and `diarization.rs`; verify the server builds without `transcribe-cpp`, cmake or a C++ compiler
+- [ ] 2.2 Wire `ggml-rs-sys` and the prebuilt CPU/Vulkan/Metal archives as the only native binding; verify CPU, Vulkan and Metal loads and the CPU fallback on a GPU failure
+- [ ] 2.3 Prove the host with a vertical slice before any core work: one dormant family crate — `parakeet-rs` on a Parakeet TDT v3 GGUF — loads, transcribes a fixture and reports devices end-to-end; verify the green run exists before the `asr-core` extraction starts
+- [ ] 2.4 Make `nemotron-diarize-rs` run in-process and delete `vibe-diarize-native`, its IPC, `externalBin` entries, build task and workflow steps; verify diarization produces the same speaker turns without the sidecar
 
-## 3. Native host and support models
+## 3. Shared asr-core
 
-- [ ] 3.1 Restore the native engine host from `d46a6f95` and replace the `transcribe_cpp` types in `engine.rs`, `engine_tests.rs` and `diarization.rs`; verify the server builds without `transcribe-cpp`, cmake or a C++ compiler
-- [ ] 3.2 Wire `ggml-rs-sys` and the prebuilt CPU/Vulkan/Metal archives as the only native binding; verify CPU, Vulkan and Metal loads and the CPU fallback on a GPU failure
-- [ ] 3.3 Make `nemotron-diarize-rs` run in-process and delete `vibe-diarize-native`, its IPC, `externalBin` entries, build task and workflow steps; verify diarization produces the same speaker turns without the sidecar
-- [ ] 3.4 Update Silero to v6.3 on `vad-rs` and verify its segment decisions on the existing audio fixtures
-- [ ] 3.5 Add `marblenet-rs` for `nvidia/Frame_VAD_Multilingual_MarbleNet_v2.0`, convert the model to GGUF, and verify its speech/silence decisions match the reference on the fixtures
-- [ ] 3.6 Use Nemotron-3 frame probabilities as the third VAD choice, with Nemotron-3 as the default; verify all three VAD choices produce deterministic chunk plans
-- [ ] 3.7 Add `titanet-rs` for `kisev/nvidia-titanet-large-speaker-embedding-gguf@388c45b` and verify embeddings and Russian speaker checks against the user's working setup
-- [ ] 3.8 Expose support-model selection in the engine API and catalog; verify VAD, SD and SID choices survive a restart and appear in model metadata
+- [ ] 3.1 Create `server/crates/asr-core` with the shared infrastructure: GGUF metadata and weight loading, the GGML runtime/backend/device layer, tensor and graph helpers, mel/fbank primitives, SentencePiece and char tokenizers, RNN-T/TDT/CTC greedy decoders, segment/timestamp helpers, streaming-state traits and the common `Model`/`Session`/`Stream` traits
+- [ ] 3.2 Move the common implementations out of the running `parakeet-rs` and `nemotron-rs` and delete the duplicates; verify `asr-core` owns the loader, runtime, tokenizer, decoder and segment modules
+- [ ] 3.3 Make the family crates depend on `asr-core` and keep only their encoder, head, config and language-conditioning code; verify each family crate has no copied runtime/tokenizer/loader module
+- [ ] 3.4 Verify `engine.rs` routes through the common traits with no family-specific duplicate logic; verify `asr-core` unit tests and the family smoke tests
+- [ ] 3.5 Document the boundary in the design and verify the dependency graph shows one shared core and no duplicate infrastructure
 
-## 4. GigaAM v4 batch
+## 4. Support models
 
-- [ ] 4.1 Extend the GigaAM GGUF schema for Zapformer v4 and write the converter for `ai-sage/GigaAM-v4` at the pinned revision; verify the F32 GGUF loads and both heads/tokenizers are present
-- [ ] 4.2 Implement the Zapformer frontend (causal ConvNeXt, 64-band mel, downsampling) and verify the pre-encode output against the PyTorch reference dump
-- [ ] 4.3 Implement the Zapformer encoder (RMSNorm, orthogonal linear, RoPE, windowed attention, convolution, dual-mode chunks) and verify every stage against the reference
-- [ ] 4.4 Implement the dual RNN-T heads and both tokenizers, decode the e2e head, and verify Russian and English transcripts against the reference
-- [ ] 4.5 Measure the full-context window, write it into the GGUF metadata, and verify long-file batch runs stay inside it; verify v3 and unsupported GigaAM files fail by name
-- [ ] 4.6 Add the v4 RNN-T model to the gated engine and CLI suites and verify load, transcription, language rejection and metadata
-- [ ] 4.7 Convert `ai-sage/GigaAM-v4` revision `ctc`, implement the CTC head on `asr-core` decoding, and verify Russian and English transcripts against the reference
-- [ ] 4.8 Verify v4 CTC streaming and measure its RTF against RNN-T; verify RNN-T stays the quality default and both entries are selectable
+- [ ] 4.1 Update Silero to v6.3 on `vad-rs` and verify its segment decisions on the existing audio fixtures
+- [ ] 4.2 Add `marblenet-rs` for `nvidia/Frame_VAD_Multilingual_MarbleNet_v2.0`, convert the model to GGUF, and verify its speech/silence decisions match the reference on the fixtures
+- [ ] 4.3 Use Nemotron-3 frame probabilities as the third VAD choice, with Nemotron-3 as the default; verify all three VAD choices produce deterministic chunk plans
+- [ ] 4.4 Add `titanet-rs` for `kisev/nvidia-titanet-large-speaker-embedding-gguf@388c45b` and verify embeddings and Russian speaker checks against the user's working setup
+- [ ] 4.5 Expose support-model selection in the engine API and catalog; verify VAD, SD and SID choices survive a restart and appear in model metadata
 
-## 5. Multilingual v2 and streaming
+## 5. GigaAM v4 batch
 
-- [ ] 5.1 Extend the converter for `ai-sage/GigaAM-Multilingual-v2` and verify the F32 GGUF with both heads and both tokenizers
-- [ ] 5.2 Implement language conditioning (32-slot embedding, FiLM every fourth layer, late-fusion MLP, `auto` slot) and verify conditioned outputs against the reference for Russian, English and `auto`
-- [ ] 5.3 Verify all 21 languages on representative clips and record WER next to the published reference
-- [ ] 5.4 Implement the 160/320/640 ms streaming state and verify committed text against the PyTorch streaming reference at each setting
-- [ ] 5.5 Wire the GigaAM stream into `transcribe_stream` and verify incremental segments for v4 and Multilingual v2, plus the batch/stream final-flush agreement
+- [ ] 5.1 Restore `gigaam-rs` from `f6a5f0c9^` onto `asr-core`, keeping the Conformer code as the porting reference; verify a v3 GGUF fails with the named unsupported-generation error and the crate carries no private loader, runtime or tokenizer copy
+- [ ] 5.2 Extend the GigaAM GGUF schema for Zapformer v4 and write the converter for `ai-sage/GigaAM-v4` at the pinned revision; verify the F32 GGUF loads and both heads/tokenizers are present
+- [ ] 5.3 Implement the Zapformer frontend (causal ConvNeXt, 64-band mel, downsampling) and verify the pre-encode output against the PyTorch reference dump
+- [ ] 5.4 Implement the Zapformer encoder (RMSNorm, orthogonal linear, RoPE, windowed attention, convolution, dual-mode chunks) and verify every stage against the reference
+- [ ] 5.5 Implement the dual RNN-T heads and both tokenizers, decode the e2e head, and verify Russian and English transcripts against the reference
+- [ ] 5.6 Measure the full-context window, write it into the GGUF metadata, and verify long-file batch runs stay inside it; verify v3 and unsupported GigaAM files fail by name
+- [ ] 5.7 Add the v4 RNN-T model to the gated engine and CLI suites and verify load, transcription, language rejection and metadata
+- [ ] 5.8 Convert `ai-sage/GigaAM-v4` revision `ctc`, implement the CTC head on `asr-core` decoding, and verify Russian and English transcripts against the reference
+- [ ] 5.9 Verify v4 CTC streaming and measure its RTF against RNN-T; verify RNN-T stays the quality default and both entries are selectable
 
-## 6. Parakeet Ultra and Nemotron ASR
+## 6. Multilingual v2 and streaming
 
-- [ ] 6.1 Refactor the `parakeet-rs` TDT path onto `asr-core` and verify it loads the official Parakeet TDT v3 GGUF as the reference baseline
-- [ ] 6.2 Convert `moondream/parakeet-ultra` to GGUF and verify the F32 model loads with 25 languages, language detection and timestamps
-- [ ] 6.3 Verify Ultra against TDT v3 on FLEURS and the internal fixtures, including Russian, and record the WER delta
-- [ ] 6.4 Measure the batch window and long-form behavior, write `max_audio_ms`, and verify long files stay inside it
-- [ ] 6.5 Add Ultra to the gated engine and CLI suites and verify batch transcription, language rejection, metadata and the single end-of-run result for a streaming request
-- [ ] 6.6 Verify the catalog exposes only Ultra in the Parakeet family and rejects TDT v3 and the other retired Parakeet variants by name
-- [ ] 6.7 Refactor `nemotron-rs` onto `asr-core`, add the unified offline path and language prompting, and verify `nvidia/nemotron-labs-unified-asr-0.6b` loads and transcribes all 25 languages
-- [ ] 6.8 Add the Nemotron 3.5 streaming path and verify `nvidia/nemotron-3.5-asr-streaming-0.6b` transcribes all 32 languages
-- [ ] 6.9 Verify Nemotron Unified streaming at 160 ms and its batch mode against the reference; measure RTF and memory
-- [ ] 6.10 Verify Nemotron 3.5 streaming against the reference, including a CJK, Arabic and Turkic clip, and its final-flush agreement
-- [ ] 6.11 Measure and write each Nemotron model's batch window; verify long files stay inside it
-- [ ] 6.12 Add both Nemotron models to the gated engine and CLI suites and verify load, transcription, language detection, language rejection and metadata
+- [ ] 6.1 Extend the converter for `ai-sage/GigaAM-Multilingual-v2` and verify the F32 GGUF with both heads and both tokenizers
+- [ ] 6.2 Implement language conditioning (32-slot embedding, FiLM every fourth layer, late-fusion MLP, `auto` slot) and verify conditioned outputs against the reference for Russian, English and `auto`
+- [ ] 6.3 Verify all 21 languages on representative clips and record WER next to the published reference
+- [ ] 6.4 Implement the 160/320/640 ms streaming state and verify committed text against the PyTorch streaming reference at each setting
+- [ ] 6.5 Wire the GigaAM stream into `transcribe_stream` and verify incremental segments for v4 and Multilingual v2, plus the batch/stream final-flush agreement
 
-## 7. Conversion and publication
+## 7. Parakeet Ultra and Nemotron ASR
 
-- [ ] 7.1 Add the conversion and quantization path for F16, Q8_0, Q6_K, Q5_K_M and Q4_K_M; verify every preset loads and stays within the agreed WER delta
-- [ ] 7.2 Publish GigaAM v4 RNN-T/CTC, Multilingual v2, Parakeet Ultra, both Nemotron ASR models and MarbleNet under `kisev` with pinned revisions, sizes, SHA-256, licenses and NOTICE files; verify the download URLs resolve
-- [ ] 7.3 Mirror Nemotron-3 diarization to `kisev` and verify the existing catalog link moves to the mirror
-- [ ] 7.4 Record WER and RTF for all six ASR models and the VAD choices; verify the published claims match the measurements
+- [ ] 7.1 Verify the on-core `parakeet-rs` TDT path loads the official Parakeet TDT v3 GGUF and reproduces its reference transcript as the Ultra baseline; the refactor itself landed with the core extraction
+- [ ] 7.2 Convert `moondream/parakeet-ultra` to GGUF and verify the F32 model loads with 25 languages, language detection and timestamps
+- [ ] 7.3 Verify Ultra against TDT v3 on FLEURS and the internal fixtures, including Russian, and record the WER delta
+- [ ] 7.4 Measure the batch window and long-form behavior, write `max_audio_ms`, and verify long files stay inside it
+- [ ] 7.5 Add Ultra to the gated engine and CLI suites and verify batch transcription, language rejection, metadata and the single end-of-run result for a streaming request
+- [ ] 7.6 Verify the catalog exposes only Ultra in the Parakeet family and rejects TDT v3 and the other retired Parakeet variants by name
+- [ ] 7.7 Refactor `nemotron-rs` onto `asr-core`, add the unified offline path and language prompting, and verify `nvidia/nemotron-labs-unified-asr-0.6b` loads and transcribes all 25 languages
+- [ ] 7.8 Add the Nemotron 3.5 streaming path and verify `nvidia/nemotron-3.5-asr-streaming-0.6b` transcribes all 32 languages
+- [ ] 7.9 Verify Nemotron Unified streaming at 160 ms and its batch mode against the reference; measure RTF and memory
+- [ ] 7.10 Verify Nemotron 3.5 streaming against the reference, including a CJK, Arabic and Turkic clip, and its final-flush agreement
+- [ ] 7.11 Measure and write each Nemotron model's batch window; verify long files stay inside it
+- [ ] 7.12 Add both Nemotron models to the gated engine and CLI suites and verify load, transcription, language detection, language rejection and metadata
 
-## 8. Catalog, desktop and docs
+## 8. Conversion and publication
 
-- [ ] 8.1 Filter the ASR catalog to the three GigaAM entries, Parakeet Ultra and the two Nemotron models while keeping the catalog, selection, quants, providers, comparison lab and custom URLs; verify the desktop tests and that no other ASR entry is selectable
-- [ ] 8.2 Add the three VAD choices, Nemotron SD and TitaNet SID to the catalog and settings, with Nemotron-3 as VAD default; verify the component tests and persisted selections
-- [ ] 8.3 Point the default model selection at the system locale (ru/en → GigaAM v4 RNN-T with CTC as the fast option, CIS/Caucasus → Multilingual v2, other European batch → Parakeet Ultra, European streaming → Nemotron Unified, CJK/Arabic/Turkish/Vietnamese → Nemotron 3.5) and verify first-run downloads, VAD download and model switching
-- [ ] 8.4 Update the model docs generator and translations for the curated catalog; verify `task docs:models:check`, the i18n audit and the generated pages
-- [ ] 8.5 Verify the model comparison lab and custom URL flows still work with the curated set and that an unsupported download fails with the named error
+- [ ] 8.1 Add the conversion and quantization path for F16, Q8_0, Q6_K, Q5_K_M and Q4_K_M; verify every preset loads and stays within the agreed WER delta
+- [ ] 8.2 Publish GigaAM v4 RNN-T/CTC, Multilingual v2, Parakeet Ultra, both Nemotron ASR models and MarbleNet under `kisev` with pinned revisions, sizes, SHA-256, licenses and NOTICE files; verify the download URLs resolve
+- [ ] 8.3 Mirror Nemotron-3 diarization to `kisev` and verify the existing catalog link moves to the mirror
+- [ ] 8.4 Record WER and RTF for all six ASR models and the VAD choices; verify the published claims match the measurements
 
-## 9. Removal and release
+## 9. Catalog, desktop and docs
 
-- [ ] 9.1 Remove `transcribe.cpp` from the workspace, lockfile, workflows, release packaging, docs and plans; verify no cmake or C++ engine step remains
-- [ ] 9.2 Remove `whisper-rs` and its tests from the workspace, keep `parakeet-rs` for Ultra and `nemotron-rs` for the two Nemotron models, and keep only the crates the new engine uses; verify the server clippy and test suites
-- [ ] 9.3 Bundle ffmpeg 9.1 on Linux and verify the packaged app finds and runs it; update the macOS Intel/arm and Windows pins to 9.1
-- [ ] 9.4 Bump the server version to the next minor, publish the release, move `.server-version` after all assets exist, and rebuild the app pin
-- [ ] 9.5 Run `task verify`, the gated model suite and the five-platform dev build; verify the manual desktop path for Russian, English, `auto`, GigaAM v4 RNN-T/CTC, Parakeet Ultra, both Nemotron models, VAD choices, diarization and TitaNet
+- [ ] 9.1 Filter the ASR catalog to the three GigaAM entries, Parakeet Ultra and the two Nemotron models while keeping the catalog, selection, quants, providers, comparison lab and custom URLs; verify the desktop tests and that no other ASR entry is selectable
+- [ ] 9.2 Add the three VAD choices, Nemotron SD and TitaNet SID to the catalog and settings, with Nemotron-3 as VAD default; verify the component tests and persisted selections
+- [ ] 9.3 Point the default model selection at the system locale (ru/en → GigaAM v4 RNN-T with CTC as the fast option, CIS/Caucasus → Multilingual v2, other European batch → Parakeet Ultra, European streaming → Nemotron Unified, CJK/Arabic/Turkish/Vietnamese → Nemotron 3.5) and verify first-run downloads, VAD download and model switching
+- [ ] 9.4 Update the model docs generator and translations for the curated catalog; verify `task docs:models:check`, the i18n audit and the generated pages
+- [ ] 9.5 Verify the model comparison lab and custom URL flows still work with the curated set and that an unsupported download fails with the named error
+- [ ] 9.6 Extend the enhancement-model startup migration to the ASR selection: when the engine rejects the selected file by name as retired, offer the curated successor exactly once (GigaAM v3 to v4 RNN-T, every other retired family to the locale default from 9.3), switch the selection on success while leaving the superseded file on disk, and disable the selection with a visible notice on decline or failure; verify the accept, decline and idempotent-restart paths
+
+## 10. Removal and release
+
+- [ ] 10.1 Remove `transcribe.cpp` from the workspace, lockfile, workflows, release packaging, docs and plans; verify no cmake or C++ engine step remains
+- [ ] 10.2 Remove `whisper-rs` and its tests from the workspace, keep `parakeet-rs` for Ultra and `nemotron-rs` for the two Nemotron models, and keep only the crates the new engine uses; verify the server clippy and test suites
+- [ ] 10.3 Bundle ffmpeg 9.1 on Linux and verify the packaged app finds and runs it; update the macOS Intel/arm and Windows pins to 9.1
+- [ ] 10.4 Bump the server version to the next minor, publish the release, move `.server-version` after all assets exist, and rebuild the app pin
+- [ ] 10.5 Run `task verify`, the gated model suite and the five-platform dev build; verify the manual desktop path for Russian, English, `auto`, GigaAM v4 RNN-T/CTC, Parakeet Ultra, both Nemotron models, VAD choices, diarization and TitaNet
 
 ## Workflow follow-up
 

@@ -57,7 +57,11 @@ See `proposal.md` for the motivation. The constraints that shape this design:
 - **Restore the native host instead of inventing one.** `engine.rs` returns to
   the `d46a6f95` shape, adapted to the current server API. The engine enum has
   the two GigaAM models, Parakeet Ultra, the two Nemotron models and a
-  support-model bundle; no `transcribe_cpp` types remain.
+  support-model bundle; no `transcribe_cpp` types remain. The host lands before
+  any shared core exists: it first routes the dormant `parakeet-rs` and
+  `nemotron-rs` crates, and a vertical slice — the host transcribing a TDT v3
+  GGUF through `parakeet-rs` — proves the prebuilt GGML path end-to-end before
+  the `asr-core` extraction starts.
 - **Link the prebuilt GGML.** `ggml-rs-sys` becomes the only native binding;
   CPU, Vulkan and Metal archives come from the existing `libs:fetch` supply
   chain. The build no longer needs cmake or a C++ compiler. Bindings may be
@@ -108,6 +112,13 @@ See `proposal.md` for the motivation. The constraints that shape this design:
 - **The catalog stays, the data is owned here.** New GGUFs and the Nemotron
   mirror live under `kisev` with exact revisions, sizes and hashes. The provider
   map adds `kisev`; existing `vibe-app` links move where the artifact moves.
+- **Retired selections migrate, not just fail.** The existing
+  enhancement-model startup migration covers the ASR selection: when the
+  engine rejects the selected file by name, the app offers the curated
+  successor exactly once (GigaAM v3 to v4 RNN-T, every other retired family to
+  the locale default), switches on success and leaves the superseded file on
+  disk; a declined or failed offer disables the selection with a visible
+  notice.
 - **ffmpeg 9.1 is bundled everywhere.** evermeet for macOS Intel, osxexperts
   for macOS arm, gyan for Windows, a pinned Linux build for Linux.
 - **Cache schema bumps once.** The engine identity and support-model selection
@@ -118,6 +129,12 @@ See `proposal.md` for the motivation. The constraints that shape this design:
 
 ## Risks / Trade-offs
 
+- [The cutover is atomic] → two GGML builds cannot link into one binary, so
+  the native engine and `transcribe.cpp` never coexist in a release. The
+  change lands on `dev` commit by commit, but no server release, no
+  `.server-version` bump and no app pin move until every curated ASR model,
+  the three VAD choices, the diarizer and TitaNet pass their gated suites on
+  `task verify`; intermediate states ship as dev builds only.
 - [Zapformer on Rust is the project] → staged parity against the official
   PyTorch model at F32, then the quant matrix; no catalog entry before parity.
 - [MarbleNet/TitaNet/Silero v6.3 ports are new code] → implement them behind
@@ -135,7 +152,10 @@ See `proposal.md` for the motivation. The constraints that shape this design:
   infrastructure only; encoder and head graphs stay family-owned, and the
   dependency graph is reviewed for duplicate modules.
 - [Old installed ASR files stop loading] → the native loader names the
-  unsupported model and points at the catalog; old files are not deleted.
+  unsupported model and points at the catalog, and the existing
+  enhancement-model startup migration offers the curated successor exactly
+  once (GigaAM v3 to v4 RNN-T, every other retired family to the locale
+  default) while leaving the superseded file on disk.
 - [TitaNet is English-trained] → the user already validates it on Russian;
   keep it as the SID model and record the checks.
 - [License obligations] → ship the NVIDIA Open Model License and NOTICE for
@@ -146,17 +166,21 @@ See `proposal.md` for the motivation. The constraints that shape this design:
 ## Migration Plan
 
 1. Land `dependency-refresh` first.
-1. Extract `asr-core` from the dormant crates and remove the duplicated
-   infrastructure before any family work.
-1. Restore the native host and prove the in-process GGML path with the support
-   models and TitaNet; no `transcribe.cpp` in the build.
+1. Restore the native host and prove the stack with a vertical slice — the
+   host transcribing a TDT v3 GGUF through `parakeet-rs` — plus in-process
+   diarization; no `transcribe.cpp` in the build.
+1. Extract `asr-core` from the now-running crates, delete the duplicated
+   infrastructure, and land the support models on the core.
 1. Port GigaAM v4 RNN-T batch, then v4 CTC, then Multilingual v2, then
    streaming; bring Parakeet Ultra through `parakeet-rs`; bring the two
    Nemotron models through a refactored `nemotron-rs`.
 1. Publish the GGUFs under `kisev` and switch the catalog to the six ASR
-   entries plus the three VAD choices, Nemotron SD and TitaNet SID.
-1. Remove `transcribe.cpp`, the old ASR crates and the diarization sidecar;
-   release the server and update the app pin.
+   entries plus the three VAD choices, Nemotron SD and TitaNet SID; the
+   startup migration offers a curated successor to a retired selection.
+1. Remove `transcribe.cpp`, the old ASR crates and the diarization sidecar.
+   The release gate is `task verify` with every curated and support model's
+   gated suite green — only then the server release, `.server-version` and
+   the app pin.
 1. Rollback is the previous server release and the previous catalog data; old
    model files remain on disk.
 
