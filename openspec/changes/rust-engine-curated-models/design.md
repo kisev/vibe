@@ -35,7 +35,7 @@ See `proposal.md` for the motivation. The constraints that shape this design:
 **Goals:**
 
 - One native Rust engine and one GGML runtime in the server.
-- Five curated ASR models, three VAD choices, one SD model and one SID model,
+- Six curated ASR models, three VAD choices, one SD model and one SID model,
   all data-driven through the catalog.
 - No C++ engine, no cmake, no fork and no diarization sidecar.
 - The dependency refresh lands first; this change starts from it.
@@ -43,7 +43,9 @@ See `proposal.md` for the motivation. The constraints that shape this design:
 **Non-Goals:**
 
 - Supporting Whisper, Parakeet TDT v3 or the other Parakeet variants, other
-  Nemotron ASR variants, Qwen3, GigaAM v3/CTC or any other ASR family.
+  Nemotron ASR variants, GigaAM v3 or any other ASR family.
+- Adding Qwen3-ASR speech-LLMs or general audio LLMs such as GigaChat Audio
+  and Omni; they are research only and do not ship.
 - Translation, word timestamps or a separate language-identification model.
 - Removing catalog features the user did not approve removing.
 - Reworking the desktop flows beyond model data and capability-driven gating.
@@ -60,14 +62,19 @@ See `proposal.md` for the motivation. The constraints that shape this design:
   committed to remove the libclang build dependency later.
 - **ASR is a curated allowlist over the catalog.** The catalog UI, providers,
   quants, comparison and custom URLs stay; the ASR list is filtered to
-  `gigaam-v4-rnnt`, `gigaam-multilingual-v2-rnnt`, `parakeet-ultra`,
-  `nemotron-labs-unified-asr-0.6b` and `nemotron-3.5-asr-streaming-0.6b`. The
-  vendored upstream catalog may remain as a data source for support entries,
-  but it is not an ASR source.
+  `gigaam-v4-rnnt`, `gigaam-v4-ctc`, `gigaam-multilingual-v2-rnnt`,
+  `parakeet-ultra`, `nemotron-labs-unified-asr-0.6b` and
+  `nemotron-3.5-asr-streaming-0.6b`. The vendored upstream catalog may remain
+  as a data source for support entries, but it is not an ASR source.
 - **GigaAM v4/MLv2 are one crate.** `gigaam-rs` keeps the Conformer code only as
   a reference during the port; the shipped engine implements the Zapformer
-  frontend, encoder, dual RNN-T heads, paired tokenizers, language conditioning
-  and streaming state. v3 GGUFs fail with a named unsupported-generation error.
+  frontend, encoder, RNN-T and CTC heads, paired tokenizers, language
+  conditioning and streaming state. v3 GGUFs fail with a named
+  unsupported-generation error.
+- **GigaAM v4 CTC is the fast tier.** It is a separate checkpoint and decoder,
+  not a duplicate: it trades WER for lower decoding latency while keeping the
+  same languages and streaming support. RNN-T stays the quality default; both
+  are catalog entries.
 - **Parakeet Ultra reuses `parakeet-rs`.** Ultra is a TDT model with the same
   tokenizer and shape as TDT v3, so the dormant `parakeet-rs` path returns with
   a converter and the Ultra GGUF instead of a new implementation. It is
@@ -127,10 +134,10 @@ See `proposal.md` for the motivation. The constraints that shape this design:
 1. Land `dependency-refresh` first.
 1. Restore the native host and prove the in-process GGML path with the support
    models and TitaNet; no `transcribe.cpp` in the build.
-1. Port GigaAM v4 RNN-T batch, then Multilingual v2, then streaming; bring
-   Parakeet Ultra through `parakeet-rs`; bring the two Nemotron models through
-   a refactored `nemotron-rs`.
-1. Publish the GGUFs under `kisev` and switch the catalog to the five ASR
+1. Port GigaAM v4 RNN-T batch, then v4 CTC, then Multilingual v2, then
+   streaming; bring Parakeet Ultra through `parakeet-rs`; bring the two
+   Nemotron models through a refactored `nemotron-rs`.
+1. Publish the GGUFs under `kisev` and switch the catalog to the six ASR
    entries plus the three VAD choices, Nemotron SD and TitaNet SID.
 1. Remove `transcribe.cpp`, the old ASR crates and the diarization sidecar;
    release the server and update the app pin.

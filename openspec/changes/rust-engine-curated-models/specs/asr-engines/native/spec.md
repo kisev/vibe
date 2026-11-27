@@ -22,11 +22,16 @@ The server SHALL run ASR inference through a native Rust engine linked to the pr
 
 ### Requirement: Supported ASR models
 
-The engine SHALL load GigaAM v4 RNN-T, GigaAM Multilingual v2 RNN-T, Parakeet Ultra, Nemotron Labs Unified ASR 0.6B and Nemotron 3.5 ASR Streaming 0.6B GGUFs and SHALL reject any other ASR architecture by name instead of decoding it.
+The engine SHALL load GigaAM v4 RNN-T, GigaAM v4 CTC, GigaAM Multilingual v2 RNN-T, Parakeet Ultra, Nemotron Labs Unified ASR 0.6B and Nemotron 3.5 ASR Streaming 0.6B GGUFs and SHALL reject any other ASR architecture by name instead of decoding it.
 
 #### Scenario: GigaAM v4 loads
 
 - **WHEN** a GigaAM v4 RNN-T GGUF is loaded
+- **THEN** the model loads and transcribes
+
+#### Scenario: GigaAM v4 CTC loads
+
+- **WHEN** a GigaAM v4 CTC GGUF is loaded
 - **THEN** the model loads and transcribes
 
 #### Scenario: Multilingual v2 loads

@@ -46,6 +46,11 @@ The system MUST NOT send a model more than its declared maximum input duration. 
 - **WHEN** a GigaAM v4 model processes a 40-minute recording with the default setting
 - **THEN** every model input is at most that model's declared window
 
+#### Scenario: GigaAM v4 CTC bound
+
+- **WHEN** GigaAM v4 CTC processes a 40-minute recording with the default setting
+- **THEN** every model input is at most that model's declared window
+
 #### Scenario: Multilingual v2 bound
 
 - **WHEN** a GigaAM Multilingual v2 model processes a 40-minute recording with the default setting

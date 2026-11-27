@@ -22,7 +22,9 @@
 - [ ] 3.3 Implement the Zapformer encoder (RMSNorm, orthogonal linear, RoPE, windowed attention, convolution, dual-mode chunks) and verify every stage against the reference
 - [ ] 3.4 Implement the dual RNN-T heads and both tokenizers, decode the e2e head, and verify Russian and English transcripts against the reference
 - [ ] 3.5 Measure the full-context window, write it into the GGUF metadata, and verify long-file batch runs stay inside it; verify v3 and unsupported GigaAM files fail by name
-- [ ] 3.6 Add the v4 model to the gated engine and CLI suites and verify load, transcription, language rejection and metadata
+- [ ] 3.6 Add the v4 RNN-T model to the gated engine and CLI suites and verify load, transcription, language rejection and metadata
+- [ ] 3.7 Convert `ai-sage/GigaAM-v4` revision `ctc`, implement the CTC head, and verify Russian and English transcripts against the reference
+- [ ] 3.8 Verify v4 CTC streaming and measure its RTF against RNN-T; verify RNN-T stays the quality default and both entries are selectable
 
 ## 4. Multilingual v2 and streaming
 
@@ -50,15 +52,15 @@
 ## 6. Conversion and publication
 
 - [ ] 6.1 Add the conversion and quantization path for F16, Q8_0, Q6_K, Q5_K_M and Q4_K_M; verify every preset loads and stays within the agreed WER delta
-- [ ] 6.2 Publish GigaAM v4, Multilingual v2, Parakeet Ultra, both Nemotron ASR models and MarbleNet under `kisev` with pinned revisions, sizes, SHA-256, licenses and NOTICE files; verify the download URLs resolve
+- [ ] 6.2 Publish GigaAM v4 RNN-T/CTC, Multilingual v2, Parakeet Ultra, both Nemotron ASR models and MarbleNet under `kisev` with pinned revisions, sizes, SHA-256, licenses and NOTICE files; verify the download URLs resolve
 - [ ] 6.3 Mirror Nemotron-3 diarization to `kisev` and verify the existing catalog link moves to the mirror
-- [ ] 6.4 Record WER and RTF for all five ASR models and the VAD choices; verify the published claims match the measurements
+- [ ] 6.4 Record WER and RTF for all six ASR models and the VAD choices; verify the published claims match the measurements
 
 ## 7. Catalog, desktop and docs
 
-- [ ] 7.1 Filter the ASR catalog to the two GigaAM entries, Parakeet Ultra and the two Nemotron models while keeping the catalog, selection, quants, providers, comparison lab and custom URLs; verify the desktop tests and that no other ASR entry is selectable
+- [ ] 7.1 Filter the ASR catalog to the three GigaAM entries, Parakeet Ultra and the two Nemotron models while keeping the catalog, selection, quants, providers, comparison lab and custom URLs; verify the desktop tests and that no other ASR entry is selectable
 - [ ] 7.2 Add the three VAD choices, Nemotron SD and TitaNet SID to the catalog and settings, with Nemotron-3 as VAD default; verify the component tests and persisted selections
-- [ ] 7.3 Point the default model selection at the system locale (ru/en → GigaAM v4, CIS/Caucasus → Multilingual v2, other European batch → Parakeet Ultra, European streaming → Nemotron Unified, CJK/Arabic/Turkish/Vietnamese → Nemotron 3.5) and verify first-run downloads, VAD download and model switching
+- [ ] 7.3 Point the default model selection at the system locale (ru/en → GigaAM v4 RNN-T with CTC as the fast option, CIS/Caucasus → Multilingual v2, other European batch → Parakeet Ultra, European streaming → Nemotron Unified, CJK/Arabic/Turkish/Vietnamese → Nemotron 3.5) and verify first-run downloads, VAD download and model switching
 - [ ] 7.4 Update the model docs generator and translations for the curated catalog; verify `task docs:models:check`, the i18n audit and the generated pages
 - [ ] 7.5 Verify the model comparison lab and custom URL flows still work with the curated set and that an unsupported download fails with the named error
 
@@ -68,7 +70,7 @@
 - [ ] 8.2 Remove `whisper-rs` and its tests from the workspace, keep `parakeet-rs` for Ultra and `nemotron-rs` for the two Nemotron models, and keep only the crates the new engine uses; verify the server clippy and test suites
 - [ ] 8.3 Bundle ffmpeg 9.1 on Linux and verify the packaged app finds and runs it; update the macOS Intel/arm and Windows pins to 9.1
 - [ ] 8.4 Bump the server version to the next minor, publish the release, move `.server-version` after all assets exist, and rebuild the app pin
-- [ ] 8.5 Run `task verify`, the gated model suite and the five-platform dev build; verify the manual desktop path for Russian, English, `auto`, Parakeet Ultra, both Nemotron models, VAD choices, diarization and TitaNet
+- [ ] 8.5 Run `task verify`, the gated model suite and the five-platform dev build; verify the manual desktop path for Russian, English, `auto`, GigaAM v4 RNN-T/CTC, Parakeet Ultra, both Nemotron models, VAD choices, diarization and TitaNet
 
 ## Workflow follow-up
 

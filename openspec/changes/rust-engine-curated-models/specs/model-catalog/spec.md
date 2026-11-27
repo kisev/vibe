@@ -4,12 +4,12 @@
 
 ### Requirement: Curated ASR catalog
 
-The bundled ASR catalog SHALL list only GigaAM v4 RNN-T, GigaAM Multilingual v2 RNN-T, Parakeet Ultra, Nemotron Labs Unified ASR 0.6B and Nemotron 3.5 ASR Streaming 0.6B, and SHALL NOT list any other ASR family even when an upstream catalog package carries it.
+The bundled ASR catalog SHALL list only GigaAM v4 RNN-T, GigaAM v4 CTC, GigaAM Multilingual v2 RNN-T, Parakeet Ultra, Nemotron Labs Unified ASR 0.6B and Nemotron 3.5 ASR Streaming 0.6B, and SHALL NOT list any other ASR family even when an upstream catalog package carries it.
 
-#### Scenario: Five ASR entries
+#### Scenario: Six ASR entries
 
 - **WHEN** the models settings list is opened
-- **THEN** the ASR entries are GigaAM v4, GigaAM Multilingual v2, Parakeet Ultra and the two Nemotron models
+- **THEN** the ASR entries are GigaAM v4 RNN-T, GigaAM v4 CTC, GigaAM Multilingual v2, Parakeet Ultra and the two Nemotron models
 
 #### Scenario: Upstream catalog still carries other families
 
@@ -41,7 +41,7 @@ New and mirrored model files SHALL be pinned to the `kisev` Hugging Face account
 
 #### Scenario: New model download
 
-- **WHEN** a GigaAM v4, Multilingual v2, Parakeet Ultra, Nemotron ASR or MarbleNet file is downloaded
+- **WHEN** a GigaAM v4 RNN-T/CTC, Multilingual v2, Parakeet Ultra, Nemotron ASR or MarbleNet file is downloaded
 - **THEN** it comes from `kisev` at the pinned revision and passes the size and hash check
 
 #### Scenario: Nemotron mirror

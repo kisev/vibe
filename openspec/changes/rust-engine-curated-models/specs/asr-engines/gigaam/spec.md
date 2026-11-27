@@ -2,13 +2,13 @@
 
 ## Purpose
 
-Defines the two GigaAM models the app ships: their languages, formatted dual-head output, streaming behavior and per-model input windows.
+Defines the GigaAM models the app ships: their languages, RNN-T and CTC paths, formatted dual-head output, streaming behavior and per-model input windows.
 
 ## ADDED Requirements
 
 ### Requirement: GigaAM v4 languages
 
-The engine SHALL transcribe GigaAM v4 RNN-T for Russian and English only, and SHALL report those two languages with automatic language selection off.
+The engine SHALL transcribe GigaAM v4 RNN-T and GigaAM v4 CTC for Russian and English only, and SHALL report those two languages with automatic language selection off.
 
 #### Scenario: Russian
 
@@ -24,6 +24,25 @@ The engine SHALL transcribe GigaAM v4 RNN-T for Russian and English only, and SH
 
 - **WHEN** a request asks a GigaAM v4 model for a language other than Russian or English
 - **THEN** the request fails with `unsupported_language` before inference
+
+### Requirement: GigaAM v4 CTC fast tier
+
+GigaAM v4 CTC SHALL transcribe Russian and English with its CTC head, report streaming on, and be selectable alongside RNN-T as the lower-latency variant.
+
+#### Scenario: CTC transcription
+
+- **WHEN** a GigaAM v4 CTC model transcribes Russian or English audio
+- **THEN** the CTC head produces the transcript
+
+#### Scenario: CTC streaming
+
+- **WHEN** a GigaAM v4 CTC model receives audio through the streaming endpoint
+- **THEN** committed segments arrive before finalize
+
+#### Scenario: Both variants offered
+
+- **WHEN** the GigaAM v4 entries are listed
+- **THEN** RNN-T and CTC are both selectable, with RNN-T as the quality default
 
 ### Requirement: Multilingual v2 languages
 

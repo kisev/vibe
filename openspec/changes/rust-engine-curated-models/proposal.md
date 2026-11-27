@@ -13,13 +13,15 @@ the server to the architecture the original vibe project already used.
 
 - Replace `transcribe.cpp` with a native Rust engine over the prebuilt GGML
   libraries. No C++ sources, no cmake and no engine fork remain.
-- Curate ASR to five models: GigaAM v4 RNN-T (Russian and English), GigaAM
-  Multilingual v2 RNN-T (21 languages plus `auto`), Parakeet Ultra (25 European
-  languages, including Russian), Nemotron Labs Unified ASR 0.6B (25 European
-  languages, offline and 160 ms streaming) and Nemotron 3.5 ASR Streaming 0.6B
-  (32 languages, streaming). GigaAM v3, CTC, Whisper, Qwen3, Parakeet TDT v3,
-  the other Parakeet variants and every other ASR entry are removed from the
-  bundled catalog.
+- Curate ASR to six models: GigaAM v4 RNN-T (Russian and English, quality
+  default), GigaAM v4 CTC (Russian and English, fast tier), GigaAM
+  Multilingual v2 RNN-T (21 languages plus `auto`), Parakeet Ultra (25
+  European languages, including Russian), Nemotron Labs Unified ASR 0.6B (25
+  European languages, offline and 160 ms streaming) and Nemotron 3.5 ASR
+  Streaming 0.6B (32 languages, streaming). GigaAM v3, Whisper, Qwen3,
+  Parakeet TDT v3, the other Parakeet variants and every other ASR entry are
+  removed from the bundled catalog. Qwen3-ASR and general audio LLMs such as
+  GigaChat Audio/Omni stay research-only and are not added.
 - Keep the catalog, model selection, quantization choice, provider metadata,
   comparison lab, custom URL downloads and the verified-download flow.
 - Add three VAD choices — Silero v6.3, MarbleNet v2.0 and Nemotron-3 — with
@@ -54,8 +56,8 @@ the server to the architecture the original vibe project already used.
 
 - `asr-engines/transcribe-cpp`: the capability is retired; its requirements
   move to the native engine and the GigaAM family.
-- `model-capabilities`: GigaAM v4, Multilingual v2, Parakeet Ultra and the two
-  Nemotron models replace the v3-only metadata scenarios.
+- `model-capabilities`: GigaAM v4 RNN-T/CTC, Multilingual v2, Parakeet Ultra
+  and the two Nemotron models replace the v3-only metadata scenarios.
 - `model-catalog`: the ASR list becomes curated, the three VAD choices and the
   SD/SID entries become selectable, and the catalog keeps its existing
   selection, quantization, provider, comparison and custom-URL behavior.
@@ -68,7 +70,8 @@ the server to the architecture the original vibe project already used.
 
 - `server/Cargo.toml` and `Cargo.lock`, `engine.rs`, `diarization.rs`, engine
   tests, the cache schema, and the server build and release workflows.
-- `server/crates/`: `gigaam-rs` returns and grows Zapformer v4/MLv2;
+- `server/crates/`: `gigaam-rs` returns and grows Zapformer v4 RNN-T, v4 CTC
+  and MLv2;
   `parakeet-rs` stays and gains Ultra; `nemotron-rs` stays and gains the two
   Nemotron models; `vad-rs` stays for Silero; new `marblenet-rs` and
   `titanet-rs`; `nemotron-diarize-rs` links in-process; `whisper-rs` and

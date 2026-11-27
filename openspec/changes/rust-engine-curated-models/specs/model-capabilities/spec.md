@@ -11,6 +11,11 @@ The model metadata endpoint SHALL report, for any supported model file, the engi
 - **WHEN** metadata is requested for a GigaAM v4 GGUF
 - **THEN** the response reports engine `gigaam`, languages `["ru", "en"]`, language detection off, VAD required, streaming on, translation off, prompts off, and timestamps on
 
+#### Scenario: GigaAM v4 CTC metadata
+
+- **WHEN** metadata is requested for a GigaAM v4 CTC GGUF
+- **THEN** the response reports the same languages and capabilities as the RNN-T variant
+
 #### Scenario: Multilingual v2 metadata
 
 - **WHEN** metadata is requested for a GigaAM Multilingual v2 GGUF
@@ -42,8 +47,8 @@ Clients SHALL NOT send or present options that the reported capabilities mark un
 
 #### Scenario: Language selection
 
-- **WHEN** a GigaAM v4 model is selected, then a Multilingual v2 model, then Parakeet Ultra, then either Nemotron model
-- **THEN** the UI offers Russian and English without automatic detection for v4, the full language list with automatic selection for Multilingual v2, the 25 Parakeet languages with detection for Ultra, and the 25 or 32 Nemotron languages with detection
+- **WHEN** a GigaAM v4 RNN-T model is selected, then v4 CTC, then a Multilingual v2 model, then Parakeet Ultra, then either Nemotron model
+- **THEN** the UI offers Russian and English without automatic detection for both v4 variants, the full language list with automatic selection for Multilingual v2, the 25 Parakeet languages with detection for Ultra, and the 25 or 32 Nemotron languages with detection
 
 #### Scenario: VAD requirement
 

@@ -4,7 +4,7 @@
 
 ### Requirement: Supported families
 
-**Reason**: The C++ engine is retired; only the five curated native models remain, and the native engine owns supported-family detection.
+**Reason**: The C++ engine is retired; only the six curated native models remain, and the native engine owns supported-family detection.
 
 **Migration**: Use `asr-engines/native` and `asr-engines/gigaam`.
 
