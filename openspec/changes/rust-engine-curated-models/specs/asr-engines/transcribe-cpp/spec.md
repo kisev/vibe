@@ -4,7 +4,7 @@
 
 ### Requirement: Supported families
 
-**Reason**: The C++ engine is retired; only GigaAM v4 and Multilingual v2 remain, and the native engine owns supported-family detection.
+**Reason**: The C++ engine is retired; only GigaAM v4, Multilingual v2 and Parakeet Ultra remain, and the native engine owns supported-family detection.
 
 **Migration**: Use `asr-engines/native` and `asr-engines/gigaam`.
 

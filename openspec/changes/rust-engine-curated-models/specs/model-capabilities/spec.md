@@ -16,6 +16,11 @@ The model metadata endpoint SHALL report, for any supported model file, the engi
 - **WHEN** metadata is requested for a GigaAM Multilingual v2 GGUF
 - **THEN** the response reports engine `gigaam`, its 21 languages, language detection on, VAD required, streaming on, translation off, prompts off, and timestamps on
 
+#### Scenario: Parakeet Ultra metadata
+
+- **WHEN** metadata is requested for a Parakeet Ultra GGUF
+- **THEN** the response reports engine `parakeet`, its 25 languages, language detection on, VAD required, streaming off, translation off, prompts off, and timestamps on
+
 #### Scenario: Unsupported model
 
 - **WHEN** metadata is requested for a GGUF whose architecture is not supported
@@ -27,8 +32,8 @@ Clients SHALL NOT send or present options that the reported capabilities mark un
 
 #### Scenario: Language selection
 
-- **WHEN** a GigaAM v4 model is selected, then a Multilingual v2 model
-- **THEN** the UI offers Russian and English without automatic detection for v4, and the full language list with automatic selection for Multilingual v2
+- **WHEN** a GigaAM v4 model is selected, then a Multilingual v2 model, then Parakeet Ultra
+- **THEN** the UI offers Russian and English without automatic detection for v4, the full language list with automatic selection for Multilingual v2, and the 25 Parakeet languages with detection for Ultra
 
 #### Scenario: VAD requirement
 

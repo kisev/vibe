@@ -32,28 +32,37 @@
 - [ ] 4.4 Implement the 160/320/640 ms streaming state and verify committed text against the PyTorch streaming reference at each setting
 - [ ] 4.5 Wire the GigaAM stream into `transcribe_stream` and verify incremental segments for v4 and Multilingual v2, plus the batch/stream final-flush agreement
 
-## 5. Conversion and publication
+## 5. Parakeet Ultra
 
-- [ ] 5.1 Add the conversion and quantization path for F16, Q8_0, Q6_K, Q5_K_M and Q4_K_M; verify every preset loads and stays within the agreed WER delta
-- [ ] 5.2 Publish GigaAM v4, Multilingual v2 and MarbleNet under `kisev` with pinned revisions, sizes, SHA-256, licenses and NOTICE files; verify the download URLs resolve
-- [ ] 5.3 Mirror Nemotron-3 to `kisev` and verify the existing catalog link moves to the mirror
-- [ ] 5.4 Record WER and RTF for both ASR models and the VAD choices; verify the published claims match the measurements
+- [ ] 5.1 Restore the `parakeet-rs` TDT path and verify it loads the official Parakeet TDT v3 GGUF as the reference baseline
+- [ ] 5.2 Convert `moondream/parakeet-ultra` to GGUF and verify the F32 model loads with 25 languages, language detection and timestamps
+- [ ] 5.3 Verify Ultra against TDT v3 on FLEURS and the internal fixtures, including Russian, and record the WER delta
+- [ ] 5.4 Measure the batch window and long-form behavior, write `max_audio_ms`, and verify long files stay inside it
+- [ ] 5.5 Add Ultra to the gated engine and CLI suites and verify batch transcription, language rejection, metadata and the single end-of-run result for a streaming request
+- [ ] 5.6 Verify the catalog exposes only Ultra in the Parakeet family and rejects TDT v3 and the other retired Parakeet variants by name
 
-## 6. Catalog, desktop and docs
+## 6. Conversion and publication
 
-- [ ] 6.1 Filter the ASR catalog to the two GigaAM entries while keeping the catalog, selection, quants, providers, comparison lab and custom URLs; verify the desktop tests and that no other ASR entry is selectable
-- [ ] 6.2 Add the three VAD choices, Nemotron SD and TitaNet SID to the catalog and settings, with Nemotron-3 as VAD default; verify the component tests and persisted selections
-- [ ] 6.3 Point the default model selection at the system locale (ru/en → v4, otherwise Multilingual v2) and verify first-run downloads, VAD download and model switching
-- [ ] 6.4 Update the model docs generator and translations for the curated catalog; verify `task docs:models:check`, the i18n audit and the generated pages
-- [ ] 6.5 Verify the model comparison lab and custom URL flows still work with the curated set and that an unsupported download fails with the named error
+- [ ] 6.1 Add the conversion and quantization path for F16, Q8_0, Q6_K, Q5_K_M and Q4_K_M; verify every preset loads and stays within the agreed WER delta
+- [ ] 6.2 Publish GigaAM v4, Multilingual v2, Parakeet Ultra and MarbleNet under `kisev` with pinned revisions, sizes, SHA-256, licenses and NOTICE files; verify the download URLs resolve
+- [ ] 6.3 Mirror Nemotron-3 to `kisev` and verify the existing catalog link moves to the mirror
+- [ ] 6.4 Record WER and RTF for all three ASR models and the VAD choices; verify the published claims match the measurements
 
-## 7. Removal and release
+## 7. Catalog, desktop and docs
 
-- [ ] 7.1 Remove `transcribe.cpp` from the workspace, lockfile, workflows, release packaging, docs and plans; verify no cmake or C++ engine step remains
-- [ ] 7.2 Remove `whisper-rs`, `parakeet-rs`, `nemotron-rs` and their tests from the workspace, and keep only the crates the new engine uses; verify the server clippy and test suites
-- [ ] 7.3 Bundle ffmpeg 9.1 on Linux and verify the packaged app finds and runs it; update the macOS Intel/arm and Windows pins to 9.1
-- [ ] 7.4 Bump the server version to the next minor, publish the release, move `.server-version` after all assets exist, and rebuild the app pin
-- [ ] 7.5 Run `task verify`, the gated model suite and the five-platform dev build; verify the manual desktop path for Russian, English, `auto`, VAD choices, diarization and TitaNet
+- [ ] 7.1 Filter the ASR catalog to the two GigaAM entries and Parakeet Ultra while keeping the catalog, selection, quants, providers, comparison lab and custom URLs; verify the desktop tests and that no other ASR entry is selectable
+- [ ] 7.2 Add the three VAD choices, Nemotron SD and TitaNet SID to the catalog and settings, with Nemotron-3 as VAD default; verify the component tests and persisted selections
+- [ ] 7.3 Point the default model selection at the system locale (ru/en → GigaAM v4, CIS/Caucasus → Multilingual v2, other European → Parakeet Ultra) and verify first-run downloads, VAD download and model switching
+- [ ] 7.4 Update the model docs generator and translations for the curated catalog; verify `task docs:models:check`, the i18n audit and the generated pages
+- [ ] 7.5 Verify the model comparison lab and custom URL flows still work with the curated set and that an unsupported download fails with the named error
+
+## 8. Removal and release
+
+- [ ] 8.1 Remove `transcribe.cpp` from the workspace, lockfile, workflows, release packaging, docs and plans; verify no cmake or C++ engine step remains
+- [ ] 8.2 Remove `whisper-rs` and `nemotron-rs` and their tests from the workspace, keep `parakeet-rs` for Ultra, and keep only the crates the new engine uses; verify the server clippy and test suites
+- [ ] 8.3 Bundle ffmpeg 9.1 on Linux and verify the packaged app finds and runs it; update the macOS Intel/arm and Windows pins to 9.1
+- [ ] 8.4 Bump the server version to the next minor, publish the release, move `.server-version` after all assets exist, and rebuild the app pin
+- [ ] 8.5 Run `task verify`, the gated model suite and the five-platform dev build; verify the manual desktop path for Russian, English, `auto`, Parakeet Ultra, VAD choices, diarization and TitaNet
 
 ## Workflow follow-up
 

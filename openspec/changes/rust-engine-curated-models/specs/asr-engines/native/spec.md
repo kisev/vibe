@@ -22,7 +22,7 @@ The server SHALL run ASR inference through a native Rust engine linked to the pr
 
 ### Requirement: Supported ASR models
 
-The engine SHALL load GigaAM v4 RNN-T and GigaAM Multilingual v2 RNN-T GGUFs and SHALL reject any other ASR architecture by name instead of decoding it.
+The engine SHALL load GigaAM v4 RNN-T, GigaAM Multilingual v2 RNN-T and Parakeet Ultra GGUFs and SHALL reject any other ASR architecture by name instead of decoding it.
 
 #### Scenario: GigaAM v4 loads
 
@@ -34,9 +34,14 @@ The engine SHALL load GigaAM v4 RNN-T and GigaAM Multilingual v2 RNN-T GGUFs and
 - **WHEN** a GigaAM Multilingual v2 RNN-T GGUF is loaded
 - **THEN** the model loads and transcribes
 
+#### Scenario: Parakeet Ultra loads
+
+- **WHEN** a Parakeet Ultra GGUF is loaded
+- **THEN** the model loads and transcribes
+
 #### Scenario: Unsupported ASR model
 
-- **WHEN** a Whisper, Parakeet, Nemotron ASR, GigaAM v3 or other ASR GGUF is loaded
+- **WHEN** a Whisper, Parakeet TDT v3, Nemotron ASR, GigaAM v3 or other ASR GGUF is loaded
 - **THEN** loading fails with an error naming the unsupported architecture and pointing at the catalog
 
 ### Requirement: GGUF is the only ASR container

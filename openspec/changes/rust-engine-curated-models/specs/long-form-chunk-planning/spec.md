@@ -51,6 +51,11 @@ The system MUST NOT send a model more than its declared maximum input duration. 
 - **WHEN** a GigaAM Multilingual v2 model processes a 40-minute recording with the default setting
 - **THEN** every model input is at most that model's declared window
 
+#### Scenario: Parakeet Ultra bound
+
+- **WHEN** a Parakeet Ultra model processes a 40-minute recording with the default setting
+- **THEN** every model input is at most that model's declared window
+
 #### Scenario: Custom bound
 
 - **WHEN** a request sets a chunk duration smaller than the engine bound
@@ -69,6 +74,11 @@ The system SHALL report each engine's maximum input duration through model metad
 
 - **WHEN** metadata is requested for a GigaAM model
 - **THEN** the response reports that model's maximum input duration
+
+#### Scenario: Metadata reports the Parakeet bound
+
+- **WHEN** metadata is requested for Parakeet Ultra
+- **THEN** the response reports its maximum input duration
 
 #### Scenario: Client validation
 

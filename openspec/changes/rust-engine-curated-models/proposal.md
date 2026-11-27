@@ -13,10 +13,11 @@ the server to the architecture the original vibe project already used.
 
 - Replace `transcribe.cpp` with a native Rust engine over the prebuilt GGML
   libraries. No C++ sources, no cmake and no engine fork remain.
-- Curate ASR to two Sber models: GigaAM v4 RNN-T (Russian and English) and
-  GigaAM Multilingual v2 RNN-T (21 languages plus `auto`). GigaAM v3, CTC,
-  Whisper, Parakeet, Nemotron ASR, Qwen3 and every other ASR entry are removed
-  from the bundled catalog.
+- Curate ASR to three models: GigaAM v4 RNN-T (Russian and English), GigaAM
+  Multilingual v2 RNN-T (21 languages plus `auto`), and Parakeet Ultra (25
+  European languages, including Russian). GigaAM v3, CTC, Whisper, Nemotron
+  ASR, Qwen3 and every other ASR entry are removed from the bundled catalog;
+  Parakeet TDT v3 stays out because Ultra dominates it at the same size.
 - Keep the catalog, model selection, quantization choice, provider metadata,
   comparison lab, custom URL downloads and the verified-download flow.
 - Add three VAD choices — Silero v6.3, MarbleNet v2.0 and Nemotron-3 — with
@@ -29,8 +30,8 @@ the server to the architecture the original vibe project already used.
   Nemotron-3 there.
 - Bundle ffmpeg 9.1 on Linux as on the other platforms.
 - Remove the ASR Rust crates that no longer ship — `whisper-rs`,
-  `parakeet-rs`, `nemotron-rs` — and the Silero-only `vad-rs` stays only for
-  the Silero VAD option.
+  `nemotron-rs` — while `parakeet-rs` stays for Parakeet Ultra, and the
+  Silero-only `vad-rs` stays only for the Silero VAD option.
 - Land the dependency refresh first; this change starts from that tree.
 
 ## Capabilities
@@ -41,13 +42,15 @@ the server to the architecture the original vibe project already used.
   loading, model detection, capability reporting and unsupported-model errors.
 - `asr-engines/gigaam`: the GigaAM v4 and GigaAM Multilingual v2 behavior:
   languages, dual-head output, streaming and per-model input windows.
+- `asr-engines/parakeet`: the Parakeet Ultra behavior: languages, language
+  detection, timestamps, batch-only inference and its input window.
 
 ### Modified Capabilities
 
 - `asr-engines/transcribe-cpp`: the capability is retired; its requirements
   move to the native engine and the GigaAM family.
-- `model-capabilities`: GigaAM v4 and Multilingual v2 metadata and language
-  gating replace the v3-only scenarios.
+- `model-capabilities`: GigaAM v4, Multilingual v2 and Parakeet Ultra metadata
+  and language gating replace the v3-only scenarios.
 - `model-catalog`: the ASR list becomes curated, the three VAD choices and the
   SD/SID entries become selectable, and the catalog keeps its existing
   selection, quantization, provider, comparison and custom-URL behavior.
@@ -60,10 +63,10 @@ the server to the architecture the original vibe project already used.
 
 - `server/Cargo.toml` and `Cargo.lock`, `engine.rs`, `diarization.rs`, engine
   tests, the cache schema, and the server build and release workflows.
-- `server/crates/`: `gigaam-rs` returns and grows Zapformer v4/MLv2; `vad-rs`
-  stays for Silero; new `marblenet-rs` and `titanet-rs`; `nemotron-diarize-rs`
-  links in-process; `whisper-rs`, `parakeet-rs`, `nemotron-rs` and
-  `vibe-diarize-native` are removed.
+- `server/crates/`: `gigaam-rs` returns and grows Zapformer v4/MLv2;
+  `parakeet-rs` stays and gains Ultra; `vad-rs` stays for Silero; new
+  `marblenet-rs` and `titanet-rs`; `nemotron-diarize-rs` links in-process;
+  `whisper-rs`, `nemotron-rs` and `vibe-diarize-native` are removed.
 - Desktop catalog data, model URLs, docs generation, translations and the
   model/speaker settings.
 - New GGUF repositories under `kisev`; the Nemotron-3 mirror.
