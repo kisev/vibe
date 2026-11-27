@@ -42,6 +42,8 @@ Agent mode: parallel moves, instant iteration, speed by default. Split heavy wor
 
 Practically everything goes through an OpenSpec change: if a request does not map to an existing `openspec/changes/<name>/`, create or update one before touching code. Proposal, spec delta, design, and tasks come first; implementation follows the tasks. The only exceptions are a production hotfix, a typo, or a pure translation refresh — and even those leave a note in the nearest change or a new one the same day. Never build a feature, a refactor of behavior, or a CI/process change "outside openspec".
 
+Complete is not done. A change with every task checked goes through `openspec verify` (the verify-change skill) next, and **every finding and recommendation is fixed — not deferred, not argued away**; a clean re-verify gates `openspec archive`. A task left unchecked as "left over" or "follow-up" keeps the change in progress — it is not debt that becomes acceptable at archive time.
+
 A delta that introduces a new capability carries a `## Purpose` section. `openspec archive` seeds the new main spec from it and otherwise writes `TBD … Update Purpose after archive`, which is how three archived changes left a placeholder behind; `openspec validate` does not catch it, so the delta is the only place to get it right.
 
 ## Thin workflows, thick tasks
