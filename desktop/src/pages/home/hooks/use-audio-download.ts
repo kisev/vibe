@@ -5,13 +5,11 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { toast as notify } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import * as ytDlp from '~/lib/ytdlp'
+import { FALLBACK_YTDLP_VERSION } from '~/lib/config'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { useFilesContext } from '~/providers/files-provider'
 import { usePreferenceProvider } from '~/providers/preference'
 import { useToastProvider } from '~/providers/toast'
-
-/** Used when GitHub cannot be reached and nothing was ever installed — bump it with each release. */
-const FALLBACK_YTDLP_VERSION = '2026.08.19'
 
 /** yt-dlp ships almost daily; asking GitHub more often than weekly only produces noise. */
 const UPDATE_CHECK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000

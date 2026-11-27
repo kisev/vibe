@@ -1,5 +1,6 @@
 import { emitMockEvent, onMockEvent } from '../event-bus'
 import { APP_LOCAL_DATA, DOCUMENTS_FOLDER, HOME_FOLDER, virtualFs } from '../state'
+import { FALLBACK_YTDLP_VERSION } from '../../lib/config'
 import type { CommandHandlerMap } from '../types'
 
 let tempPathCounter = 0
@@ -224,7 +225,7 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 		}
 	},
 
-	get_latest_ytdlp_version: () => '2026.08.19',
+	get_latest_ytdlp_version: () => FALLBACK_YTDLP_VERSION,
 
 	// --- Shell / system no-ops --------------------------------------------------
 

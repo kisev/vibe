@@ -10,6 +10,8 @@
 
 Python dependencies live in the root uv project (`pyproject.toml` + `uv.lock`), not in per-script PEP 723 blocks; `uv run` resolves them from anywhere in the tree.
 
+pnpm 12 reads every package's settings from its own `pnpm-workspace.yaml`, and writes that file itself: it appends `minimumReleaseAgeExclude` entries for versions younger than its built-in release-age floor and rewrites them in its two-space style — leave those lines and the formatting to pnpm. The `packageManager` pin travels in every `package.json` and moves in one piece when pnpm is bumped.
+
 - `task deps:check` — report outdated Cargo, pnpm and Python packages (read-only)
 - `task deps:update` — update within declared ranges; majors stay put
 - `task deps:update:major` — explicit, prompted major upgrades; review the diff

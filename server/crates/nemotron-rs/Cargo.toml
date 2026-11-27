@@ -8,7 +8,7 @@ description = "Native GGML inference for NVIDIA Nemotron streaming ASR"
 
 [dependencies]
 hound = "3.5"
-rayon = "1.11"
+rayon = "1.12"
 rustfft = "6.4"
 thiserror = "2"
 ggml-rs-sys = { path = "../ggml-rs-sys" }

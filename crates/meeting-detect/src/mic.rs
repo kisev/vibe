@@ -229,7 +229,15 @@ mod platform {
         if pids.is_empty() {
             return Vec::new();
         }
-        let mut system = System::new();
+        let mut system = match System::new() {
+            Ok(system) => system,
+            // Without sysinfo there are no executable paths to map; the service
+            // map then simply matches nothing, as it does for unknown pids.
+            Err(err) => {
+                tracing::warn!("sysinfo failed to initialize ({err}); meeting detection cannot map services this pass");
+                return Vec::new();
+            }
+        };
         system.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
@@ -454,7 +462,15 @@ mod platform {
         if pids.is_empty() {
             return Vec::new();
         }
-        let mut system = System::new();
+        let mut system = match System::new() {
+            Ok(system) => system,
+            // Without sysinfo there are no executable paths to map; the service
+            // map then simply matches nothing, as it does for unknown pids.
+            Err(err) => {
+                tracing::warn!("sysinfo failed to initialize ({err}); meeting detection cannot map services this pass");
+                return Vec::new();
+            }
+        };
         system.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,

@@ -3,7 +3,7 @@ import { paraglideVitePlugin } from '@inlang/paraglide-js'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
-import { productionBase } from './src/lib/siteBase'
+import { productionBase } from './src/lib/siteBase.js'
 
 // The site is published at one base, the release site's. It is a build input, so
 // the bundle never needs a runtime switch for where it lives.
@@ -24,12 +24,12 @@ export default defineConfig({
 	server: {
 		fs: {
 			// Docs and changelog translations live in ../i18n and load lazily; without this the dev server refuses to transform them.
-			allow: [searchForWorkspaceRoot(process.cwd()), path.resolve(__dirname, '../i18n')],
+			allow: [searchForWorkspaceRoot(process.cwd()), path.resolve(import.meta.dirname, '../i18n')],
 		},
 	},
 	resolve: {
 		alias: {
-			'~': path.resolve(__dirname, './src'),
+			'~': path.resolve(import.meta.dirname, './src'),
 		},
 	},
 })

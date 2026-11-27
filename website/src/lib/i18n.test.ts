@@ -3,7 +3,8 @@ import { createElement, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
-import * as ts from 'typescript'
+import { parse } from '@babel/parser'
+import * as t from '@babel/types'
 import { getLocale, locales } from '../paraglide/runtime.js'
 import Layout from '../components/Layout'
 import Changelog from '../pages/Changelog'
@@ -75,51 +76,82 @@ function isVisibleProse(raw: string): boolean {
 }
 
 function scanSource(path: string, source: string, violations: string[]) {
-	const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+	// The guard predates TypeScript 7, whose native compiler dropped the in-memory
+	// AST this scan was written against; @babel/parser parses the same TSX with a
+	// stable API. One structural difference matters here: Babel folds TS's
+	// `NoSubstitutionTemplateLiteral` and `TemplateExpression` into a single
+	// `TemplateLiteral` node, told apart by whether it has any expressions.
+	const file = parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx'] })
 
-	function report(node: ts.Node, text: string) {
+	function report(node: t.Node, text: string) {
 		if (!isVisibleProse(text)) return
-		const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1
+		const line = node.loc?.start.line ?? 1
 		violations.push(`${path}:${line}: "${text.replace(/\s+/g, ' ').trim()}"`)
 	}
 
-	function checkExpression(expression: ts.Expression | undefined) {
+	function checkExpression(expression: t.Node | null | undefined) {
 		if (!expression) return
-		if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) {
-			report(expression, expression.text)
-		} else if (ts.isTemplateExpression(expression)) {
-			report(expression.head, expression.head.text)
-			for (const span of expression.templateSpans) report(span.literal, span.literal.text)
-		} else if (ts.isConditionalExpression(expression)) {
-			checkExpression(expression.whenTrue)
-			checkExpression(expression.whenFalse)
-		} else if (ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+		if (t.isStringLiteral(expression)) {
+			report(expression, expression.value)
+		} else if (t.isTemplateLiteral(expression)) {
+			// Both the head and every span literal are user-visible on their own.
+			for (const quasi of expression.quasis) report(quasi, quasi.value.cooked ?? quasi.value.raw)
+		} else if (t.isConditionalExpression(expression)) {
+			checkExpression(expression.consequent)
+			checkExpression(expression.alternate)
+		} else if (t.isBinaryExpression(expression) && expression.operator === '+') {
 			checkExpression(expression.left)
 			checkExpression(expression.right)
 		}
 	}
 
-	function visit(node: ts.Node) {
-		if (ts.isJsxText(node)) {
-			report(node, node.getText(file))
-		} else if (ts.isJsxAttribute(node)) {
-			const name = node.name.getText(file)
-			if (VISIBLE_ATTRIBUTES.has(name) && node.initializer) {
-				if (ts.isStringLiteral(node.initializer)) report(node.initializer, node.initializer.text)
-				else if (ts.isJsxExpression(node.initializer)) checkExpression(node.initializer.expression)
-			}
-		} else if (ts.isJsxExpression(node) && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
-			// A literal rendered directly as a child: {condition ? 'Buy now' : 'Sold out'}.
-			checkExpression(node.expression)
-		} else if (ts.isPropertyAssignment(node) && VISIBLE_PROPERTIES.has(node.name.getText(file).replace(/['"]/g, ''))) {
-			if (ts.isStringLiteral(node.initializer) || ts.isNoSubstitutionTemplateLiteral(node.initializer)) {
-				report(node.initializer, node.initializer.text)
-			}
-		}
-		ts.forEachChild(node, visit)
+	function jsxAttributeName(node: t.JSXAttribute): string | null {
+		return t.isJSXIdentifier(node.name) ? node.name.name : null
 	}
 
-	visit(file)
+	function objectPropertyName(node: t.ObjectProperty): string | null {
+		if (t.isIdentifier(node.key)) return node.key.name
+		if (t.isStringLiteral(node.key)) return node.key.value
+		return null
+	}
+
+	function visit(node: t.Node, parent: t.Node | undefined) {
+		if (t.isJSXText(node)) {
+			report(node, node.value)
+		} else if (t.isJSXAttribute(node)) {
+			const name = jsxAttributeName(node)
+			if (name && VISIBLE_ATTRIBUTES.has(name) && node.value) {
+				if (t.isStringLiteral(node.value)) report(node.value, node.value.value)
+				else if (t.isJSXExpressionContainer(node.value)) checkExpression(node.value.expression)
+			}
+		} else if (t.isJSXExpressionContainer(node) && parent && (t.isJSXElement(parent) || t.isJSXFragment(parent))) {
+			// A literal rendered directly as a child: {condition ? 'Buy now' : 'Sold out'}.
+			checkExpression(node.expression)
+		} else if (t.isObjectProperty(node)) {
+			const name = objectPropertyName(node)
+			if (name && VISIBLE_PROPERTIES.has(name) && t.isStringLiteral(node.value)) {
+				report(node.value, node.value.value)
+			} else if (name && VISIBLE_PROPERTIES.has(name) && t.isTemplateLiteral(node.value) && node.value.expressions.length === 0) {
+				const [quasi] = node.value.quasis
+				if (quasi) report(node.value, quasi.value.cooked ?? quasi.value.raw)
+			}
+		}
+		for (const child of children(node)) visit(child, node)
+	}
+
+	function children(node: t.Node): t.Node[] {
+		const found: t.Node[] = []
+		for (const value of Object.values(node)) {
+			if (Array.isArray(value)) {
+				for (const item of value) if (t.isNode(item)) found.push(item)
+			} else if (t.isNode(value)) {
+				found.push(value)
+			}
+		}
+		return found
+	}
+
+	visit(file.program, undefined)
 }
 
 /** A raw source picked out of an `import.meta.glob` map by a path suffix. */

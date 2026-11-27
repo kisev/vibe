@@ -28,23 +28,29 @@ import zipfile
 #   resolved to and the digest gyan.dev publishes beside it (.zip.sha256). The
 #   vendor publishes no per-file digest, so only the archive is checked.
 # * osxexperts.net publishes the SHA-256 of the binary inside each download, not
-#   of the zip. Both archives below were downloaded on 2026-11-15 and their
-#   `ffmpeg` member hashes equal the vendor's published values, so that is what
-#   is checked after extraction; the zip digest freezes the exact download.
+#   of the zip. The archive below was downloaded on 2026-11-27 and its `ffmpeg`
+#   member hash equals the vendor's published value, so that is what is checked
+#   after extraction; the zip digest freezes the exact download.
+# * evermeet.cx has no Intel build from osxexperts (they stopped at 8.0), so
+#   macOS Intel takes evermeet's 9.1 release build. The vendor signs releases
+#   with the GPG key published at evermeet.cx/ffmpeg (0x476C4B611A660874)
+#   instead of publishing digests, so both hashes below were computed from the
+#   2026-11-27 download after `gpg --verify` of ffmpeg-9.1.zip.sig succeeded
+#   against that key.
 PINS: dict[str, tuple[str, str, str | None]] = {
-    "https://www.osxexperts.net/ffmpeg80intel.zip": (
-        "https://www.osxexperts.net/ffmpeg80intel.zip",
-        "2d24d22db78c87f394a5822867acd5c5dc5e762cd261a44bd26923f3a5af3e07",
-        "df3f1e3facdc1ae0ad0bd898cdfb072fbc9641bf47b11f172844525a05db8d11",
+    "https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip": (
+        "https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip",
+        "9962f7b3c01af9ac89673c91df9ef998343a280ac0857c295e2d2a301820598a",
+        "1e3026f19f8b8d67c5fa0987aa3bac376d45c7b0e0485dc22515fc011546f8c2",
     ),
-    "https://www.osxexperts.net/ffmpeg902arm.zip": (
-        "https://www.osxexperts.net/ffmpeg902arm.zip",
-        "4597f0f3a397cc0027bfd03dc4dd9c3066be15943cc788370846b4305d178bcb",
-        "6deb2860c3dc0c08e0f96bab119196c024103046fa3cc7ef72e3a77797d8553c",
+    "https://www.osxexperts.net/ffmpeg91arm.zip": (
+        "https://www.osxexperts.net/ffmpeg91arm.zip",
+        "2d645bb619ba294ae7a4f7a01aa251d549610bfdcd82c7ec03fc963afcb59d5a",
+        "f3cc9de031a39020b7285a62667b951949a0377483b7cbf708c7126234fda34f",
     ),
     "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip": (
-        "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip",
-        "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba",
+        "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip",
+        "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
         None,
     ),
 }

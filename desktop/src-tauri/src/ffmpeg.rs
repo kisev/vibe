@@ -1,7 +1,7 @@
 use chrono::Local;
 use eyre::{bail, ContextCompat, Result};
 use rand::distr::Alphanumeric;
-use rand::Rng;
+use rand::RngExt;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};

@@ -113,22 +113,22 @@ pub(crate) fn write_packet(bytes: &[u8], encoding: SampleEncoding, writer: &WavW
     let mut peak = 0.0f32;
     match encoding {
         SampleEncoding::Float32 => {
-            for chunk in bytes.chunks_exact(4) {
-                let sample = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+            for chunk in bytes.as_chunks::<4>().0 {
+                let sample = f32::from_le_bytes(*chunk);
                 peak = peak.max(sample.abs());
                 writer.write_sample(sample).ok();
             }
         }
         SampleEncoding::Int16 => {
-            for chunk in bytes.chunks_exact(2) {
-                let sample = i16::from_le_bytes([chunk[0], chunk[1]]);
+            for chunk in bytes.as_chunks::<2>().0 {
+                let sample = i16::from_le_bytes(*chunk);
                 peak = peak.max(sample.unsigned_abs() as f32 / i16::MAX as f32);
                 writer.write_sample(sample).ok();
             }
         }
         SampleEncoding::Int32 => {
-            for chunk in bytes.chunks_exact(4) {
-                let sample = i32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+            for chunk in bytes.as_chunks::<4>().0 {
+                let sample = i32::from_le_bytes(*chunk);
                 peak = peak.max(sample.unsigned_abs() as f32 / i32::MAX as f32);
                 writer.write_sample(sample).ok();
             }
@@ -611,49 +611,123 @@ mod tests {
         guard.take().unwrap().finalize().unwrap();
     }
 
-    #[test]
-    fn a_float_packet_is_written_as_float_samples_with_its_peak() {
-        let (writer, path) = track_writer(
-            "float",
+    /// Removes the temp track on drop, so a failing assertion cannot leak it.
+    struct TempTrack(std::path::PathBuf);
+
+    impl Drop for TempTrack {
+        fn drop(&mut self) {
+            std::fs::remove_file(&self.0).ok();
+        }
+    }
+
+    /// The sample type picks the spec, the encoding and the byte layout, so
+    /// every width shares one roundtrip scaffolding.
+    trait PacketSample: hound::Sample {
+        fn flat_le(values: &[Self]) -> Vec<u8>;
+        fn encoding() -> SampleEncoding;
+        fn wav_spec() -> hound::WavSpec;
+    }
+
+    impl PacketSample for f32 {
+        fn flat_le(values: &[Self]) -> Vec<u8> {
+            values.iter().flat_map(|sample| sample.to_le_bytes()).collect()
+        }
+        fn encoding() -> SampleEncoding {
+            SampleEncoding::Float32
+        }
+        fn wav_spec() -> hound::WavSpec {
             hound::WavSpec {
                 channels: 1,
                 sample_rate: 48_000,
                 bits_per_sample: 32,
                 sample_format: hound::SampleFormat::Float,
-            },
-        );
-        let values = [0.5f32, -0.25, 0.125];
-        let bytes: Vec<u8> = values.iter().flat_map(|sample| sample.to_le_bytes()).collect();
-        let peak = write_packet(&bytes, SampleEncoding::Float32, &writer);
-        assert!((peak - 0.5).abs() < 1e-6, "peak was {peak}");
-        finalize(&writer);
-
-        let mut reader = hound::WavReader::open(&path).unwrap();
-        let read: Vec<f32> = reader.samples::<f32>().map(Result::unwrap).collect();
-        assert_eq!(read, values.to_vec());
-        std::fs::remove_file(&path).ok();
+            }
+        }
     }
 
-    #[test]
-    fn an_int16_packet_is_written_as_int_samples_with_a_normalized_peak() {
-        let (writer, path) = track_writer(
-            "int16",
+    impl PacketSample for i16 {
+        fn flat_le(values: &[Self]) -> Vec<u8> {
+            values.iter().flat_map(|sample| sample.to_le_bytes()).collect()
+        }
+        fn encoding() -> SampleEncoding {
+            SampleEncoding::Int16
+        }
+        fn wav_spec() -> hound::WavSpec {
             hound::WavSpec {
                 channels: 1,
                 sample_rate: 48_000,
                 bits_per_sample: 16,
                 sample_format: hound::SampleFormat::Int,
-            },
-        );
-        let values = [i16::MAX, -i16::MAX / 2, 0];
-        let bytes: Vec<u8> = values.iter().flat_map(|sample| sample.to_le_bytes()).collect();
-        let peak = write_packet(&bytes, SampleEncoding::Int16, &writer);
-        assert!((peak - 1.0).abs() < 1e-4, "peak was {peak}");
-        finalize(&writer);
+            }
+        }
+    }
 
+    impl PacketSample for i32 {
+        fn flat_le(values: &[Self]) -> Vec<u8> {
+            values.iter().flat_map(|sample| sample.to_le_bytes()).collect()
+        }
+        fn encoding() -> SampleEncoding {
+            SampleEncoding::Int32
+        }
+        fn wav_spec() -> hound::WavSpec {
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 48_000,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Int,
+            }
+        }
+    }
+
+    impl PacketSample for i8 {
+        fn flat_le(values: &[Self]) -> Vec<u8> {
+            values.iter().flat_map(|sample| sample.to_le_bytes()).collect()
+        }
+        fn encoding() -> SampleEncoding {
+            SampleEncoding::Int8
+        }
+        fn wav_spec() -> hound::WavSpec {
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 48_000,
+                bits_per_sample: 8,
+                sample_format: hound::SampleFormat::Int,
+            }
+        }
+    }
+
+    fn assert_packet_roundtrip<S>(name: &str, values: &[S], expected_peak: f32, tolerance: f32)
+    where
+        S: PacketSample + PartialEq + std::fmt::Debug,
+    {
+        let (writer, path) = track_writer(name, S::wav_spec());
+        let _temp = TempTrack(path.clone());
+        let bytes = S::flat_le(values);
+        let peak = write_packet(&bytes, S::encoding(), &writer);
+        assert!((peak - expected_peak).abs() < tolerance, "peak was {peak}");
+        finalize(&writer);
         let mut reader = hound::WavReader::open(&path).unwrap();
-        let read: Vec<i16> = reader.samples::<i16>().map(Result::unwrap).collect();
-        assert_eq!(read, values.to_vec());
-        std::fs::remove_file(&path).ok();
+        let read: Vec<S> = reader.samples::<S>().map(Result::unwrap).collect();
+        assert_eq!(read, values);
+    }
+
+    #[test]
+    fn a_float_packet_is_written_as_float_samples_with_its_peak() {
+        assert_packet_roundtrip("float", &[0.5f32, -0.25, 0.125], 0.5, 1e-6);
+    }
+
+    #[test]
+    fn an_int16_packet_is_written_as_int_samples_with_a_normalized_peak() {
+        assert_packet_roundtrip("int16", &[i16::MAX, -i16::MAX / 2, 0], 1.0, 1e-4);
+    }
+
+    #[test]
+    fn an_int32_packet_is_written_as_int_samples_with_a_normalized_peak() {
+        assert_packet_roundtrip("int32", &[i32::MAX, -i32::MAX / 2, 0], 1.0, 1e-4);
+    }
+
+    #[test]
+    fn an_int8_packet_is_written_as_int_samples_with_a_normalized_peak() {
+        assert_packet_roundtrip("int8", &[i8::MAX, -i8::MAX / 2, 0], 1.0, 1e-4);
     }
 }

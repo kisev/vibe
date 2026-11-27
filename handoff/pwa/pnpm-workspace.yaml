@@ -1,0 +1,6 @@
+# pnpm 12 settings home (package.json#pnpm is no longer read); pnpm appends
+# and rewrites the minimumReleaseAgeExclude lines itself — leave them to it.
+allowBuilds:
+  esbuild: true
+minimumReleaseAgeExclude:
+  - lucide-react@1.82.0

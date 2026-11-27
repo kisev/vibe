@@ -112,6 +112,13 @@ export const diarizeModelIntegrity: ModelIntegrity = {
 export const vadModelFilename = 'ggml-silero-v6.2.0.bin'
 export const vadModelUrl = 'https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin'
 
+/**
+ * The yt-dlp version used when GitHub cannot be reached and nothing was ever installed.
+ * The single home of the literal: the mock-tauri `get_latest_ytdlp_version` handler and
+ * the download fallback import it, so a bump cannot leave a stale copy behind.
+ */
+export const FALLBACK_YTDLP_VERSION = '2026.11.23'
+
 export const ytDlpAssetNames: Record<string, string> = {
 	'windows-x86_64': 'yt-dlp.exe',
 	'windows-aarch64': 'yt-dlp_arm64.exe',

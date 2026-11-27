@@ -32,7 +32,12 @@ venv/
 *.pfx
 *trace*.log
 server/fixtures/**/*.txt
-pnpm-workspace.yaml
+# pnpm drops a stray pnpm-workspace.yaml when a command runs in the repo
+# root, and that file would turn the root into a workspace root, so only the
+# root-level one is ignored. Every real package's pnpm-workspace.yaml (build
+# approvals, overrides, pnpm's own minimumReleaseAgeExclude entries) lives in
+# its package directory and is tracked without a negation list.
+/pnpm-workspace.yaml
 desktop/src-tauri/binaries/vibe-server-*
 github-issues/
 dedup_report.json

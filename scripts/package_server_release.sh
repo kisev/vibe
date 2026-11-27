@@ -30,20 +30,22 @@ chmod 755 "$stage/$name"
 # .../ffmpeg-release-essentials.zip is a rolling alias, so the pin names the
 # versioned package it resolves to and the digest gyan.dev publishes beside it;
 # osxexperts.net publishes the digest of the binary inside, not of the zip, and
-# both macOS archives below carry the binary their page lists (verified
-# 2026-11-15). Keep these in step with PINS in scripts/ci/fetch_ffmpeg.py.
+# the macOS arm64 archive below carries the binary its page lists (verified
+# 2026-11-27); macOS amd64 takes evermeet's 9.1 build (osxexperts stopped at
+# 8.0 for Intel), GPG-verified against the key published at evermeet.cx/ffmpeg.
+# Keep these in step with PINS in scripts/ci/fetch_ffmpeg.py.
 case "$goos/$goarch" in
 darwin/amd64)
-    url="https://www.osxexperts.net/ffmpeg80intel.zip"
-    sum="2d24d22db78c87f394a5822867acd5c5dc5e762cd261a44bd26923f3a5af3e07"
+    url="https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip"
+    sum="9962f7b3c01af9ac89673c91df9ef998343a280ac0857c295e2d2a301820598a"
     ;;
 darwin/arm64)
-    url="https://www.osxexperts.net/ffmpeg902arm.zip"
-    sum="4597f0f3a397cc0027bfd03dc4dd9c3066be15943cc788370846b4305d178bcb"
+    url="https://www.osxexperts.net/ffmpeg91arm.zip"
+    sum="2d645bb619ba294ae7a4f7a01aa251d549610bfdcd82c7ec03fc963afcb59d5a"
     ;;
 windows/amd64)
-    url="https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip"
-    sum="60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"
+    url="https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip"
+    sum="b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
     ;;
 *)
     echo "unsupported target for the ffmpeg URL: $goos/$goarch" >&2

@@ -186,28 +186,25 @@ impl Cache {
             .map_err(io(&lock_path))?;
         let deadline = std::time::Instant::now() + LOCK_WAIT;
         loop {
-            match FileExt::try_lock_exclusive(&lock) {
-                Ok(true) => break,
-                Ok(false) => {
+            // UFCS on purpose: `std::fs::File` grew inherent lock methods that
+            // shadow the trait, and fs4's impl is the one this loop was written
+            // against (flock on Unix, LockFileEx on Windows).
+            match FileExt::try_lock(&lock) {
+                Ok(()) => break,
+                Err(fs4::TryLockError::WouldBlock) => {
                     if std::time::Instant::now() >= deadline {
                         return Err(Error::Busy(key.to_string()));
                     }
                     std::thread::sleep(LOCK_POLL);
                 }
-                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                    if std::time::Instant::now() >= deadline {
-                        return Err(Error::Busy(key.to_string()));
-                    }
-                    std::thread::sleep(LOCK_POLL);
-                }
-                Err(err) => return Err(io(&lock_path)(err)),
+                Err(fs4::TryLockError::Error(err)) => return Err(io(&lock_path)(err)),
             }
         }
         Ok(Entry { dir, _lock: lock })
     }
 }
 
-use fs4::fs_std::FileExt;
+use fs4::FileExt;
 
 /// One opened entry. The lock is released when it is dropped.
 #[derive(Debug)]
