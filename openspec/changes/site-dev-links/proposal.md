@@ -18,7 +18,7 @@ The maintainer's requirement is different: the site must not need a rebuild to r
 
 ## Impact
 
-- `.github/workflows/website.yml` (single build, `main` only), `scripts/website_build.sh`, the removal of `scripts/website_assemble.sh`, `website/src/lib/site.ts` (router choice), `App.tsx`, `Docs.tsx`, `Changelog.tsx`, `DocViewer.tsx`, `PrivacyPolicy.tsx`, `DevBanner.tsx`, `website/tests/deployArtifact.test.ts`, `docs/how-to/maintain-the-repository.md`, and the synced `website` requirement "The site publishes a dev twin from dev", which this change removes.
+- `.github/workflows/website.yml` (single build, `main` only), `scripts/website_build.sh`, the removal of `scripts/website_assemble.sh`, `website/src/lib/site.ts` (router choice), `App.tsx`, `Docs.tsx`, `Changelog.tsx`, `DocViewer.tsx`, `PrivacyPolicy.tsx`, `DevBanner.tsx`, `website/tests/deployArtifact.test.ts`, `docs/how-to/maintain-the-repository.md`, and the synced `website` requirements: "The site publishes a dev twin from dev" is removed, and "Only `main` deploys the public site" is modified to drop every dev-preview mandate from its text and scenarios and to admit the dev-build workflow's automated dev-manifest refresh dispatch, which runs on `main` and updates only the dev channel manifest.
 - The dev channel still has to be discoverable: the Development area is linked from the header like any other section.
 
 ## Non-Goals

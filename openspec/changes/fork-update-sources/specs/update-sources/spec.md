@@ -8,12 +8,12 @@ Keeps every self-update, download, and documentation entry point of the fork bui
 
 ### Requirement: Updates come from the fork
 
-The application SHALL check for updates only at the fork's releases channel, and SHALL verify update signatures only against the fork's updater public key, so an upstream release is never offered to a fork build.
+The application SHALL check for updates only at the fork's channel manifests, and SHALL verify update signatures only against the fork's updater public key, so an upstream release is never offered to a fork build.
 
 #### Scenario: Update check
 
 - **WHEN** a fork build checks for updates
-- **THEN** the request goes to the fork's `latest.json` and no upstream release is offered
+- **THEN** the request goes to the fork's channel manifest — `updater/stable.json`, `updater/beta.json` or `updater/dev.json`, whichever channel the build follows — and no upstream release is offered
 
 #### Scenario: Signature trust
 
@@ -102,9 +102,14 @@ A fork build's installer identity in the OS package database SHALL differ from t
 
 ### Requirement: Upstream credit links stay upstream
 
-Donation and community-chat entry points SHALL continue to point at the upstream project, so support for the original author is not diverted by the fork.
+The application's donation entry point SHALL continue to point at the upstream project, so support for the original author is not diverted by the fork. The community-chat entry point is gone: the Discord link was removed from the site and the app, and no fork surface SHALL carry a community chat.
 
-#### Scenario: Support and community links
+#### Scenario: The donation entry point
 
-- **WHEN** the user opens the donation or community-chat entry point
-- **THEN** the upstream project's pages open
+- **WHEN** the user opens the donation entry point
+- **THEN** the upstream project's support page opens
+
+#### Scenario: No community chat
+
+- **WHEN** the user browses the app's settings or any page of the site
+- **THEN** no community-chat entry point is offered

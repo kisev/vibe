@@ -10,6 +10,7 @@
 - [ ] 2.2 Wire `ggml-rs-sys` and the prebuilt CPU/Vulkan/Metal archives as the only native binding; verify CPU, Vulkan and Metal loads and the CPU fallback on a GPU failure
 - [ ] 2.3 Prove the host with a vertical slice before any core work: one dormant family crate — `parakeet-rs` on a Parakeet TDT v3 GGUF — loads, transcribes a fixture and reports devices end-to-end; verify the green run exists before the `asr-core` extraction starts
 - [ ] 2.4 Make `nemotron-diarize-rs` run in-process and delete `vibe-diarize-native`, its IPC, `externalBin` entries, build task and workflow steps; verify diarization produces the same speaker turns without the sidecar
+- [ ] 2.5 Keep the engine-contract guarantees in the native host: speaker ids one-based along the whole path (planner ids 0 and 1 reach the transcript as Speaker 1 and Speaker 2, and no label shifts them) and option-level rejection codes that never masquerade as `unsupported_language`; verify both in the engine suites
 
 ## 3. Shared asr-core
 
@@ -72,7 +73,7 @@
 ## 9. Catalog, desktop and docs
 
 - [ ] 9.1 Filter the ASR catalog to the three GigaAM entries, Parakeet Ultra and the two Nemotron models while keeping the catalog, selection, quants, providers, comparison lab and custom URLs; verify the desktop tests and that no other ASR entry is selectable
-- [ ] 9.2 Add the three VAD choices, Nemotron SD and TitaNet SID to the catalog and settings, with Nemotron-3 as VAD default; verify the component tests and persisted selections
+- [ ] 9.2 Add the three VAD choices, Nemotron SD and TitaNet SID to the catalog with a support-model section on the models page, with Nemotron-3 as VAD default; verify the component tests and persisted selections
 - [ ] 9.3 Point the default model selection at the system locale (ru/en → GigaAM v4 RNN-T with CTC as the fast option, CIS/Caucasus → Multilingual v2, other European batch → Parakeet Ultra, European streaming → Nemotron Unified, CJK/Arabic/Turkish/Vietnamese → Nemotron 3.5) and verify first-run downloads, VAD download and model switching
 - [ ] 9.4 Update the model docs generator and translations for the curated catalog; verify `task docs:models:check`, the i18n audit and the generated pages
 - [ ] 9.5 Verify the model comparison lab and custom URL flows still work with the curated set and that an unsupported download fails with the named error
@@ -85,6 +86,7 @@
 - [ ] 10.3 Bundle ffmpeg 9.1 on Linux and verify the packaged app finds and runs it; update the macOS Intel/arm and Windows pins to 9.1
 - [ ] 10.4 Bump the server version to the next minor, publish the release, move `.server-version` after all assets exist, and rebuild the app pin
 - [ ] 10.5 Run `task verify`, the gated model suite and the five-platform dev build; verify the manual desktop path for Russian, English, `auto`, GigaAM v4 RNN-T/CTC, Parakeet Ultra, both Nemotron models, VAD choices, diarization and TitaNet
+- [ ] 10.6 Verify the preserved contracts after the rewrite: the model load response still reports whether the time included a model load (the `server-interface` residency field), comparison runs use the selected VAD model, and the local Windows build needs only the Rust toolchain and the prebuilt GGML supply chain
 
 ## Workflow follow-up
 

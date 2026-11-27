@@ -17,12 +17,17 @@ The recorder SHALL capture the browser window's live content from the desktop co
 
 ### Requirement: The video carries the meeting audio
 
-When the audio recording is available, stopping the video SHALL mux the meeting's mixed audio into the MP4, so the file carries both picture and sound. When no audio take exists, the video SHALL remain silent and the app SHALL say so.
+When the audio recording is available, stopping the video SHALL mux the meeting's mixed audio into the MP4, so the file carries both picture and sound. The video action SHALL start the audio take first and SHALL refuse to start when the audio recording cannot start, reporting the audio error, so a video take without its audio does not exist.
 
 #### Scenario: Watching a recorded meeting
 
 - **WHEN** the person plays the video of a recorded meeting
 - **THEN** the voices are audible in sync with the picture
+
+#### Scenario: Audio cannot start
+
+- **WHEN** the person starts the video action and the audio recording cannot start
+- **THEN** the video action refuses to start and reports the audio error
 
 ### Requirement: The video is filed with its meeting
 

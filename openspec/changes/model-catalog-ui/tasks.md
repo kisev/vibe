@@ -17,6 +17,7 @@
 - [x] 3.2 Make the catalog compact: one row per model with name, role note, size, quant and install state, quants under the row, and at most three actions; verify a long ASR catalog keeps the other sections reachable.
 - [x] 3.3 Mark the active model in each section and switch it from the row; verify the selection persists and applies to the next transcription without a restart.
 - [x] 3.4 Keep download, delete and reveal actions per entry, including the missing-file state.
+- [ ] 3.5 Show the entry details under the compact row: languages, streaming and translation availability for the chosen quantization, and the entry's limitations. The row carries name, role note, size, quant, install state and the provider link today; the rest is reachable only through the section filters, so the honest-metadata and limitations requirements are not yet met without a featured card.
 
 ## 4. Validation and docs
 

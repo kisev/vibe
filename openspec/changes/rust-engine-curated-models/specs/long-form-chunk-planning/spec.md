@@ -21,6 +21,20 @@ The system SHALL plan chunks with the selected VAD model, offering Silero v6.3, 
 - **WHEN** the user selects MarbleNet v2.0
 - **THEN** chunk planning uses MarbleNet and the resulting plan is deterministic
 
+### Requirement: Plans exist for every bounded run
+
+When an engine with an input bound transcribes without a diarization model, the system SHALL still build a chunk plan from detected speech, so planned chunking, cache reuse, and resume apply to every bounded run; speaker attribution SHALL follow overlap matching as it does without a plan.
+
+#### Scenario: Bounded engine without diarization
+
+- **WHEN** a 40-minute recording is transcribed with a VAD model but no diarization model
+- **THEN** a plan exists and every model input is within the engine's bound
+
+#### Scenario: Cache works without diarization
+
+- **WHEN** the same recording is transcribed twice with the cache root configured and no diarization model
+- **THEN** the second run reuses the cached chunk results
+
 ### Requirement: Streaming bypasses chunk planning
 
 A streaming run SHALL process live audio without an external chunk plan, while a batch run over the same model SHALL still respect the model's window.
@@ -106,6 +120,12 @@ The system SHALL report each engine's maximum input duration through model metad
 - **THEN** the request is rejected before any audio is processed
 
 ## REMOVED Requirements
+
+### Requirement: Plans exist without diarization
+
+**Reason**: The Whisper exemption scenario names a family retired with the C++ engine; with every bundled model bounded and planned, the requirement is re-specified without the exemption.
+
+**Migration**: Use `Plans exist for every bounded run` in `long-form-chunk-planning`.
 
 ### Requirement: Whisper keeps its long-form path
 

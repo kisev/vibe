@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The fork credits the original Vibe project and its author wherever a person first meets the app: the repository, the site and the in-app settings. The credit is a factual link to the upstream work, not a claim of affiliation.
+The fork credits the original Vibe project and its author wherever a person first meets the app: the repository, the site and the in-app settings. The credit is a factual link to the upstream work, not a claim of affiliation. Behind the brief credits, a full acknowledgments section names everything the app builds on: the original project, every dependency, and every distributed model.
 
 ## ADDED Requirements
 
@@ -33,3 +33,17 @@ The wording SHALL describe the relationship accurately â€” based on, continues â
 
 - **WHEN** the credit is displayed on any surface
 - **THEN** it says the fork is based on the original project and thanks its author, without implying endorsement
+
+### Requirement: A full acknowledgments section credits everything the app builds on
+
+The site SHALL provide a full acknowledgments section, reachable from the brief credits, that names the original Vibe project and its author, and every project the application depends on and every model it distributes or downloads, each with its upstream address and license.
+
+#### Scenario: Opening the acknowledgments section
+
+- **WHEN** a person follows the link from the footer credit
+- **THEN** the section lists the original project, the dependencies and the models
+
+#### Scenario: A dependency is named
+
+- **WHEN** the app ships a third-party crate or model
+- **THEN** the section names that project with its address and license

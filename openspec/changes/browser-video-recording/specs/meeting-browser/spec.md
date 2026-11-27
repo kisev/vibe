@@ -4,12 +4,17 @@
 
 ### Requirement: The embedded page can be recorded as video
 
-The bar SHALL offer a video recording action for the open content window. While it runs, Vibe SHALL capture that window's picture locally and write an MP4 beside the audio recording, and the capture SHALL stop with the audio, with the action, or when the window closes.
+The bar SHALL offer a video recording action for the open content window. Capture mechanics, file placement and audio coupling are specified by the `video-capture` capability: capture from the desktop compositor — never a window-title grab — the finished MP4 is filed into the meeting's project folder when the recording is saved, and the video action starts the audio take first and refuses to start when the audio cannot start.
 
-#### Scenario: Recording a call with a shared screen
+#### Scenario: Starting a video take
 
-- **WHEN** the user starts video recording in the bar during a meeting
-- **THEN** an MP4 of the content window is written next to the transcript, and the bar shows the recording state until it stops
+- **WHEN** the person starts the video action in the bar and the audio take starts
+- **THEN** capture begins and the bar shows the recording state
+
+#### Scenario: Audio cannot start
+
+- **WHEN** the person starts the video action and the audio recording cannot start
+- **THEN** the video action refuses to start and reports the audio error
 
 #### Scenario: The window closes while recording
 

@@ -23,5 +23,5 @@ Tauri's `with_webview` gives the platform handle, so each engine can be wired wi
 ## Risks / Trade-offs
 
 - A page can be unusable until its CDN origins are allowed; the blocked list must be easy to find and act on.
-- The Windows implementation touches raw COM; a failure there must fall back to navigation-only blocking rather than leaving the page unloadable.
+- The Windows implementation touches raw COM; if a platform's resource filter cannot be installed, the strict mode is not offered there and the enforcement gap is reported — never a silent degrade to navigation-only blocking that still calls itself strict.
 - Linux and macOS mechanisms behave slightly differently under redirects; the tests pin the decision function, and each platform segment is verified on its own.

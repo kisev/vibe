@@ -22,12 +22,12 @@ The tree is split into eight disjoint areas (Tauri core, desktop web, desktop to
 
 A fix gets a spec delta only when it changes what a user or another program observes:
 
-- an explicit "None" device that persists and is distinguishable from "nothing stored";
-- an active model that the catalog refuses to delete;
+- an explicit "None" — a stored empty device list per direction — that persists and is distinguishable from "nothing stored";
+- an active model whose files the catalog refuses to delete, and a delete command that refuses paths outside the models folder;
 - a failed download that surfaces as a failure;
 - one-based speaker ids and option errors with their own code;
 - a commit gate that prints its partial verdict and keeps low findings non-blocking;
-- strict resource filtering on every platform, and a browser log without the meeting secret.
+- a strict mode offered only where it is enforced, never silently degrading to navigation-only blocking, and a browser log without the meeting secret.
 
 Everything else — a redundant clone, a dead branch, a duplicated literal, a missing `permissions:` block — is remediation of existing behavior and belongs to tasks, not to the specs.
 

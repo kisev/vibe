@@ -4,7 +4,7 @@
 
 ### Requirement: Strict resource filtering holds on every platform
 
-The browser window SHALL NOT offer a strict filtering mode on a platform where it does not enforce it.
+A strict filtering mode SHALL enforce both the navigation and the resource allowlist on every platform it is offered on. A platform that cannot enforce resource filtering SHALL NOT offer the strict mode, and degradation to navigation-only blocking SHALL NOT happen silently — an enforcement gap SHALL be reported.
 
 #### Scenario: Strict mode on a platform without a filter
 

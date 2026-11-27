@@ -2,7 +2,7 @@
 
 ## Purpose
 
-While a meeting records, speech becomes committed text within seconds, and the live assistant reads that text to say what is being discussed and whether a question is addressed to the person. Everything runs on the machine.
+While a meeting records, speech becomes committed text within seconds, and the live loop exposes that transcript as a stream for features such as the live assistant. Everything runs on the machine.
 
 ## ADDED Requirements
 
@@ -24,14 +24,14 @@ While a recording runs, the app SHALL transcribe VAD-gated windows of the captur
 - **WHEN** speech continues during a recording
 - **THEN** committed utterances appear within seconds, in order, without repeated phrases at window boundaries
 
-### Requirement: The assistant reads the live transcript
+### Requirement: The live transcript stream is exposed
 
-The assistant SHALL show a persistent window with the current topic and a suggested reply, refreshed when new speech is committed, and SHALL flag hints that answer a question addressed to the person.
+The live loop SHALL expose the committed live transcript stream, with the current topic and the current text, for features such as the live assistant. How hints are requested, throttled and capped is specified by the live-assistant capability.
 
-#### Scenario: A question is asked
+#### Scenario: The assistant consumes the stream
 
-- **WHEN** the live transcript contains a question addressed to the person
-- **THEN** the hint is marked as an answer to that question
+- **WHEN** new speech is committed during a recording
+- **THEN** the topic and current text are available on the live transcript stream, and the live assistant requests hints under its own capability's rules
 
 ### Requirement: Context providers are an extension point
 

@@ -25,11 +25,20 @@ the server to the architecture the original vibe project already used.
 - Keep the catalog, model selection, quantization choice, provider metadata,
   comparison lab, custom URL downloads and the verified-download flow.
 - Add three VAD choices — Silero v6.3, MarbleNet v2.0 and Nemotron-3 — with
-  Nemotron-3 as the default. Nemotron-3 also remains the diarization model and
-  now runs in-process instead of through `vibe-diarize-native`.
+  Nemotron-3 as the default, selected in a new support-model section on the
+  models page. Nemotron-3 also remains the diarization model — the only one;
+  the Sortformer v2.1 entry is retired with the C++ engine that was its only
+  host — and now runs in-process instead of through `vibe-diarize-native`.
 - Add NVIDIA TitaNet-Large as the speaker-identification model. There is no
   separate language-identification model: GigaAM Multilingual v2 carries its
   own `auto` slot.
+- Keep the engine-contract guarantees the review remediation added — one-based
+  speaker ids along the whole path and option-level rejection codes — as
+  requirements of `asr-engines/native`.
+- Comparison runs use the selected VAD model instead of the bundled one, the
+  CLI options wording no longer names `transcribe-cpp`, and the local Windows
+  server build needs only the Rust toolchain and the prebuilt GGML supply
+  chain — no CMake, Ninja, C++ compiler or Vulkan SDK.
 - Publish the new GGUFs under the `kisev` Hugging Face account and mirror
   Nemotron-3 there.
 - Bundle ffmpeg 9.1 on Linux as on the other platforms.
@@ -55,14 +64,23 @@ the server to the architecture the original vibe project already used.
 ### Modified Capabilities
 
 - `asr-engines/transcribe-cpp`: the capability is retired; its requirements
-  move to the native engine and the GigaAM family.
+  move to the native engine and the GigaAM family, including the review
+  remediation's two guarantees, which are re-specified in `asr-engines/native`.
 - `model-capabilities`: GigaAM v4 RNN-T/CTC, Multilingual v2, Parakeet Ultra
   and the two Nemotron models replace the v3-only metadata scenarios.
-- `model-catalog`: the ASR list becomes curated, the three VAD choices and the
-  SD/SID entries become selectable, and the catalog keeps its existing
-  selection, quantization, provider, comparison and custom-URL behavior.
+- `model-catalog`: the ASR list becomes curated, the support-model section
+  appears on the models page with the three VAD choices and the SD/SID
+  entries, the auxiliary-model requirements are retired, and the catalog keeps
+  its existing selection, quantization, provider, comparison and custom-URL
+  behavior.
 - `long-form-chunk-planning`: the input window is per model, VAD is a selected
   model with Nemotron-3 as default, and streaming bypasses chunk planning.
+- `model-comparison`: comparison runs use the selected VAD model (Nemotron-3
+  by default) instead of the bundled one.
+- `transcription-cli`: the options wording no longer names `transcribe-cpp`;
+  the expose-only-what-the-engine-honours rule stays.
+- `local-builds`: the local Windows server build requires only the Rust
+  toolchain and the prebuilt GGML supply chain.
 - `upstream-sync`: the server engine is fork-owned; upstream sync covers the
   desktop and shared app surface only.
 

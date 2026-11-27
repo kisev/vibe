@@ -6,9 +6,9 @@ The embedded browser shows the meeting — including shared screens — but Vibe
 
 ## What Changes
 
-- The bar gains a **record video** action beside the audio record action: it captures the content window's picture while the audio recorder runs (or on its own), and writes an MP4 next to the transcript.
-- Capture is local: ffmpeg grabs the content window on the platform's own compositor (Windows: `gdigrab` with the window title; Linux X11: `x11grab`; macOS: `avfoundation` window capture), so no page code, no WebRTC permission and no upload is involved.
-- The recording stops with the audio or when the window closes, and the file lands in the same folder as the transcript with a matching name.
+- The bar gains a **record video** action beside the audio record action: it starts the audio take first and refuses to start when the audio cannot start, and captures the content window's picture while the audio recorder runs.
+- Capture is local: it takes live frames from the desktop compositor, as the `video-capture` capability specified by the `video-recording-fixes` change requires — never a window-title grab — so no page code, no WebRTC permission and no upload is involved.
+- The recording stops with the audio or when the window closes; the finished MP4 is filed into the meeting's project folder when the recording is saved, as the `video-capture` capability specifies.
 - Failures (no capture backend, a DRM-protected surface) surface in the bar instead of producing an empty file.
 
 ## Capabilities

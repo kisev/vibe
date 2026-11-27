@@ -2,64 +2,59 @@
 
 ## Purpose
 
-A live assistant that reads the running transcript and periodically offers what the conversation is about and how the user might respond, using a provider the user explicitly chose.
+A live assistant that reads the live transcript stream produced while a recording runs and periodically offers what the conversation is about and how the user might respond, using the app's shared local AI connection.
 
 ## ADDED Requirements
 
 ### Requirement: Hints during a recording
 
-While a recording runs with the assistant enabled, the application SHALL derive hints from the transcript produced so far and show them in the recording view, refreshing as new speech arrives. The assistant SHALL NOT alter the recording, the transcript, or the configured transcription options.
+While a recording runs with the assistant enabled, the application SHALL derive hints from the live transcript stream produced by the live-transcription capability and show them in the recording view. The assistant SHALL NOT alter the recording, the live transcript, or the configured transcription options.
 
 #### Scenario: A meeting in progress
 
-- **WHEN** a recording is running with the assistant on and speech is being transcribed
-- **THEN** the panel shows the current topic and a suggested reply, refreshed as the conversation continues
+- **WHEN** a recording is running with the assistant on and new speech is committed to the live transcript stream
+- **THEN** the panel shows the current topic and a suggested reply derived from that speech
 
 #### Scenario: Both sides
 
-- **WHEN** the recording captures the microphone and the system-audio loopback
-- **THEN** the hints are derived from the merged transcript of both sides, and the panel names a missing side when only one is recorded
+- **WHEN** the live transcript stream carries the microphone and the system-audio loopback sides
+- **THEN** the hints are derived from both sides, and the panel names a missing side when only one is recorded
 
 #### Scenario: Silence
 
-- **WHEN** no new speech has been transcribed since the last refresh
-- **THEN** no provider request is made and the previous hints stay visible
+- **WHEN** no new speech has been committed since the last hint
+- **THEN** no hint request is made and the previous hints stay visible
 
-### Requirement: The user chooses the provider
+### Requirement: The assistant uses the shared local AI connection
 
-The application SHALL let the user pick the assistant provider explicitly: the Anthropic API, an OpenAI-compatible endpoint identified by base URL and model, or a configured CLI executable (`claude`, `codex`, `opencode`, or a custom command). The assistant SHALL NOT start a session without a configured provider.
+The assistant SHALL use the app's single local AI connection, as specified by the local-only-ai capability: Ollama, or an OpenAI-compatible endpoint on loopback. The assistant SHALL offer only behaviour settings — enabled, request cap, timeout. It SHALL NOT offer the Anthropic API, remote endpoints, or CLI-executable providers, and SHALL NOT start a session without a working connection.
 
-#### Scenario: Local endpoint
+#### Scenario: Assistant settings
 
-- **WHEN** the provider is an OpenAI-compatible local endpoint
-- **THEN** hints are produced without any network call leaving the machine
+- **WHEN** the person opens the assistant settings
+- **THEN** only behaviour settings are shown, and the provider comes from the shared AI connection
 
-#### Scenario: CLI adapter
+#### Scenario: No connection configured
 
-- **WHEN** the provider is a CLI executable
-- **THEN** the assistant runs that executable with the prompt on stdin and a timeout, and a hanging process is terminated without blocking the recording
+- **WHEN** the shared AI connection is not configured
+- **THEN** the assistant is disabled with a pointer to the AI connection settings
 
-#### Scenario: No provider
+### Requirement: Only text is disclosed, to the local AI connection
 
-- **WHEN** the assistant is enabled with no provider configured
-- **THEN** the panel explains what to configure and no requests are made
+Audio SHALL never leave the device for the assistant. Only transcript text SHALL be sent, and only to the local AI connection, never a remote service — the local-only rule specified by the live-transcription and local-only-ai capabilities holds. The session SHALL state that the provider is local.
 
-### Requirement: Only text is disclosed, to the chosen provider
+#### Scenario: Session disclosure
 
-Audio SHALL never leave the device for the assistant. Only transcript text SHALL be sent, only to the selected provider, and the session SHALL state whether that provider is local or remote.
-
-#### Scenario: Remote provider disclosure
-
-- **WHEN** the selected provider is a remote endpoint
-- **THEN** the panel states that transcript text is sent to it, and a local provider keeps everything on the device
+- **WHEN** a session is running
+- **THEN** the panel states that the provider is local and that only transcript text is sent to it
 
 ### Requirement: Bounded cadence and cancellation
 
-Requests SHALL be throttled by a minimum interval and a minimum amount of new speech, with at most one request in flight; a response that arrives after a newer request has started SHALL be discarded. Stopping the recording SHALL cancel the in-flight request.
+Hint requests SHALL be throttled by a minimum interval and a minimum amount of new speech, with at most one request in flight and no more than the configured request cap for the session. A response that arrives after a newer request has started SHALL be discarded. Stopping the recording SHALL cancel the in-flight request.
 
 #### Scenario: Fast speech
 
-- **WHEN** the transcript grows quickly
+- **WHEN** the live transcript grows quickly
 - **THEN** at most one hint request is in flight and refreshes respect the minimum interval
 
 #### Scenario: Recording stops
@@ -69,9 +64,9 @@ Requests SHALL be throttled by a minimum interval and a minimum amount of new sp
 
 ### Requirement: Failures stay out of the recording
 
-A provider error, timeout, or malformed answer SHALL be shown as a quiet assistant-level notice and SHALL NOT stop the recording, the transcription, or the ability to start another session.
+A connection error, timeout, or malformed answer SHALL be shown as a quiet assistant-level notice and SHALL NOT stop the recording, the live transcription, or the ability to start another session.
 
-#### Scenario: Provider unreachable
+#### Scenario: The connection fails mid-session
 
-- **WHEN** the provider fails mid-session
+- **WHEN** the local AI connection fails during a session
 - **THEN** the panel shows the failure and the recording continues unaffected

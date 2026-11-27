@@ -43,3 +43,15 @@
 **Reason**: The C++ engine's flag-dropping behavior is replaced by the native request validation and capability gating.
 
 **Migration**: Use `model-capabilities` and `asr-engines/native`.
+
+### Requirement: Speaker ids are one-based along the whole path
+
+**Reason**: The C++ engine is retired; the guarantee moves to the native engine's diarization contract unchanged.
+
+**Migration**: Use `asr-engines/native` — the re-specified "Speaker ids are one-based along the whole path".
+
+### Requirement: An unsupported option carries its own error code
+
+**Reason**: The C++ engine is retired; the guarantee moves to the native engine's request validation unchanged.
+
+**Migration**: Use `asr-engines/native` — the re-specified "An unsupported option carries its own error code".

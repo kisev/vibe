@@ -10,17 +10,17 @@ The findings were produced against this tree, not an upstream copy, and most of 
 
 - Every finding is verified against the current tree and either fixed or rejected with a recorded reason. A finding whose premise no longer holds (the code moved, the concern was already handled) is closed as rejected, never silently dropped.
 - The fixes are grouped by area and land together: the Tauri core and the meeting detector, the desktop web layer, the server, CI and repository configuration, the scripts, the website and its locales, and the desktop tooling.
-- Behavior that the review proved wrong is written down as a requirement, so it cannot regress: an explicit "None" device selection must survive restarts, an installed model cannot be deleted from the catalog while it is active, speaker ids are one-based everywhere, and the commit gate reports a partial verdict instead of hiding it.
+- Behavior that the review proved wrong is written down as a requirement, so it cannot regress: an explicit "None" device selection — a stored empty list per direction — must survive restarts, the active model's files cannot be deleted and a delete outside the models folder is refused, speaker ids are one-based everywhere, and the commit gate reports a partial verdict instead of hiding it.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `audio-device-management`: "None" becomes a choice that persists, and a hidden device stays reachable.
-- `model-catalog`: the active model cannot be deleted from the catalog, and a failed download is not reported as success.
+- `audio-device-management`: "None" becomes a stored empty device list per direction that persists and never falls back to the system default, and a hidden device's pin stays stored and restorable.
+- `model-catalog`: the active model's files cannot be deleted from the catalog, the delete command refuses paths outside the models folder, and a failed download is not reported as success.
 - `asr-engines`: speaker ids are one-based across engines, and an unsupported option is reported under its own error code.
 - `dev-tooling`: the commit gate prints and honours a partial verdict, and the sidecar pins it reads are committed.
-- `meeting-browser`: strict resource filtering runs on every platform, and the browser log does not carry a meeting secret.
+- `meeting-browser`: a strict mode is offered only where it is enforced and never silently degrades to navigation-only blocking, and the browser log does not carry a meeting secret.
 
 ## Assumptions
 

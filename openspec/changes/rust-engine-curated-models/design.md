@@ -7,6 +7,10 @@ See `proposal.md` for the motivation. The constraints that shape this design:
 - `transcribe.cpp` is the only ASR engine today; the old Rust host and most of
   its crates are still in the tree, dormant. Upstream vibe still uses that Rust
   stack.
+- This change archives last. Its model-catalog delta targets the main-spec
+  state after `review-remediation`, `model-catalog-ui`, `local-server-build`
+  and the recording/video changes have archived; the chained MODIFIED and
+  REMOVED headers name their targets exactly.
 - `d46a6f95` is the last native host: a 527-line `engine.rs` over
   `whisper-rs`, `parakeet-rs`, `nemotron-rs`, `gigaam-rs` and `vad-rs`.
 - `gigaam-rs` v3 at `f6a5f0c9^` already reads the same GGUF keys
@@ -45,7 +49,7 @@ See `proposal.md` for the motivation. The constraints that shape this design:
 **Non-Goals:**
 
 - Supporting Whisper, Parakeet TDT v3 or the other Parakeet variants, other
-  Nemotron ASR variants, GigaAM v3 or any other ASR family.
+  Nemotron ASR variants, GigaAM v3, Sortformer or any other ASR family.
 - Adding Qwen3-ASR speech-LLMs or general audio LLMs such as GigaChat Audio
   and Omni; they are research only and do not ship.
 - Translation, word timestamps or a separate language-identification model.
@@ -107,6 +111,19 @@ See `proposal.md` for the motivation. The constraints that shape this design:
   diarizer's frame probabilities; Nemotron-3 SD links through
   `nemotron-diarize-rs`; TitaNet-Large gets `titanet-rs` and reuses the
   published GGUF. `vibe-diarize-native` is deleted.
+- **The models page grows a support section.** VAD and speaker-identification
+  selections are made in a fourth, support-model section beside the three role
+  sections; entries never merge across sections. `Auxiliary model state is visible` and `The auxiliary voice model is visible` are removed — every
+  support model is a catalog entry now.
+- **Sortformer is deliberately retired.** Its only host was `transcribe.cpp`;
+  porting it to the native engine mid-rewrite is not worth the scope. The
+  diarization catalog narrows to Nemotron-3, and the startup migration handles
+  a retired Sortformer selection like any other retired family. A later change
+  can port it if the one-speaker fallback case matters.
+- **The engine contract keeps the remediated guarantees.** One-based speaker
+  ids along the whole path and option-level rejection codes are re-specified
+  in `asr-engines/native`, and the model load response keeps reporting
+  residency as the `server-interface` capability requires.
 - **LID is not a model.** GigaAM v4 is ru/en by contract; Multilingual v2 uses
   its built-in `auto` slot. No VoxLingua or other LID model ships.
 - **The catalog stays, the data is owned here.** New GGUFs and the Nemotron

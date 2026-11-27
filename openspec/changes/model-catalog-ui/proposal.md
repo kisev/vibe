@@ -16,7 +16,7 @@ The models page also mixes roles into one large catalog. Cards are big, the same
 
 ## Capabilities
 
-- `model-catalog` (modified): one models surface with a section and a selectable active model per role, and diarization entries that live in the catalog like any other model.
+- `model-catalog` (modified): one models surface with a section and a selectable active model per role, diarization and voice-profile entries that live in the catalog like any other model, and compact rows that carry the entry metadata and limitations the featured cards used to hold.
 
 ## Impact
 

@@ -27,7 +27,7 @@ Each recording SHALL write one mixed track that is the project's audio and trans
 
 ### Requirement: The active device set is visible
 
-Before and during recording the app SHALL list every active device with its own level, SHALL show the total number of tracks, SHALL estimate disk use, and SHALL refuse to start with an empty selection.
+Before and during recording the app SHALL list every active device with its own level, SHALL show the total number of tracks, and SHALL estimate disk use. The app SHALL refuse to start when the selection is empty in both directions: no input device and no output device is selected. A direction left empty is an explicit no-device choice for that direction, not a missing selection, so one empty direction records the other direction instead of blocking the start.
 
 #### Scenario: The wrong device is noticed before speaking
 
@@ -36,8 +36,13 @@ Before and during recording the app SHALL list every active device with its own 
 
 #### Scenario: No devices selected
 
-- **WHEN** the selection is empty
+- **WHEN** the selection is empty in both directions — no input device and no output device selected
 - **THEN** the record action is blocked with the reason
+
+#### Scenario: One direction is left empty
+
+- **WHEN** the person chooses no output device while an input device is selected
+- **THEN** the app records the input direction and does not block the start
 
 ### Requirement: A lost device does not end the recording
 
@@ -61,3 +66,29 @@ While a recording runs the app SHALL keep it reachable from every main-window vi
 
 - **WHEN** the person leaves the recording status view and comes back
 - **THEN** the view shows the same running recording with its elapsed time and a working stop control
+
+## MODIFIED Requirements
+
+### Requirement: Recording never uses a silently replaced device
+
+Devices are never silently replaced. When a selected device cannot be opened, the start SHALL report the device by name and exclude it from the set, and the application MUST NOT record from a different device in its place. The start SHALL fail only when no selected device remains to record at all.
+
+#### Scenario: One of several devices is unavailable
+
+- **WHEN** one selected device cannot be opened
+- **THEN** the start reports it, records the remaining devices, and never substitutes another
+
+#### Scenario: Every device is unavailable
+
+- **WHEN** no selected device can be opened
+- **THEN** the start fails naming the missing devices
+
+#### Scenario: Pinned input missing
+
+- **WHEN** the pinned input device is unavailable, no other device is selected, and the user starts a recording
+- **THEN** the recording does not start and the error names that device
+
+#### Scenario: Picker shows the state
+
+- **WHEN** the pinned device is unavailable
+- **THEN** its picker displays the pinned device as unavailable rather than falling back to another device or to "None"

@@ -8,7 +8,7 @@ The public site's addresses and identity, so a visitor or a crawler always lands
 
 ### Requirement: The site publishes the fork's addresses
 
-Every address the site publishes — its canonical URL and social metadata, its sitemap and robots file, its machine-readable summary, its repository and download links, its installer's release URLs and its structured data — SHALL name the fork. The addresses SHALL agree with each other. Upstream SHALL appear only where the fork credits it: the donation link and the documentation that explains the upstream relationship.
+Every address the site publishes — its canonical URL and social metadata, its sitemap and robots file, its machine-readable summary, its repository and download links, its installer's release URLs and its structured data — SHALL name the fork. The addresses SHALL agree with each other. Upstream SHALL appear only where the fork credits it: the brief footer credit (which links to the full acknowledgments section) and the documentation that explains the upstream relationship.
 
 #### Scenario: A visitor follows the repository link
 
