@@ -70,12 +70,15 @@ the server to the architecture the original vibe project already used.
 
 - `server/Cargo.toml` and `Cargo.lock`, `engine.rs`, `diarization.rs`, engine
   tests, the cache schema, and the server build and release workflows.
-- `server/crates/`: `gigaam-rs` returns and grows Zapformer v4 RNN-T, v4 CTC
-  and MLv2;
+- `server/crates/`: a new shared `asr-core` owns GGUF loading, the GGML
+  runtime/backend, tensor and graph helpers, mel primitives, tokenizers,
+  decoders, segments, streaming state and the common model traits.
+  `gigaam-rs` returns and grows Zapformer v4 RNN-T/CTC and MLv2;
   `parakeet-rs` stays and gains Ultra; `nemotron-rs` stays and gains the two
   Nemotron models; `vad-rs` stays for Silero; new `marblenet-rs` and
   `titanet-rs`; `nemotron-diarize-rs` links in-process; `whisper-rs` and
-  `vibe-diarize-native` are removed. All kept crates are refactored.
+  `vibe-diarize-native` are removed. Family crates keep only their graphs, and
+  all kept code is refactored onto the shared core.
 - Desktop catalog data, model URLs, docs generation, translations and the
   model/speaker settings.
 - New GGUF repositories under `kisev`; the Nemotron-3 mirror.

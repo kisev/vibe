@@ -37,6 +37,8 @@ See `proposal.md` for the motivation. The constraints that shape this design:
 - One native Rust engine and one GGML runtime in the server.
 - Six curated ASR models, three VAD choices, one SD model and one SID model,
   all data-driven through the catalog.
+- One shared infrastructure core, with no duplicated loader, runtime,
+  tokenizer, decoder or segment code across families.
 - No C++ engine, no cmake, no fork and no diarization sidecar.
 - The dependency refresh lands first; this change starts from it.
 
@@ -60,6 +62,14 @@ See `proposal.md` for the motivation. The constraints that shape this design:
   CPU, Vulkan and Metal archives come from the existing `libs:fetch` supply
   chain. The build no longer needs cmake or a C++ compiler. Bindings may be
   committed to remove the libclang build dependency later.
+- **Shared `asr-core`, family-owned graphs.** The GGUF loader, GGML
+  runtime/backend/device layer, tensor and graph helpers, mel/fbank primitives,
+  tokenizers, RNN-T/TDT/CTC decoders, segment/timestamp helpers, streaming
+  state and the common `Model`/`Session`/`Stream` traits live in `asr-core`.
+  `gigaam-rs`, `parakeet-rs` and `nemotron-rs` keep only their encoder, head,
+  config and language-conditioning code. We deliberately do not build a
+  universal graph DSL: the encoder graphs genuinely differ, and forcing them
+  into one abstraction would hide more than it shares.
 - **ASR is a curated allowlist over the catalog.** The catalog UI, providers,
   quants, comparison and custom URLs stay; the ASR list is filtered to
   `gigaam-v4-rnnt`, `gigaam-v4-ctc`, `gigaam-multilingual-v2-rnnt`,
@@ -84,9 +94,10 @@ See `proposal.md` for the motivation. The constraints that shape this design:
   and its own windows. Nemotron Labs Unified is the European streaming model;
   Nemotron 3.5 is the 32-language streaming model. Both are batch-capable
   through the same engine.
-- **Every kept crate is refactored.** `gigaam-rs`, `parakeet-rs`,
-  `nemotron-rs`, `vad-rs` and `nemotron-diarize-rs` are brought to the current
-  style, API and test bar; none is revived unchanged.
+- **Every kept crate is refactored onto `asr-core`.** `gigaam-rs`,
+  `parakeet-rs`, `nemotron-rs`, `vad-rs` and `nemotron-diarize-rs` are brought
+  to the current style, API and test bar; none is revived unchanged, and no
+  family keeps a private copy of the shared loader/runtime/tokenizer/decoder.
 - **Support models share the engine process.** Silero v6.3 stays on `vad-rs`;
   MarbleNet v2.0 gets a small `marblenet-rs`; Nemotron-3 VAD uses the
   diarizer's frame probabilities; Nemotron-3 SD links through
@@ -120,6 +131,9 @@ See `proposal.md` for the motivation. The constraints that shape this design:
   Nemotron 3.5 as the cache-aware alternative.
 - [Dependency majors break the tree] → the separate `dependency-refresh` lands
   first, green on `task verify` and CI.
+- [Shared core turns into an over-generalized graph DSL] → share
+  infrastructure only; encoder and head graphs stay family-owned, and the
+  dependency graph is reviewed for duplicate modules.
 - [Old installed ASR files stop loading] → the native loader names the
   unsupported model and points at the catalog; old files are not deleted.
 - [TitaNet is English-trained] → the user already validates it on Russian;
@@ -132,6 +146,8 @@ See `proposal.md` for the motivation. The constraints that shape this design:
 ## Migration Plan
 
 1. Land `dependency-refresh` first.
+1. Extract `asr-core` from the dormant crates and remove the duplicated
+   infrastructure before any family work.
 1. Restore the native host and prove the in-process GGML path with the support
    models and TitaNet; no `transcribe.cpp` in the build.
 1. Port GigaAM v4 RNN-T batch, then v4 CTC, then Multilingual v2, then
