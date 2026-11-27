@@ -64,11 +64,22 @@ reason = "zip used only at build time on the pinned swagger-ui bundle"
 id = "RUSTSEC-2026-0429"
 reason = "zip used only at build time on the pinned swagger-ui bundle"
 
-# tokio AsyncFd constructors are unsound from safe code; the server never
-# constructs AsyncFd from a foreign fd, and no patched tokio exists yet
+# AES-CBC entries and ZipStreamReader local-header names; both affect reading
+# untrusted archives, while utoipa-swagger-ui only unpacks its own pinned
+# bundle at build time and never with a password.
 [[advisories.ignore]]
-id = "RUSTSEC-2026-0386"
-reason = "tokio unsoundness, no patch released; server does not use the unsafe constructors"
+id = "RUSTSEC-2026-0545"
+reason = "zip used only at build time on the pinned swagger-ui bundle"
+
+[[advisories.ignore]]
+id = "RUSTSEC-2026-0548"
+reason = "zip used only at build time on the pinned swagger-ui bundle"
+
+# humantime is unmaintained because chrono is; the server only uses
+# parse_duration on the operator-set unload timeout, with no untrusted input.
+[[advisories.ignore]]
+id = "RUSTSEC-2026-0542"
+reason = "humantime parses a local timeout string; no vulnerability, no safe upgrade"
 
 [bans]
 multiple-versions = "deny"
