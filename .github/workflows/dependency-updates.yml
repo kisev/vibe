@@ -45,7 +45,7 @@ jobs:
               with:
                   token: ${{ secrets.RENOVATE_TOKEN }}
                   # Same version as mise.toml, so a local dry run matches this run.
-                  renovate-version: 45.1.1
+                  renovate-version: 45.3.2
               env:
                   RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
                   RENOVATE_CONFIG_FILE: renovate.json

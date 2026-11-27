@@ -26,9 +26,9 @@ min_version = "2026.10.10"
 # Renovate's yarn parser pulls @yarnpkg/libzip@3.2.2. It is signed and published
 # from yarnpkg/berry by yarnbot like 3.2.0/3.2.1, but without their provenance
 # attestations; the narrow exclusion keeps the no-downgrade policy everywhere else.
-"npm:renovate" = { version = "45.1.1", trust_policy_excludes = ["@yarnpkg/libzip@3.2.2"] }
+"npm:renovate" = { version = "45.3.2", trust_policy_excludes = ["@yarnpkg/libzip@3.2.2"] }
 "cargo:cargo-audit" = "0.23.0"
-"cargo:cargo-deny" = "0.22.1"
+"cargo:cargo-deny" = "0.22.2"
 "cargo:cargo-edit" = "0.13.14"
 "cargo:cargo-machete" = "0.10.1"
 "cargo:cargo-outdated" = "0.20.0"
