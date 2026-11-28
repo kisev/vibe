@@ -439,7 +439,7 @@ fn restore_displayed(app: &AppHandle, session: u64) {
 /// `WebviewWindow`; recording stays reachable from the main window, and the system browser
 /// remains the escape hatch. This deliberately has no panic path.
 #[cfg(target_os = "macos")]
-fn build_session_window(app: &AppHandle, session: u64, info: &BrowserSessionInfo, parsed: Url) -> Result<(), String> {
+pub(super) fn build_session_window(app: &AppHandle, session: u64, info: &BrowserSessionInfo, parsed: Url) -> Result<(), String> {
     let navigation_app = app.clone();
     let window = tauri::WebviewWindowBuilder::new(app, page_label(session), WebviewUrl::External(parsed))
         .title(info.host.clone())

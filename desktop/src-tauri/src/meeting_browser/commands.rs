@@ -3,9 +3,11 @@
 
 use super::lifecycle::{
     browser_label, build_session_window, close_session, emit_session, finalize_session, lock_runtime, page_label, redact_query,
-    refuse_if_blocked, reload_browser_pages, resize_children, resize_to_window, sync_meeting_suppression, BrowserSession,
-    BrowserSessionInfo, NEXT_SESSION, RUNTIME,
+    refuse_if_blocked, reload_browser_pages, sync_meeting_suppression, BrowserSession, BrowserSessionInfo, NEXT_SESSION, RUNTIME,
 };
+// The chrome/page layout only exists in the multi-webview window, which is Windows and Linux.
+#[cfg(not(target_os = "macos"))]
+use super::lifecycle::{resize_children, resize_to_window};
 use super::resource_filter;
 use crate::browser_policy;
 use crate::config::STORE_FILENAME;
