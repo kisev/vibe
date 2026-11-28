@@ -7,8 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~
 import { Spinner } from '~/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
 import { variantsWithAvailability, type TranscriptVariant } from '~/lib/meeting-store'
-import { getModelDisplayName } from '~/lib/model'
-import { basename } from '~/lib/path'
+import { modelDisplayName } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
 import type { Job } from '../hooks/use-transcribe-queue'
 import { useSession } from '../session'
@@ -56,9 +55,7 @@ export default function MeetingVariantsBar({ job, onCompare }: { job: Job | null
 	const active = checked.find((variant) => variant.id === activeVariantId) ?? checked[0]
 
 	function label(variant: TranscriptVariant) {
-		const model = variant.modelPath
-			? (preference.modelDisplayNames[variant.modelPath] ?? getModelDisplayName(basename(variant.modelPath)))
-			: m.selectModel()
+		const model = variant.modelPath ? modelDisplayName(preference.modelDisplayNames, variant.modelPath) : m.selectModel()
 		const when = variantDate(variant.createdAt)
 		// The date is when this transcription was made, not when the meeting took place: say so,
 		// otherwise switching variants reads as if the meeting's own date had changed.

@@ -5,8 +5,7 @@ import * as fs from '@tauri-apps/plugin-fs'
 import { Download, MoreHorizontal, Plus, Search, Settings, Smartphone, X } from 'lucide-react'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
-import { getModelDisplayName } from '~/lib/model'
-import { basename } from '~/lib/path'
+import { modelDisplayName } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
@@ -354,7 +353,7 @@ function SessionRow({ job, active, onOpen, onCancel }: { job: Job; active: boole
 	// queue; a plain enqueue shows them from the moment its run starts.
 	const model = job.lastRunModelPath ?? job.runModelPath
 	const language = job.lastRunLanguage ?? job.runLanguage
-	const modelName = model ? (preference.modelDisplayNames[model] ?? getModelDisplayName(basename(model))) : null
+	const modelName = model ? modelDisplayName(preference.modelDisplayNames, model) : null
 	const runDetails =
 		job.status === 'running' || job.status === 'queued' ? [modelName, language ? language.toUpperCase() : null].filter(Boolean).join(' · ') : ''
 

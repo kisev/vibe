@@ -24,6 +24,7 @@ vi.mock('~/lib/meeting-store', () => ({
 }))
 vi.mock('~/lib/model', () => ({
 	getModelDisplayName: (name: string) => name,
+	modelDisplayName: (_displayNames: Record<string, string>, path: string) => path,
 	listInstalledModels: async () => [],
 }))
 

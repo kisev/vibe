@@ -6,8 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '~/components/u
 import { Switch } from '~/components/ui/switch'
 import { openSettingsSection } from '~/lib/app'
 import { useModelGates } from '~/providers/model-gates'
-import { getModelDisplayName, hidesStableTimestamps } from '~/lib/model'
-import { basename } from '~/lib/path'
+import { hidesStableTimestamps, modelDisplayName } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
 
 function OptionRow({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
@@ -39,7 +38,7 @@ export default function RetranscribeDialog({
 	const modelGates = useModelGates()
 	// Renamed models keep their custom label; otherwise fall back to the file's friendly name.
 	const modelPath = preference.modelPath
-	const modelName = modelPath ? (preference.modelDisplayNames[modelPath] ?? getModelDisplayName(basename(modelPath))) : m.selectModel()
+	const modelName = modelPath ? modelDisplayName(preference.modelDisplayNames, modelPath) : m.selectModel()
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>

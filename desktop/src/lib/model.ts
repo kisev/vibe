@@ -2,8 +2,17 @@ import { invoke } from '@tauri-apps/api/core'
 import * as pathExt from '@tauri-apps/api/path'
 import * as fsExt from '@tauri-apps/plugin-fs'
 import { catalogRoleOf, matchInstalled } from './catalog'
+import { basename } from './path'
 import { beginDownload, downloadName, endDownload } from './downloads'
-import { diarizeModelFilename, embeddingModelFilename, legacyDiarizationFilenames, segmentModelFilename, vadModelFilename, type ModelDownload, type ModelIntegrity } from './config'
+import {
+	diarizeModelFilename,
+	embeddingModelFilename,
+	legacyDiarizationFilenames,
+	segmentModelFilename,
+	vadModelFilename,
+	type ModelDownload,
+	type ModelIntegrity,
+} from './config'
 import { lsFiles } from './fs'
 import { NamedPath } from './types'
 
@@ -93,6 +102,15 @@ export function getModelDisplayName(filename: string) {
 	const match = matchInstalled(filename)
 	if (match) return `${match.model.name} · ${match.quant}`
 	return getFriendlyModelName(filename)
+}
+
+/**
+ * The name to show for a model path: the display name the catalog assigned when the
+ * path is a known entry, the friendly file-name reading otherwise. One helper so the
+ * sidebar rows, the variants bar and the re-run dialogs cannot drift apart.
+ */
+export function modelDisplayName(displayNames: Record<string, string>, path: string) {
+	return displayNames[path] ?? getModelDisplayName(basename(path))
 }
 
 /** A model file on disk, together with the verdict of the backend integrity check. */
