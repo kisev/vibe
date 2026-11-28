@@ -8,7 +8,7 @@ A local Windows installer can be built from a checkout with the server sidecar c
 
 ### Requirement: The local Windows build compiles the server from the checkout
 
-The Windows local build SHALL offer a mode that compiles `vibe-server` from the synced checkout and stages it as the sidecar before the Tauri bundle, and SHALL NOT download the released server sidecar in that mode.
+The Windows local build SHALL offer a mode that compiles `vibe-server` from the synced checkout and stages it as the sidecar before the Tauri bundle, and SHALL NOT stage the released server binary in that mode (the Windows release archive may still be fetched for its ffmpeg sidecar; the server it contains is never staged).
 
 #### Scenario: Server changes reach the installer
 

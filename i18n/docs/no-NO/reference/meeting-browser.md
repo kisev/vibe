@@ -1,8 +1,8 @@
-<!-- source: c290420a1e5b -->
+<!-- source: 24a92aa96ce4 -->
 
 # Møtenettleseren
 
-Møtenettleseren er ett enkelt Vibe-vertet vindu: Vibes nettleserlinje (adresse, tilbake, fremover, last inn på nytt, åpne eksternt, lukk og opptakshandlingen) fyller den øverste stripen, og siden fyller resten av det samme vinduet under den. Det finnes ingen egen linje som alltid ligger øverst. Denne siden lister opp ordningene, tillatelseslisten og innstillingsveiene; [forklaringen](../explanation/meeting-browser.md) dekker hvorfor det virker slik, og [fremgangsmåten](../how-to/use-the-meeting-browser.md) dekker trinnene.
+Møtenettleseren er ett enkelt Vibe-vertet vindu: Vibes nettleserlinje (adresse, tilbake, fremover, last inn på nytt, åpne eksternt, lukk og opptakshandlingen) fyller den øverste stripen, og siden fyller resten av det samme vinduet under den. Det finnes ingen egen linje som alltid ligger øverst. Denne siden lister opp ordningene, tillatelseslisten og innstillingsveiene; [forklaringen](/vibe/docs#meeting-browser) dekker hvorfor det virker slik, og [fremgangsmåten](/vibe/docs#use-the-meeting-browser) dekker trinnene.
 
 ## URL-ordninger
 

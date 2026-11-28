@@ -1,4 +1,4 @@
-<!-- source: 6c92c3161f29 -->
+<!-- source: 471f6e31a19a -->
 
 # Kanály aktualizací
 
@@ -43,4 +43,4 @@ Každý soubor je `latest.json`, který vytvořilo vydané sestavení. Kanál be
 - Instalace Beta přejde na finální vydání přepnutím na Release, kde se `X.Y.Z` řadí nad své kandidáty.
 - Aplikace sestavené před soubory kanálů (upstreamová řada 3.x) stále čtou to vydání GitHubu, které je označeno jako „latest“. Co se jim doručí, určuje `gh release edit --latest`, spuštěné jako poslední.
 
-Postupy najdete v [Publikování vydání](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) a [Vytvoření dev sestavení](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md) a důvody, proč mají řady a přípony právě tento tvar, ve [vysvětlení](../explanation/update-channels-design.md).
+Postupy najdete v [Publikování vydání](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) a [Vytvoření dev sestavení](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md) a důvody, proč mají řady a přípony právě tento tvar, ve [vysvětlení](/vibe/docs#update-channels-design).

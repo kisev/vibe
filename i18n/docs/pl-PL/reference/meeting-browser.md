@@ -1,8 +1,8 @@
-<!-- source: c290420a1e5b -->
+<!-- source: 24a92aa96ce4 -->
 
 # Przeglądarka spotkań
 
-Przeglądarka spotkań to jedno okno hostowane przez Vibe: pasek Vibe (adres, wstecz, dalej, odświeżenie, otwarcie w przeglądarce systemowej, zamknięcie i akcja nagrywania) wypełnia górny pas, a strona zajmuje resztę tego samego okna pod nim. Nie ma osobnego paska zawsze na wierzchu. Ta strona wymienia schematy, listę dozwolonych i ścieżki ustawień; [wyjaśnienie](../explanation/meeting-browser.md) opisuje, dlaczego działa to w ten sposób, a [instrukcja](../how-to/use-the-meeting-browser.md) — poszczególne kroki.
+Przeglądarka spotkań to jedno okno hostowane przez Vibe: pasek Vibe (adres, wstecz, dalej, odświeżenie, otwarcie w przeglądarce systemowej, zamknięcie i akcja nagrywania) wypełnia górny pas, a strona zajmuje resztę tego samego okna pod nim. Nie ma osobnego paska zawsze na wierzchu. Ta strona wymienia schematy, listę dozwolonych i ścieżki ustawień; [wyjaśnienie](/vibe/docs#meeting-browser) opisuje, dlaczego działa to w ten sposób, a [instrukcja](/vibe/docs#use-the-meeting-browser) — poszczególne kroki.
 
 ## Schematy URL
 

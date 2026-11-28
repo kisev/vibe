@@ -1,5 +1,6 @@
 import * as pathApi from '@tauri-apps/api/path'
 import * as fs from '@tauri-apps/plugin-fs'
+import { basename } from './path'
 import {
 	MEETING_INDEX_FILENAME,
 	MEETING_VERSION,
@@ -109,10 +110,6 @@ function toFileStem(name: string) {
 		.trim()
 		.replace(/^\.+/, '')
 	return (cleaned || 'meeting').slice(0, 120)
-}
-
-function basename(path: string) {
-	return path.split(/[/\\]/).pop() ?? path
 }
 
 function parentOf(path: string) {

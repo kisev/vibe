@@ -1,8 +1,8 @@
-<!-- source: a039b159d4fd -->
+<!-- source: 02fca5d68b4b -->
 
 # Usa el navegador de reuniones
 
-Vibe puede alojar una llamada en su propia ventana basada en Chromium: la barra de la aplicación (dirección, atrás, adelante, recargar, abrir externo, cerrar y **Grabar esta llamada**) está en la parte superior, y la página llena el resto de esa misma ventana. No hay una ventana de barra separada. Consulta [Referencia del navegador de reuniones](../reference/meeting-browser.md) para los esquemas de URL y la lista de permitidos, y [la explicación](../explanation/meeting-browser.md) para saber por qué el mecanismo funciona así.
+Vibe puede alojar una llamada en su propia ventana basada en Chromium: la barra de la aplicación (dirección, atrás, adelante, recargar, abrir externo, cerrar y **Grabar esta llamada**) está en la parte superior, y la página llena el resto de esa misma ventana. No hay una ventana de barra separada. Consulta [Referencia del navegador de reuniones](/vibe/docs#meeting-browser-reference) para los esquemas de URL y la lista de permitidos, y [la explicación](/vibe/docs#meeting-browser) para saber por qué el mecanismo funciona así.
 
 ## Abre una llamada en Vibe
 

@@ -1,8 +1,8 @@
-<!-- source: c290420a1e5b -->
+<!-- source: 24a92aa96ce4 -->
 
 # Besprechungsbrowser
 
-Der Besprechungsbrowser ist ein einzelnes von Vibe gehostetes Fenster: Die Leiste von Vibe (Adresse, Zurück, Vorwärts, Neu laden, extern öffnen, Schließen und die Aufnahmeaktion) füllt den oberen Streifen, und die Seite nimmt den Rest desselben Fensters darunter ein. Es gibt keine separate, immer sichtbare Leiste. Diese Seite listet die Schemata, die Allowlist und die Einstellungspfade auf; [die Erklärung](../explanation/meeting-browser.md) behandelt, warum es so funktioniert, und [die Anleitung](../how-to/use-the-meeting-browser.md) die Schritte.
+Der Besprechungsbrowser ist ein einzelnes von Vibe gehostetes Fenster: Die Leiste von Vibe (Adresse, Zurück, Vorwärts, Neu laden, extern öffnen, Schließen und die Aufnahmeaktion) füllt den oberen Streifen, und die Seite nimmt den Rest desselben Fensters darunter ein. Es gibt keine separate, immer sichtbare Leiste. Diese Seite listet die Schemata, die Allowlist und die Einstellungspfade auf; [die Erklärung](/vibe/docs#meeting-browser) behandelt, warum es so funktioniert, und [die Anleitung](/vibe/docs#use-the-meeting-browser) die Schritte.
 
 ## URL-Schemata
 

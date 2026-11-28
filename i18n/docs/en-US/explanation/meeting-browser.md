@@ -40,4 +40,4 @@ Closing the window while recording asks whether to stop or keep recording in the
 - DRM-heavy or WebRTC-hostile sites may work better in the system browser; **Open in system browser** is the supported fallback.
 - Windows is validated first. The other platforms use their own webviews and fall back to the system browser if the window cannot host the call.
 
-Facts and the allowlist rules are in [Meeting browser reference](../reference/meeting-browser.md); the steps are in [Use the meeting browser](../how-to/use-the-meeting-browser.md).
+Facts and the allowlist rules are in [Meeting browser reference](/vibe/docs#meeting-browser-reference); the steps are in [Use the meeting browser](/vibe/docs#use-the-meeting-browser).

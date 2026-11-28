@@ -6,7 +6,7 @@ The fork already records the original project once, in the README's fork note. T
 
 ## Decisions
 
-- **One wording, three placements.** "Vibe is based on the original project by @thewh1teagle — thank you" appears in the README Credits section, the site footer and Settings → General. The same text everywhere avoids three subtly different claims.
+- **One wording, three placements.** "Vibe is based on the original project by @thewh1teagle — thank you" appears in the README Credits section, the site footer and Settings → General. The same text everywhere avoids three subtly different claims. The README's landing prose may expand the shared claim into fuller sentences (it did at implementation: "based on" plus the non-affiliation clause), as long as every placement carries the same claim — fork, thanks, no endorsement.
 - **Links point at the source.** The project link targets `https://github.com/thewh1teagle/vibe`; the author link targets `https://github.com/thewh1teagle`. No tracking parameters.
 - **Placement before depth.** In the README the credit sits above the feature tour, not at the bottom; in the site footer it is a normal footer line with the other project links; in the app it sits under the help actions, visible without scrolling far.
 - **Localized in the app and site, English in the README.** The README is the repository's landing text and stays English; the site and app use their existing i18n catalogs with English fallback until translations land.

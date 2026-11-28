@@ -70,6 +70,7 @@ mkdir -p "$dest/desktop" "$dest/scripts/ci"
 
 BASH = r'''#!/bin/bash
 printf 'bash %s\n' "$*" >>"${STUB_EVENTS:?}"
+printf 'local-server %s\n' "${VIBE_LOCAL_SERVER:-0}" >>"${STUB_EVENTS:?}"
 exit 0
 '''
 
@@ -200,6 +201,28 @@ class LocalWindowsBuildTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Windows drive path", result.stderr)
         self.assertNotIn("build", self.event_lines())
+
+    def test_local_server_mode_stages_the_checkout_server(self) -> None:
+        result = self.run_build("--local-server")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # The sidecar staging runs under the local-server flag, so the released
+        # server binary is never staged.
+        self.assertIn("local-server 1", self.event_lines())
+        script = (self.checkout("vibe-build") / "local-build.ps1").read_text(encoding="utf-8")
+        self.assertIn("vswhere.exe", script)
+        self.assertIn(r"CMake\CMake\bin", script)
+        self.assertIn(r"CMake\Ninja", script)
+        self.assertIn("build-server.sh", script)
+
+    def test_the_plain_build_carries_no_server_block(self) -> None:
+        result = self.run_build()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("local-server 1", self.event_lines())
+        script = (self.checkout("vibe-build") / "local-build.ps1").read_text(encoding="utf-8")
+        self.assertNotIn("vswhere.exe", script)
+        self.assertNotIn("build-server.sh", script)
 
 
 if __name__ == "__main__":

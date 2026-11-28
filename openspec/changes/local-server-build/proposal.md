@@ -29,7 +29,7 @@ voice-memory server changes required.
 
 ### New Capabilities
 
-- None; this is build tooling.
+- `local-builds`: the local Windows build compiles the server from the checkout instead of staging the released sidecar.
 
 ### Modified Capabilities
 

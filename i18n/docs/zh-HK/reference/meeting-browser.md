@@ -1,8 +1,8 @@
-<!-- source: c290420a1e5b -->
+<!-- source: 24a92aa96ce4 -->
 
 # 會議瀏覽器
 
-會議瀏覽器是單一由 Vibe 承載的視窗：Vibe 的瀏覽器介面（網址、上一頁、下一頁、重新載入、在外部開啟、關閉，以及錄音操作）填滿頂部橫條，頁面則佔據同一視窗下方的其餘部分。並沒有另一個獨立的置頂橫條。本頁列出 scheme、允許清單和設定路徑；[說明](../explanation/meeting-browser.md)涵蓋它為何如此運作，[操作指南](../how-to/use-the-meeting-browser.md)則涵蓋操作步驟。
+會議瀏覽器是單一由 Vibe 承載的視窗：Vibe 的瀏覽器介面（網址、上一頁、下一頁、重新載入、在外部開啟、關閉，以及錄音操作）填滿頂部橫條，頁面則佔據同一視窗下方的其餘部分。並沒有另一個獨立的置頂橫條。本頁列出 scheme、允許清單和設定路徑；[說明](/vibe/docs#meeting-browser)涵蓋它為何如此運作，[操作指南](/vibe/docs#use-the-meeting-browser)則涵蓋操作步驟。
 
 ## URL scheme
 

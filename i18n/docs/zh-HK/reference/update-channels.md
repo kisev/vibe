@@ -1,4 +1,4 @@
-<!-- source: 6c92c3161f29 -->
+<!-- source: 471f6e31a19a -->
 
 # 更新頻道
 
@@ -43,4 +43,4 @@
 - Beta 安裝可透過切換到 Release 來移至最終發行版本，因為 `X.Y.Z` 的排序高於其候選版本。
 - 在頻道檔案出現之前建置的應用程式（上游 3.x 版本線）仍會讀取被標記為「latest」的 GitHub 發行版本。`gh release edit --latest` 就是會提供給它們的內容，最後執行。
 
-程序見[發佈版本](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md)和[剪出 dev 構建](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md)，版本線與後綴為何如此設計見[說明](../explanation/update-channels-design.md)。
+程序見[發佈版本](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md)和[剪出 dev 構建](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md)，版本線與後綴為何如此設計見[說明](/vibe/docs#update-channels-design)。

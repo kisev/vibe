@@ -123,7 +123,7 @@ source: {stamp}
 
         self.assertIn("docs fr-FR: 1 of the 1 pages not translated, using fallback", warnings)
 
-    def test_a_relative_link_must_resolve_in_the_translated_set(self) -> None:
+    def test_a_relative_link_is_rejected_because_the_site_cannot_resolve_it(self) -> None:
         content_i18n.DOC_RELATIVE = ("tutorials/install.md", "reference/meeting-browser.md")
         write(self.docs / "en-US/tutorials/install.md", "# Install\n")
         write(self.docs / "en-US/reference/meeting-browser.md", "# Meeting browser\n")
@@ -133,23 +133,20 @@ source: {stamp}
 
         issues, _ = content_i18n.audit()
 
-        self.assertEqual([issue for issue in issues if "links to" in issue], [])
+        self.assertTrue(any("uses a relative link the site cannot resolve: ../reference/meeting-browser.md" in issue for issue in issues))
 
         write(path, "# Installation\n\nVoir [la référence](/vibe/docs#meeting-browser-reference).\n")
 
         issues, _ = content_i18n.audit()
 
-        self.assertEqual([issue for issue in issues if "links to" in issue], [])
-
-        write(path, "# Installation\n\nVoir [le guide](../how-to/publish-a-release.md).\n")
-
-        issues, _ = content_i18n.audit()
-
-        self.assertTrue(any("links to a page outside the translated set: ../how-to/publish-a-release.md" in issue for issue in issues))
+        self.assertEqual([issue for issue in issues if "links to" in issue or "cannot resolve" in issue], [])
 
     def test_a_repository_address_is_allowed_for_an_english_only_document(self) -> None:
         content_i18n.DOC_RELATIVE = ("tutorials/install.md",)
         write(self.docs / "en-US/tutorials/install.md", "# Install\n")
+        # The site renders the repository address as a plain link; a main-ref path
+        # must exist in the tree, so the test root carries the file it points at.
+        write(self.root / "docs/how-to/publish-a-release.md", "# Publish a release\n")
         write(
             self.docs / "fr-FR/tutorials/install.md",
             "# Installation\n\nVoir [le guide](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md).\n",
@@ -158,6 +155,12 @@ source: {stamp}
         issues, _ = content_i18n.audit()
 
         self.assertEqual([issue for issue in issues if "links to" in issue], [])
+
+        write(self.docs / "fr-FR/tutorials/install.md", "# Installation\n\nVoir [le guide](https://github.com/kisev/vibe/blob/main/docs/how-to/gone.md).\n")
+
+        issues, _ = content_i18n.audit()
+
+        self.assertTrue(any("links to a file missing from the repository: https://github.com/kisev/vibe/blob/main/docs/how-to/gone.md" in issue for issue in issues))
 
     def test_an_update_channel_page_shows_the_app_labels(self) -> None:
         write(

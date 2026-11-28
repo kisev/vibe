@@ -1,4 +1,4 @@
-<!-- source: 9c31096c83bd -->
+<!-- source: c47dfc5ed7ab -->
 
 # Navegador de reuniones
 
@@ -42,4 +42,4 @@ Cerrar la ventana mientras se graba pregunta si detener la grabación o seguir g
 - Los sitios con mucho DRM o poco amigables con WebRTC pueden funcionar mejor en el navegador del sistema; **Abrir en el navegador del sistema** es el recurso de respaldo admitido.
 - Windows se valida primero. Las demás plataformas usan sus propios webviews y recurren al navegador del sistema si la ventana no puede alojar la llamada.
 
-Los hechos y las reglas de la lista de permitidos están en [Referencia del navegador de reuniones](../reference/meeting-browser.md); los pasos están en [Usa el navegador de reuniones](../how-to/use-the-meeting-browser.md).
+Los hechos y las reglas de la lista de permitidos están en [Referencia del navegador de reuniones](/vibe/docs#meeting-browser-reference); los pasos están en [Usa el navegador de reuniones](/vibe/docs#use-the-meeting-browser).

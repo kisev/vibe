@@ -1,4 +1,4 @@
-<!-- source: 6c92c3161f29 -->
+<!-- source: 471f6e31a19a -->
 
 # Каналы обновлений
 
@@ -43,4 +43,4 @@
 - Установка Beta переходит на финальный релиз переключением на Release, где `X.Y.Z` выше своих кандидатов.
 - Приложения, собранные до появления файлов каналов (линейка 3.x от upstream), по-прежнему читают тот выпуск GitHub, который помечен как «latest». Именно `gh release edit --latest` доставляется им, и запускается он последним.
 
-См. [Публикация релиза](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) и [Создание dev-сборки](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md) для процедур, а [объяснение](../explanation/update-channels-design.md) — о том, почему ветки и суффиксы устроены именно так.
+См. [Публикация релиза](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) и [Создание dev-сборки](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md) для процедур, а [объяснение](/vibe/docs#update-channels-design) — о том, почему ветки и суффиксы устроены именно так.

@@ -5,6 +5,9 @@ import * as fs from '@tauri-apps/plugin-fs'
 import { Download, MoreHorizontal, Plus, Search, Settings, Smartphone, X } from 'lucide-react'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
+import { getModelDisplayName } from '~/lib/model'
+import { basename } from '~/lib/path'
+import { usePreferenceProvider } from '~/providers/preference'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
 import { cn } from '~/lib/style'
@@ -333,6 +336,7 @@ function RecentRow({
 
 /** One job from the running session — it shows up the moment it is queued, not when it is saved. */
 function SessionRow({ job, active, onOpen, onCancel }: { job: Job; active: boolean; onOpen: () => void; onCancel: () => void }) {
+	const preference = usePreferenceProvider()
 	const status =
 		job.status === 'running'
 			? `${m.transcribing()} ${Math.round(job.progress)}%`
@@ -344,6 +348,15 @@ function SessionRow({ job, active, onOpen, onCancel }: { job: Job; active: boole
 						? m.cancel()
 						: ''
 	const cancellable = job.status === 'running' || job.status === 'queued'
+	// Only the run's own stamps: the queue snapshots model and language when the run
+	// starts (lastRun), so the row describes what the run actually uses — never the
+	// live selection. A queued row carries a per-run choice (runModelPath) from the
+	// queue; a plain enqueue shows them from the moment its run starts.
+	const model = job.lastRunModelPath ?? job.runModelPath
+	const language = job.lastRunLanguage ?? job.runLanguage
+	const modelName = model ? (preference.modelDisplayNames[model] ?? getModelDisplayName(basename(model))) : null
+	const runDetails =
+		job.status === 'running' || job.status === 'queued' ? [modelName, language ? language.toUpperCase() : null].filter(Boolean).join(' · ') : ''
 
 	return (
 		<div className={cn('group relative flex items-center rounded-xl transition-colors duration-150', active ? 'bg-muted' : 'hover:bg-muted/60')}>
@@ -352,7 +365,10 @@ function SessionRow({ job, active, onOpen, onCancel }: { job: Job; active: boole
 				{status && (
 					<p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
 						{job.status === 'running' && <Spinner className="h-3 w-3" />}
-						{status}
+						<span className="truncate">
+							{status}
+							{runDetails && ` · ${runDetails}`}
+						</span>
 					</p>
 				)}
 			</button>

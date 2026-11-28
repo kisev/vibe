@@ -1,4 +1,4 @@
-<!-- source: 6c92c3161f29 -->
+<!-- source: 471f6e31a19a -->
 
 # 更新通道
 
@@ -43,4 +43,4 @@
 - Beta 安装通过切换到 Release 来迁移到最终版本，其中 `X.Y.Z` 的排序高于其候选版本。
 - 在通道文件出现之前构建的应用（上游 3.x 线）仍会读取被标记为“latest”的那个 GitHub 发布。要交付给它们的是 `gh release edit --latest`，最后运行。
 
-流程见[发布版本](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md)和[制作 dev 构建](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md)，各条线与后缀为何这样设计见[说明](../explanation/update-channels-design.md)。
+流程见[发布版本](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md)和[制作 dev 构建](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md)，各条线与后缀为何这样设计见[说明](/vibe/docs#update-channels-design)。

@@ -1,4 +1,4 @@
-<!-- source: 9c31096c83bd -->
+<!-- source: c47dfc5ed7ab -->
 
 # 회의 브라우저
 
@@ -42,4 +42,4 @@ Vibe는 의도적으로 자체 `vibe://open/` 링크를 제공하지 않습니�
 - DRM이 많거나 WebRTC를 싫어하는 사이트는 시스템 브라우저에서 더 잘 작동할 수 있습니다. **시스템 브라우저에서 열기**가 지원되는 대체 경로입니다.
 - Windows가 먼저 검증됩니다. 다른 플랫폼은 자체 웹뷰를 사용하며, 창이 통화를 호스팅할 수 없으면 시스템 브라우저로 대체합니다.
 
-세부 사실과 허용 목록 규칙은 [회의 브라우저 참조](../reference/meeting-browser.md)에, 단계는 [회의 브라우저 사용](../how-to/use-the-meeting-browser.md)에 있습니다.
+세부 사실과 허용 목록 규칙은 [회의 브라우저 참조](/vibe/docs#meeting-browser-reference)에, 단계는 [회의 브라우저 사용](/vibe/docs#use-the-meeting-browser)에 있습니다.

@@ -1,8 +1,8 @@
-<!-- source: a039b159d4fd -->
+<!-- source: 02fca5d68b4b -->
 
 # Používání prohlížeče schůzek
 
-Vibe umí hostovat hovor ve vlastním okně založeném na Chromiu: lišta aplikace (adresa, zpět, vpřed, obnovení, otevření externě, zavření a **Nahrávat tento hovor**) je nahoře a stránka vyplňuje zbytek téhož okna. Neexistuje žádné samostatné okno s lištou. Schémata URL a seznam povolených domén najdete v [Referenci prohlížeče schůzek](../reference/meeting-browser.md) a důvody, proč mechanismus funguje právě takto, ve [vysvětlení](../explanation/meeting-browser.md).
+Vibe umí hostovat hovor ve vlastním okně založeném na Chromiu: lišta aplikace (adresa, zpět, vpřed, obnovení, otevření externě, zavření a **Nahrávat tento hovor**) je nahoře a stránka vyplňuje zbytek téhož okna. Neexistuje žádné samostatné okno s lištou. Schémata URL a seznam povolených domén najdete v [Referenci prohlížeče schůzek](/vibe/docs#meeting-browser-reference) a důvody, proč mechanismus funguje právě takto, ve [vysvětlení](/vibe/docs#meeting-browser).
 
 ## Otevření hovoru ve Vibe
 

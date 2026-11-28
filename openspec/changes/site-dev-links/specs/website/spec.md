@@ -12,7 +12,7 @@
 
 ### Requirement: The dev channel is linked, not rebuilt
 
-The site SHALL expose the repository's dev channel as links to files in the `dev` branch on GitHub — the unreleased changelog, the OpenSpec changes that back the roadmap, the dev updater manifest and the branch's recent commits — and SHALL NOT build, assemble or serve a second bundle for it. The links SHALL show the branch's current content without a site deploy.
+The site SHALL expose the repository's dev channel as links to files in the `dev` branch on GitHub — the unreleased changelog, the OpenSpec changes that back the roadmap, and the branch's recent commits — plus the dev updater manifest at its served address, and SHALL NOT build, assemble or serve a second bundle for it. The links SHALL show the branch's current content without a site deploy.
 
 #### Scenario: A visitor reads the unreleased notes
 
@@ -27,7 +27,7 @@ The site SHALL expose the repository's dev channel as links to files in the `dev
 #### Scenario: A deploy runs
 
 - **WHEN** the deploy workflow runs
-- **THEN** it checks out and publishes `main` only, and no `/vibe/dev/` path exists in the artifact
+- **THEN** it publishes content built from `main` only, and no `/vibe/dev/` path exists in the artifact
 
 ## MODIFIED Requirements
 

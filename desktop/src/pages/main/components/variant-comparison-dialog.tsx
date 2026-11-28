@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
+import { basename } from '~/lib/path'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
 import { Spinner } from '~/components/ui/spinner'
@@ -9,7 +10,7 @@ import { alignVariants, type AlignedRow } from '~/lib/variant-comparison'
 import { cn } from '~/lib/style'
 
 function variantLabel(variant: TranscriptVariant) {
-	const model = variant.modelPath?.split(/[/\\]/).pop() ?? m.selectModel()
+	const model = variant.modelPath ? basename(variant.modelPath) : m.selectModel()
 	const date = new Date(variant.createdAt)
 	const when = Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 	// Name the date as the transcription's own, so it cannot read as the meeting's date.

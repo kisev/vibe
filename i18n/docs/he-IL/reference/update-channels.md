@@ -1,4 +1,4 @@
-<!-- source: 6c92c3161f29 -->
+<!-- source: 471f6e31a19a -->
 
 # ערוצי עדכון
 
@@ -43,4 +43,4 @@
 - התקנת Beta עוברת לגרסה הסופית על ידי מעבר ל-Release, שבו `X.Y.Z` מדורג מעל המועמדים שלו.
 - אפליקציות שנבנו לפני קובצי הערוץ (קו ה-3.x של upstream) עדיין קוראות את שחרור ה-GitHub שמסומן "latest". `gh release edit --latest` הוא מה שנשלח אליהן, ורץ אחרון.
 
-ראו [פרסום שחרור](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) ו[חיתוך בילד dev](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md) להליכים, ואת [ההסבר](../explanation/update-channels-design.md) למה הקווים והסיומות מעוצבים כך.
+ראו [פרסום שחרור](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) ו[חיתוך בילד dev](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md) להליכים, ואת [ההסבר](/vibe/docs#update-channels-design) למה הקווים והסיומות מעוצבים כך.

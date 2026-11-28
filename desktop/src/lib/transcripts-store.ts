@@ -1,5 +1,6 @@
 import * as pathApi from '@tauri-apps/api/path'
 import * as fs from '@tauri-apps/plugin-fs'
+import { basename } from './path'
 import {
 	indexForNewMeeting,
 	MEETING_INDEX_FILENAME,
@@ -194,11 +195,6 @@ function toFileStem(name: string) {
 		.trim()
 		.replace(/^\.+/, '')
 	return (cleaned || 'transcript').slice(0, 120)
-}
-
-/** Last path segment, for both posix and windows separators. */
-function basename(path: string) {
-	return path.split(/[/\\]/).pop() ?? path
 }
 
 /** Containing folder of a path, or `''` when there is none. */
@@ -594,11 +590,22 @@ export async function resolveProjectAudio(jsonPath: string, record: TranscriptRe
  * Used by inline editing, which changes text only.
  * @returns whether the file now holds the new segments (never throws).
  */
-export async function updateTranscriptSegments(path: string, segments: Segment[]): Promise<boolean> {
+export async function updateTranscriptSegments(
+	path: string,
+	segments: Segment[],
+	/** The run that produced these segments, when they came from a fresh transcription:
+	 * the record's model and language describe the run that made it, so a re-transcribed
+	 * recording does not keep the model of the transcription it replaced. */
+	run?: { language: string; modelPath: string | null },
+): Promise<boolean> {
 	try {
 		const record = await readTranscript(path)
 		if (!record) return false
-		await writeRecordAtomic(path, { ...record, segments })
+		await writeRecordAtomic(path, {
+			...record,
+			segments,
+			...(run ? { language: run.language, modelPath: run.modelPath } : {}),
+		})
 		return true
 	} catch (error) {
 		console.warn('failed to update transcript segments:', path, error)

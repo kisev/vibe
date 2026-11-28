@@ -1,8 +1,8 @@
-<!-- source: a039b159d4fd -->
+<!-- source: 02fca5d68b4b -->
 
 # Utiliser le navigateur de réunion
 
-Vibe peut héberger un appel dans sa propre fenêtre basée sur Chromium : l’interface de l’application (adresse, retour, suivant, rechargement, ouverture externe, fermeture et **Enregistrer cet appel**) occupe le haut, et la page remplit le reste de cette même fenêtre. Il n’y a pas de fenêtre de barre séparée. Voir [Référence du navigateur de réunion](../reference/meeting-browser.md) pour les schémas d’URL et la liste d’autorisation, et [l’explication](../explanation/meeting-browser.md) pour comprendre pourquoi ce mécanisme fonctionne ainsi.
+Vibe peut héberger un appel dans sa propre fenêtre basée sur Chromium : l’interface de l’application (adresse, retour, suivant, rechargement, ouverture externe, fermeture et **Enregistrer cet appel**) occupe le haut, et la page remplit le reste de cette même fenêtre. Il n’y a pas de fenêtre de barre séparée. Voir [Référence du navigateur de réunion](/vibe/docs#meeting-browser-reference) pour les schémas d’URL et la liste d’autorisation, et [l’explication](/vibe/docs#meeting-browser) pour comprendre pourquoi ce mécanisme fonctionne ainsi.
 
 ## Ouvrir un appel dans Vibe
 

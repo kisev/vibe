@@ -1,6 +1,6 @@
 # Use the meeting browser
 
-Vibe can host a call in its own Chromium-based window: the app's chrome (address, back, forward, reload, open-external, close and **Record this call**) sits at the top, and the page fills the rest of that same window. There is no separate bar window. See [Meeting browser reference](../reference/meeting-browser.md) for the URL schemes and the allowlist, and [the explanation](../explanation/meeting-browser.md) for why the mechanism works this way.
+Vibe can host a call in its own Chromium-based window: the app's chrome (address, back, forward, reload, open-external, close and **Record this call**) sits at the top, and the page fills the rest of that same window. There is no separate bar window. See [Meeting browser reference](/vibe/docs#meeting-browser-reference) for the URL schemes and the allowlist, and [the explanation](/vibe/docs#meeting-browser) for why the mechanism works this way.
 
 ## Open a call in Vibe
 

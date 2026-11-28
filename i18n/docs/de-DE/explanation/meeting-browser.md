@@ -1,4 +1,4 @@
-<!-- source: 9c31096c83bd -->
+<!-- source: c47dfc5ed7ab -->
 
 # Besprechungsbrowser
 
@@ -42,4 +42,4 @@ Das Schließen des Fensters während einer Aufnahme fragt, ob beendet oder im Hi
 - DRM-lastige oder WebRTC-feindliche Seiten funktionieren möglicherweise besser im Systembrowser; **Im Systembrowser öffnen** ist der unterstützte Ausweichweg.
 - Windows wird zuerst validiert. Die anderen Plattformen nutzen ihre eigenen Webviews und fallen auf den Systembrowser zurück, wenn das Fenster den Anruf nicht hosten kann.
 
-Fakten und die Regeln der Allowlist stehen in [Besprechungsbrowser-Referenz](../reference/meeting-browser.md); die Schritte stehen in [Besprechungsbrowser verwenden](../how-to/use-the-meeting-browser.md).
+Fakten und die Regeln der Allowlist stehen in [Besprechungsbrowser-Referenz](/vibe/docs#meeting-browser-reference); die Schritte stehen in [Besprechungsbrowser verwenden](/vibe/docs#use-the-meeting-browser).

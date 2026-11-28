@@ -1,8 +1,8 @@
-<!-- source: a039b159d4fd -->
+<!-- source: 02fca5d68b4b -->
 
 # 使用会议浏览器
 
-Vibe 可以在自己的基于 Chromium 的窗口中承载通话：应用的浏览器界面（地址、后退、前进、重新加载、在外部打开、关闭和**录制此会议**）位于顶部，页面占据同一窗口的其余部分。没有单独的栏窗口。URL 方案和允许列表见[会议浏览器参考](../reference/meeting-browser.md)，该机制为何这样工作见[说明](../explanation/meeting-browser.md)。
+Vibe 可以在自己的基于 Chromium 的窗口中承载通话：应用的浏览器界面（地址、后退、前进、重新加载、在外部打开、关闭和**录制此会议**）位于顶部，页面占据同一窗口的其余部分。没有单独的栏窗口。URL 方案和允许列表见[会议浏览器参考](/vibe/docs#meeting-browser-reference)，该机制为何这样工作见[说明](/vibe/docs#meeting-browser)。
 
 ## 在 Vibe 中打开通话
 

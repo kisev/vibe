@@ -1,4 +1,4 @@
-<!-- source: 6c92c3161f29 -->
+<!-- source: 471f6e31a19a -->
 
 # Kanały aktualizacji
 
@@ -43,4 +43,4 @@ Każdy plik to `latest.json` wygenerowany przez kompilację wydania. Kanał bez 
 - Instalacja Beta przechodzi do finalnego wydania przez przełączenie na Release, gdzie `X.Y.Z` sortuje się powyżej swoich wersji kandydujących.
 - Aplikacje zbudowane przed wprowadzeniem plików kanałów (linia 3.x upstream) nadal odczytują to wydanie GitHuba, które jest oznaczone jako „latest”. Tym, co do nich trafia, jest `gh release edit --latest`, uruchamiane na końcu.
 
-Procedury opisano w [Publikowaniu wydania](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) i [Tworzeniu kompilacji dev](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md), a [wyjaśnienie](../explanation/update-channels-design.md) mówi, dlaczego linie i sufiksy mają taki kształt.
+Procedury opisano w [Publikowaniu wydania](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) i [Tworzeniu kompilacji dev](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md), a [wyjaśnienie](/vibe/docs#update-channels-design) mówi, dlaczego linie i sufiksy mają taki kształt.

@@ -5,6 +5,7 @@ import { formatExtensions, type TextFormat } from '~/components/format-select'
 import { toDocx } from '~/lib/docx'
 import { transcriptToPdf } from '~/lib/pdf/transcript-pdf'
 import { projectExportFilename } from '~/lib/project-name'
+import { basename } from '~/lib/path'
 import type { Segment, SpeakerNames } from '~/lib/transcript'
 import { serializeTranscriptExport, type TranscriptExportOptions } from '~/lib/transcript-export'
 import { transcriptsFolder } from '~/lib/transcripts-store'
@@ -160,7 +161,7 @@ export async function exportTranscript(
 			const target = await targetPath(input, format, destination, settings.folder, io)
 			folder = await io.dirname(target)
 			if (!settings.replace && (await io.exists(target))) {
-				kept.push(target.split(/[\\/]/).pop() ?? target)
+				kept.push(basename(target))
 				continue
 			}
 			await io.mkdir(folder)

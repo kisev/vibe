@@ -1,8 +1,8 @@
-<!-- source: c290420a1e5b -->
+<!-- source: 24a92aa96ce4 -->
 
 # Navigateur de réunion
 
-Le navigateur de réunion est une fenêtre unique hébergée par Vibe : l’interface de Vibe (adresse, retour, suivant, rechargement, ouverture externe, fermeture et l’action d’enregistrement) occupe la bande supérieure, et la page remplit le reste de cette même fenêtre en dessous. Il n’y a pas de barre séparée toujours au premier plan. Cette page liste les schémas, la liste d’autorisation et les chemins des paramètres ; [l’explication](../explanation/meeting-browser.md) explique pourquoi cela fonctionne ainsi, et [le guide pratique](../how-to/use-the-meeting-browser.md) décrit les étapes.
+Le navigateur de réunion est une fenêtre unique hébergée par Vibe : l’interface de Vibe (adresse, retour, suivant, rechargement, ouverture externe, fermeture et l’action d’enregistrement) occupe la bande supérieure, et la page remplit le reste de cette même fenêtre en dessous. Il n’y a pas de barre séparée toujours au premier plan. Cette page liste les schémas, la liste d’autorisation et les chemins des paramètres ; [l’explication](/vibe/docs#meeting-browser) explique pourquoi cela fonctionne ainsi, et [le guide pratique](/vibe/docs#use-the-meeting-browser) décrit les étapes.
 
 ## Schémas d’URL
 

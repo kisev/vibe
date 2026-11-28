@@ -83,6 +83,8 @@ test('cancelling a queued entry leaves the running job alone', async ({ page }) 
 	await startFromFiles(page, ['/mock/documents/sample.mp3', '/mock/documents/interview.mp4'])
 	// Wait until the first file is really running before touching the queued row.
 	await expect(sidebar(page).getByText(/Transcribing\.\.\. \d+%/)).toBeVisible()
+	// The in-progress row carries the run's model and language next to the progress.
+	await expect(sidebar(page).getByText(/Transcribing\.\.\. \d+% · Medium · EN/)).toBeVisible()
 
 	await cancelButton(page, 'File-interview').click()
 

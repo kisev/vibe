@@ -1,4 +1,4 @@
-<!-- source: 9c31096c83bd -->
+<!-- source: c47dfc5ed7ab -->
 
 # Prohlížeč schůzek
 
@@ -42,4 +42,4 @@ Zavření okna během nahrávání se zeptá, zda nahrávání zastavit, nebo po
 - Stránky silně závislé na DRM nebo nepříznivé vůči WebRTC mohou lépe fungovat v systémovém prohlížeči; **Otevřít v systémovém prohlížeči** je podporovaná náhrada.
 - Nejprve se ověřuje Windows. Ostatní platformy používají vlastní webview a pokud okno nemůže hovor hostovat, přejdou na systémový prohlížeč.
 
-Fakta a pravidla seznamu povolených domén najdete v [Referenci prohlížeče schůzek](../reference/meeting-browser.md); kroky jsou v [Používání prohlížeče schůzek](../how-to/use-the-meeting-browser.md).
+Fakta a pravidla seznamu povolených domén najdete v [Referenci prohlížeče schůzek](/vibe/docs#meeting-browser-reference); kroky jsou v [Používání prohlížeče schůzek](/vibe/docs#use-the-meeting-browser).

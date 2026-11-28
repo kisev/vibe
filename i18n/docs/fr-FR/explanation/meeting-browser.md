@@ -1,4 +1,4 @@
-<!-- source: 9c31096c83bd -->
+<!-- source: c47dfc5ed7ab -->
 
 # Navigateur de réunion
 
@@ -42,4 +42,4 @@ Fermer la fenêtre pendant un enregistrement demande s’il faut arrêter ou pou
 - Les sites lourds en DRM ou hostiles à WebRTC peuvent mieux fonctionner dans le navigateur système ; **Ouvrir dans le navigateur système** est la solution de repli prise en charge.
 - Windows est validé en premier. Les autres plateformes utilisent leurs propres webviews et se rabattent sur le navigateur système si la fenêtre ne peut pas héberger l’appel.
 
-Les faits et les règles de la liste d’autorisation sont dans [Référence du navigateur de réunion](../reference/meeting-browser.md) ; les étapes sont dans [Utiliser le navigateur de réunion](../how-to/use-the-meeting-browser.md).
+Les faits et les règles de la liste d’autorisation sont dans [Référence du navigateur de réunion](/vibe/docs#meeting-browser-reference) ; les étapes sont dans [Utiliser le navigateur de réunion](/vibe/docs#use-the-meeting-browser).

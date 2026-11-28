@@ -1,4 +1,4 @@
-<!-- source: 6c92c3161f29 -->
+<!-- source: 471f6e31a19a -->
 
 # 업데이트 채널
 
@@ -43,4 +43,4 @@
 - Beta 설치는 Release로 전환하면 최종 릴리스로 이동합니다. 여기서 `X.Y.Z`는 후보들보다 위로 정렬됩니다.
 - 채널 파일 이전에 빌드된 앱(업스트림 3.x 라인)은 여전히 "latest"로 표시된 GitHub 릴리스를 읽습니다. `gh release edit --latest`가 그 앱에 제공되는 것이며, 마지막에 실행됩니다.
 
-절차는 [릴리스 게시](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md)와 [dev 빌드 자르기](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md)를, 라인과 접미사가 이렇게 구성된 이유는 [설명](../explanation/update-channels-design.md)을 참조하세요.
+절차는 [릴리스 게시](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md)와 [dev 빌드 자르기](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md)를, 라인과 접미사가 이렇게 구성된 이유는 [설명](/vibe/docs#update-channels-design)을 참조하세요.

@@ -171,9 +171,17 @@ export interface Job {
 	/** Every variant of that meeting, newest first as stored. */
 	variants?: TranscriptVariant[]
 	activeVariantId?: string
-	/** The model and language this run used (a re-run can differ from the preferences). */
+	/** The model and language this run uses (a re-run can differ from the preferences). */
 	runModelPath?: string | null
 	runLanguage?: string
+	/**
+	 * What the last started run actually used, stamped from the run's own snapshot.
+	 * Display and persistence read these; `runModelPath`/`runLanguage` keep their
+	 * "explicitly chosen for this run" meaning, so a retry picks up the live
+	 * preference unless the run carries an explicit choice.
+	 */
+	lastRunModelPath?: string | null
+	lastRunLanguage?: string
 	runOptions?: Record<string, unknown>
 	/** Per-device tracks stored beside the mix, offered by the player's track selector. */
 	tracks?: PlaybackTrack[]
@@ -592,8 +600,12 @@ export function useTranscribeQueue(): TranscribeQueue {
 			}
 
 			const latest = jobsRef.current.find((candidate) => candidate.id === job.id) ?? job
-			const runLanguage = job.runLanguage ?? current.modelOptions.lang
-			const runModelPath = job.runModelPath ?? current.modelPath
+			// The run's own stamps, set when the run started: the saved variant must record
+			// what the run actually used, not whatever is selected now that it finished.
+			// A stamped null ("no model") is a value, not "never stamped": only an
+			// undefined stamp falls through — the record's own values, then the preference.
+			const runLanguage = latest.lastRunLanguage !== undefined ? latest.lastRunLanguage : (latest.runLanguage ?? current.modelOptions.lang)
+			const runModelPath = latest.lastRunModelPath !== undefined ? latest.lastRunModelPath : (latest.runModelPath ?? current.modelPath)
 			const speakerState = {
 				speakerNames: latest.speakerNames,
 				speakerNameSources: latest.speakerNameSources,
@@ -655,8 +667,6 @@ export function useTranscribeQueue(): TranscribeQueue {
 						path: saved.mediaPath,
 						activeVariantId: saved.variant.id,
 						variants: saved.index.variants,
-						runLanguage,
-						runModelPath,
 						rerun: false,
 					})
 					notifyTranscriptsChanged()
@@ -681,7 +691,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 				}
 				// Vibe-owned staging media may be gone now; switch playback to the durable project copy
 				// immediately, before any slower title reconciliation.
-				patch(job.id, { savedPath: saved.recordPath, path: saved.mediaPath, activeVariantId: saved.variantId, runLanguage, runModelPath })
+				patch(job.id, { savedPath: saved.recordPath, path: saved.mediaPath, activeVariantId: saved.variantId })
 				void ensureMeeting(saved.meetingFolder).then((meeting) => {
 					if (!meeting) return
 					patch(job.id, {
@@ -757,11 +767,17 @@ export function useTranscribeQueue(): TranscribeQueue {
 				activeIdRef.current = next.id
 				setActiveId(next.id)
 				if (!pinnedRef.current) select(next.id)
-				patch(next.id, { status: 'running', progress: 0, segments: [], error: undefined })
-				abortCurrentRef.current = false
-
 				const startedAt = performance.now()
 				const jobModelPath = next.runModelPath ?? current.modelPath
+				const jobLanguage = next.runLanguage ?? current.modelOptions.lang
+				// Stamp the run's own model and language the moment it starts — into the
+				// lastRun fields, not the per-run override fields: the in-progress row and
+				// the persisted variant read these, while a retry without an explicit
+				// choice still picks up the live preference. A null selection with a model
+				// already loaded stamps that model: `transcribe` reuses it.
+				patch(next.id, { status: 'running', progress: 0, segments: [], error: undefined, lastRunModelPath: jobModelPath ?? loadedModelPath, lastRunLanguage: jobLanguage })
+				abortCurrentRef.current = false
+
 				try {
 					// A re-run may name its own model. Load it once, when the queue moves on to that job.
 					if (jobModelPath && jobModelPath !== loadedModelPath) {
@@ -827,7 +843,15 @@ export function useTranscribeQueue(): TranscribeQueue {
 						// re-read the live path so completion can never target the folder's old name.
 						void serializeProjectOperation(next.id, async () => {
 							const savedPath = jobsRef.current.find((candidate) => candidate.id === next.id)?.savedPath
-							if (savedPath && (await updateTranscriptSegments(savedPath, result.segments))) notifyTranscriptsChanged()
+							// The record's model and language follow the run that produced the segments:
+							// the stamp carries the run's own values (a loaded model when the selection
+							// was empty), not whatever the record said before this transcription.
+							const stamped = jobsRef.current.find((candidate) => candidate.id === next.id)
+							const run =
+								savedPath && stamped?.lastRunLanguage !== undefined
+									? { language: stamped.lastRunLanguage, modelPath: stamped.lastRunModelPath ?? null }
+									: undefined
+							if (savedPath && (await updateTranscriptSegments(savedPath, result.segments, run))) notifyTranscriptsChanged()
 						})
 					} else {
 						// A new project, or a re-run of this one: `persist` appends a variant and keeps
@@ -953,7 +977,16 @@ export function useTranscribeQueue(): TranscribeQueue {
 			)
 				return
 			pinnedRef.current = true
-			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, status: 'queued', progress: 0, error: undefined } : candidate)))
+			// A retry keeps an explicit per-run choice but drops the previous run's
+			// stamps: the row shows nothing until the new run starts, and the run itself
+			// resolves model and language from the live preference.
+			commit(
+				jobsRef.current.map((candidate) =>
+					candidate.id === jobId
+						? { ...candidate, status: 'queued', progress: 0, error: undefined, lastRunModelPath: undefined, lastRunLanguage: undefined }
+						: candidate,
+				),
+			)
 			select(jobId)
 			void runLoop()
 		},
@@ -1089,8 +1122,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 									meeting: meeting.target,
 									variants: meeting.variants,
 									activeVariantId: meeting.activeVariantId,
-									runLanguage: record.language,
-									runModelPath: record.modelPath,
+									lastRunLanguage: record.language,
+									lastRunModelPath: record.modelPath,
 								}
 							: {}),
 						...(tracks ? { tracks } : {}),
@@ -1132,8 +1165,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 							meeting: meeting.target,
 							variants: meeting.variants,
 							activeVariantId: meeting.activeVariantId,
-							runLanguage: record.language,
-							runModelPath: record.modelPath,
+							lastRunLanguage: record.language,
+							lastRunModelPath: record.modelPath,
 						}
 					: {}),
 			}
@@ -1170,8 +1203,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 				speakerMemory: record.speakerMemory,
 				speakerEmbeddings: record.speakerEmbeddings,
 				speakerExcerpts: record.speakerExcerpts,
-				runLanguage: record.language,
-				runModelPath: record.modelPath,
+				lastRunLanguage: record.language,
+				lastRunModelPath: record.modelPath,
 				// A variant made after the recording stores only the mix; the meeting's tracks
 				// stay in the selector and are recovered from the first record when needed.
 				...(tracks ? { tracks } : {}),
@@ -1220,6 +1253,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 					speakerExcerpts: undefined,
 					runLanguage: undefined,
 					runModelPath: undefined,
+					lastRunLanguage: undefined,
+					lastRunModelPath: undefined,
 					runOptions: undefined,
 					exported: undefined,
 				})
@@ -1265,6 +1300,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 				rerun: true,
 				runLanguage: choices.language,
 				runModelPath: choices.modelPath,
+				lastRunModelPath: undefined,
+				lastRunLanguage: undefined,
 				runOptions: choices.options,
 				// The live segments are cleared when the run actually starts, so the current
 				// transcript stays readable while this one waits behind another job.

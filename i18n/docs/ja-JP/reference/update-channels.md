@@ -1,4 +1,4 @@
-<!-- source: 6c92c3161f29 -->
+<!-- source: 471f6e31a19a -->
 
 # アップデートチャンネル
 
@@ -43,4 +43,4 @@
 - Beta のインストールは Release に切り替えることで最終リリースに移ります。`X.Y.Z` はその候補より上に位置するためです。
 - チャンネルファイルより前にビルドされたアプリ（上流の 3.x ライン）は、依然として「latest」とマークされた GitHub リリースを読み取ります。それらに出荷されるのは `gh release edit --latest` であり、最後に実行されます。
 
-手順については[リリースを公開する](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md)と[開発ビルドをカットする](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md)を、ラインとサフィックスがこの形になっている理由については[解説](../explanation/update-channels-design.md)を参照してください。
+手順については[リリースを公開する](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md)と[開発ビルドをカットする](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md)を、ラインとサフィックスがこの形になっている理由については[解説](/vibe/docs#update-channels-design)を参照してください。

@@ -41,4 +41,4 @@ Each file is the `latest.json` a release build produced. A channel with no file 
 - A Beta install moves to the final release by switching to Release, where `X.Y.Z` sorts above its candidates.
 - Apps built before the channel files (the upstream 3.x line) still read whichever GitHub release is marked "latest". `gh release edit --latest` is what ships to them, run last.
 
-See [Publish a release](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) and [Cut a dev build](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md) for the procedures, and [the explanation](../explanation/update-channels-design.md) for why the lines and suffixes are shaped this way.
+See [Publish a release](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) and [Cut a dev build](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md) for the procedures, and [the explanation](/vibe/docs#update-channels-design) for why the lines and suffixes are shaped this way.

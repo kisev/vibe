@@ -1,4 +1,4 @@
-<!-- source: 9c31096c83bd -->
+<!-- source: c47dfc5ed7ab -->
 
 # Møtenettleseren
 
@@ -42,4 +42,4 @@ Hver side i nettleseren viser **Ta opp denne samtalen**, og mens noe nettleservi
 - DRM-tunge eller WebRTC-fiendtlige nettsteder kan fungere bedre i systemnettleseren; **Åpne i systemnettleseren** er den støttede fallbacken.
 - Windows valideres først. De andre plattformene bruker sine egne webvisninger og faller tilbake til systemnettleseren hvis vinduet ikke kan være vert for samtalen.
 
-Fakta og reglene for tillatelseslisten står i [Møtenettleser-referansen](../reference/meeting-browser.md); trinnene står i [Bruk møtenettleseren](../how-to/use-the-meeting-browser.md).
+Fakta og reglene for tillatelseslisten står i [Møtenettleser-referansen](/vibe/docs#meeting-browser-reference); trinnene står i [Bruk møtenettleseren](/vibe/docs#use-the-meeting-browser).

@@ -1,4 +1,4 @@
-<!-- source: 9c31096c83bd -->
+<!-- source: c47dfc5ed7ab -->
 
 # Przeglądarka spotkań
 
@@ -42,4 +42,4 @@ Zamknięcie okna podczas nagrywania pyta, czy zatrzymać nagrywanie, czy kontynu
 - Witryny z dużym DRM lub nieprzyjazne WebRTC mogą działać lepiej w przeglądarce systemowej; **Otwórz w przeglądarce systemowej** to obsługiwany wariant awaryjny.
 - Windows jest sprawdzany jako pierwszy. Pozostałe platformy używają własnych webview i przechodzą do przeglądarki systemowej, jeśli okno nie może hostować rozmowy.
 
-Fakty i zasady listy dozwolonych domen znajdują się w [dokumentacji przeglądarki spotkań](../reference/meeting-browser.md); kroki opisano w [Korzystaniu z przeglądarki spotkań](../how-to/use-the-meeting-browser.md).
+Fakty i zasady listy dozwolonych domen znajdują się w [dokumentacji przeglądarki spotkań](/vibe/docs#meeting-browser-reference); kroki opisano w [Korzystaniu z przeglądarki spotkań](/vibe/docs#use-the-meeting-browser).

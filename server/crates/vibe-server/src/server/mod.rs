@@ -414,6 +414,16 @@ mod tests {
     }
 
     #[test]
+    fn a_load_request_with_an_unknown_future_field_is_accepted() {
+        // Additive compatibility runs in both directions: a newer desktop may send a
+        // field this server does not know yet, and the load must still succeed — the
+        // default deserializer tolerance is the contract, so pin it with a test.
+        let body = r#"{ "path": "/models/alpha.gguf", "future_field": 1 }"#;
+        let request: ModelLoadRequest = serde_json::from_str(body).expect("unknown fields are ignored");
+        assert_eq!(request.path, "/models/alpha.gguf");
+    }
+
+    #[test]
     fn unsupported_language_maps_to_a_400() {
         let err = anyhow::Error::from(crate::engine::RequestError::Language {
             engine: "GigaAM".to_string(),

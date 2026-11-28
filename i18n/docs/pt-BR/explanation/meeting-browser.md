@@ -1,4 +1,4 @@
-<!-- source: 9c31096c83bd -->
+<!-- source: c47dfc5ed7ab -->
 
 # Navegador de reuniões
 
@@ -42,4 +42,4 @@ Fechar a janela durante a gravação pergunta se deve parar ou continuar gravand
 - Sites fortemente dependentes de DRM ou hostis a WebRTC podem funcionar melhor no navegador do sistema; **Abrir no navegador do sistema** é a alternativa suportada.
 - O Windows é validado primeiro. As outras plataformas usam seus próprios webviews e recorrem ao navegador do sistema se a janela não conseguir hospedar a chamada.
 
-Os fatos e as regras da lista de permitidos estão em [Referência do navegador de reuniões](../reference/meeting-browser.md); as etapas estão em [Usar o navegador de reuniões](../how-to/use-the-meeting-browser.md).
+Os fatos e as regras da lista de permitidos estão em [Referência do navegador de reuniões](/vibe/docs#meeting-browser-reference); as etapas estão em [Usar o navegador de reuniões](/vibe/docs#use-the-meeting-browser).

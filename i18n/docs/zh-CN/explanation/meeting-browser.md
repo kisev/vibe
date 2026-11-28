@@ -1,4 +1,4 @@
-<!-- source: 9c31096c83bd -->
+<!-- source: c47dfc5ed7ab -->
 
 # 会议浏览器
 
@@ -42,4 +42,4 @@ Vibe 有意不提供自己的 `vibe://open/` 链接：没有任何会议页面�
 - DRM 较重或对 WebRTC 不友好的网站可能在系统浏览器中工作得更好；**在系统浏览器中打开**是受支持的回退方式。
 - Windows 首先得到验证。其他平台使用各自的 webview，如果窗口无法承载通话，则回退到系统浏览器。
 
-事实与允许列表规则见[会议浏览器参考](../reference/meeting-browser.md)；步骤见[使用会议浏览器](../how-to/use-the-meeting-browser.md)。
+事实与允许列表规则见[会议浏览器参考](/vibe/docs#meeting-browser-reference)；步骤见[使用会议浏览器](/vibe/docs#use-the-meeting-browser)。

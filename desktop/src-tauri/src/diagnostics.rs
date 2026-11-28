@@ -6,6 +6,7 @@ use regex::Regex;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
+use tauri_plugin_store::StoreExt;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -102,7 +103,8 @@ pub struct IssueReport {
 pub async fn prepare_issue_report(app: AppHandle, extra: Option<String>) -> Result<IssueReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let logs = read_log(&app).map_err(|error| error.to_string())?;
-        Ok(build_issue(extra.as_deref(), &logs))
+        let device_names = settings_device_names(&app);
+        Ok(build_issue(extra.as_deref(), &logs, &device_names))
     })
     .await
     .map_err(|error| error.to_string())?
@@ -332,9 +334,14 @@ fn file_name(value: &serde_json::Value) -> String {
         .to_string()
 }
 
-fn build_issue(extra: Option<&str>, logs: &str) -> IssueReport {
-    let trimmed = scrub(&trim_log(logs));
-    let extra = extra.map(str::trim).filter(|text| !text.is_empty()).map(scrub);
+fn build_issue(extra: Option<&str>, logs: &str, device_names: &[String]) -> IssueReport {
+    // The exact replacement runs before the line scrubbing: a full name still exists
+    // there, while the quoted-prefix lazy match would already have mangled it.
+    let trimmed = scrub(&replace_known_devices(&trim_log(logs), device_names));
+    let extra = extra
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(|text| scrub_user_text(text, device_names));
     // Only a real failure names the issue. A report opened from Settings carries no error, and a
     // random INFO line as the title is worse than the template's own "App reports bug".
     let specific_title = extra
@@ -499,9 +506,97 @@ fn scrub_value(value: &mut serde_json::Value) {
 
 fn scrub_message(text: &str) -> String {
     let value = replace_device_calls(text);
-    let value = media_regex().replace_all(&value, "<media>/$1").into_owned();
+    let value = quoted_device_regex().replace_all(&value, "$1<device>'").into_owned();
+    let value = bare_device_regex().replace_all(&value, "$1<device> (id ").into_owned();
+    scrub_identifiers(&value)
+}
+
+/// Paths and secrets, shared by the log scrubber and the user-text scrubber.
+fn scrub_identifiers(text: &str) -> String {
+    let value = media_regex().replace_all(text, "<media>/$1").into_owned();
     let value = home_regex().replace_all(&value, "~").into_owned();
     secret_regex().replace_all(&value, "\"$1\":\"<set>\"").into_owned()
+}
+
+/// The device names the settings store holds, singular string and plural array keys
+/// alike: the recording UI persists the plural selections, the browser chrome mirrors
+/// the singular key, and the error dialog's text interpolates from either. Reading the
+/// live store (not the file) avoids the torn-write window of `fs::write` saves.
+fn settings_device_names(app: &AppHandle) -> Vec<String> {
+    let Ok(store) = app.store(crate::config::STORE_FILENAME) else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    for key in ["recording.inputDeviceName", "recording.outputDeviceName"] {
+        if let Some(name) = store.get(key).and_then(|value| value.as_str().map(str::to_string)) {
+            if !name.is_empty() {
+                names.push(name);
+            }
+        }
+    }
+    for key in ["recording.inputDeviceNames", "recording.outputDeviceNames"] {
+        if let Some(list) = store.get(key).and_then(|value| value.as_array().cloned()) {
+            names.extend(
+                list.iter()
+                    .filter_map(|value| value.as_str())
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_string),
+            );
+        }
+    }
+    names
+}
+
+/// Parses device names out of a raw settings JSON — the shape `settings_device_names`
+/// reads from the live store. Exposed for the settings-shape test.
+fn device_names_from_settings(raw: &str) -> Vec<String> {
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(raw) else {
+        if !raw.trim().is_empty() {
+            tracing::warn!("settings did not parse as JSON; device names cannot be redacted");
+        }
+        return Vec::new();
+    };
+    let value_for = |key: &str| parsed.get(key).cloned().unwrap_or(serde_json::Value::Null);
+    let mut names = Vec::new();
+    for key in ["recording.inputDeviceName", "recording.outputDeviceName"] {
+        if let Some(name) = value_for(key).as_str() {
+            if !name.is_empty() {
+                names.push(name.to_string());
+            }
+        }
+    }
+    for key in ["recording.inputDeviceNames", "recording.outputDeviceNames"] {
+        if let Some(list) = value_for(key).as_array() {
+            names.extend(
+                list.iter()
+                    .filter_map(|value| value.as_str())
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_string),
+            );
+        }
+    }
+    names
+}
+
+/// Replaces every known device name exactly, longest first so a name that contains
+/// another is not partially rewritten. Covers names the quoted-prefix lazy match
+/// cannot — an apostrophe inside a name leaves a tail the regex cannot reach.
+fn replace_known_devices(text: &str, device_names: &[String]) -> String {
+    let mut names = device_names.to_vec();
+    names.sort_by_key(|name| std::cmp::Reverse(name.len()));
+    let mut value = text.to_string();
+    for name in names {
+        value = value.replace(name.as_str(), "<device>");
+    }
+    value
+}
+
+/// The error dialog's text and the user's own words reach the same issue body. Paths
+/// and secrets are scrubbed always; the known device names are replaced exactly —
+/// no quote scanning, so ordinary prose is never rewritten.
+fn scrub_user_text(text: &str, device_names: &[String]) -> String {
+    let value = replace_known_devices(text, device_names);
+    value.lines().map(scrub_identifiers).collect::<Vec<_>>().join("\n")
 }
 
 /// `Ok("Microphone (BRIO)")` and its escaped form both become `Ok("<device>")`.
@@ -560,6 +655,29 @@ fn secret_regex() -> &'static Regex {
         Regex::new(r#"(?i)"([^"]*(?:token|secret|password|api[_-]?key|credential)[^"]*)"\s*:\s*"[^"]*""#)
             .expect("valid secret regex")
     })
+}
+
+/// ERROR/WARN lines keep their whole line in the trimmed body and interpolate the
+/// device name in single quotes. The prefix list enumerates every audio call site
+/// that names a device — a new call site adds its phrase here — so the rewrite is
+/// anchored to known log phrasing and never touches prose or user text. A device
+/// name that itself contains an apostrophe is a documented limitation: the lazy
+/// match stops at the inner quote and may leave a fragment after it.
+fn quoted_device_regex() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| {
+        Regex::new(
+            r#"(Could not open '|Could not start a stream for '|Could not finalize the track of '|Could not enumerate devices while probing '|Device '|Loopback track '|Capture device '|using the default output '|No render endpoint matched '|matched render endpoint '|Stream started for '|Stopping stream for '|Finalizing writer for ').*?'"#,
+        )
+        .expect("valid quoted device regex")
+    })
+}
+
+/// The one device interpolation that carries no quotes: the recording line names
+/// the device bare before the capture id.
+fn bare_device_regex() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| Regex::new(r"(Recording from device: ).*? \(id ").expect("valid bare device regex"))
 }
 
 #[cfg(test)]
@@ -626,10 +744,95 @@ mod tests {
     }
 
     #[test]
+    fn scrubbing_replaces_quoted_device_names_in_kept_error_lines() {
+        let lines = "ERROR cmd::audio: Could not open 'Microphone (BRIO)': cpal error\n\
+                     ERROR cmd::audio: Could not start a stream for 'Microphone (BRIO)': failed\n\
+                     WARN cmd::audio_loopback: Loopback track 'Speakers (Realtek)' received no audio after 30s\n\
+                     ERROR cmd::audio: Could not finalize the track of 'Microphone (BRIO)': failed\n\
+                     WARN cmd::audio_capture: Device 'Microphone (BRIO)' reported a stream error\n\
+                     WARN cmd::audio_capture: Device 'Speakers (Realtek)' stalled\n\
+                     ERROR cmd::audio_capture: Could not enumerate devices while probing 'Microphone (BRIO)': failed\n\
+                     WARN cmd::audio_loopback: Capture device ' Speakers (Realtek) [WaveRT]' did not match the pinned name, using the default output 'Speakers (Realtek)'\n\
+                     ERROR cmd::audio_loopback: Loopback capture failed: No render endpoint matched 'Speakers (Realtek) [WaveRT]'\n\
+                     INFO cmd::audio_loopback: Capture device ' Speakers (Realtek) [WaveRT]' matched render endpoint 'Speakers (Realtek)'\n\
+                     DEBUG cmd::audio: Stream started for 'Microphone (BRIO)'\n\
+                     DEBUG cmd::audio: Stopping stream for 'Microphone (BRIO)'\n\
+                     DEBUG cmd::audio: Finalizing writer for 'Microphone (BRIO)'\n\
+                     INFO cmd::audio: Recording from device: Microphone (BRIO) (id 42)\n\
+                     ERROR cmd::audio: Could not open 'Microphone (BRIO)': cpal's error chain";
+        let scrubbed = scrub(lines);
+        assert!(scrubbed.contains("Could not open '<device>'"));
+        assert!(scrubbed.contains("Could not start a stream for '<device>'"));
+        assert!(scrubbed.contains("Loopback track '<device>' received no audio"));
+        assert!(scrubbed.contains("Could not finalize the track of '<device>'"));
+        assert!(scrubbed.contains("Device '<device>' reported a stream error"));
+        assert!(scrubbed.contains("Device '<device>' stalled"));
+        assert!(scrubbed.contains("Could not enumerate devices while probing '<device>'"));
+        assert!(scrubbed.contains("did not match the pinned name, using the default output '<device>'"));
+        assert!(scrubbed.contains("No render endpoint matched '<device>'"));
+        assert!(scrubbed.contains("matched render endpoint '<device>'"));
+        assert!(scrubbed.contains("Stream started for '<device>'"));
+        assert!(scrubbed.contains("Stopping stream for '<device>'"));
+        assert!(scrubbed.contains("Finalizing writer for '<device>'"));
+        assert!(scrubbed.contains("Recording from device: <device> (id 42)"));
+        // A contraction after the name is prose, not part of it: the lazy match
+        // closes at the name's quote and the chain text survives.
+        assert!(scrubbed.contains("'<device>': cpal's error chain"));
+        assert!(!scrubbed.contains("BRIO"));
+        assert!(!scrubbed.contains("Realtek"));
+    }
+
+    #[test]
+    fn device_names_come_from_both_settings_shapes() {
+        // The recording UI persists the plural arrays; the browser chrome mirrors the
+        // singular string. Both feed the redaction set.
+        let raw = r#"{
+            "recording.inputDeviceNames": ["Camera Mic", "Desk Mic"],
+            "recording.outputDeviceNames": ["Speakers (Realtek)"],
+            "recording.inputDeviceName": "Microphone (BRIO)"
+        }"#;
+        let names = device_names_from_settings(raw);
+        assert_eq!(
+            names,
+            vec!["Microphone (BRIO)", "Camera Mic", "Desk Mic", "Speakers (Realtek)"]
+        );
+        assert!(device_names_from_settings("{}").is_empty());
+        assert!(device_names_from_settings("").is_empty());
+    }
+
+    #[test]
+    fn an_exact_name_replacement_closes_the_apostrophe_tail_in_log_lines() {
+        // The lazy quoted-prefix match cannot consume a name with an inner apostrophe;
+        // the exact replacement over the trimmed log removes the whole name first.
+        let logs = "ERROR cmd::audio: Could not open 'John's AirPods Pro': failed\n";
+        let report = build_issue(None, logs, &["John's AirPods Pro".to_string()]);
+        assert!(report.body.contains("Could not open '<device>'"));
+        assert!(!report.body.contains("AirPods"));
+    }
+
+    #[test]
+    fn user_text_is_scrubbed_for_paths_secrets_and_known_devices() {
+        // The error dialog's text and the user's own words: quotes are ordinary
+        // prose and stay; paths and JSON-shaped secrets are scrubbed; the known
+        // pinned device names are replaced exactly.
+        let text = "The pinned device Microphone (BRIO) is not available.\n\
+                     I clicked 'Record' and picked '/home/me/audio.wav'; the log said \"api_key\": \"leak\"";
+        let names = vec!["Microphone (BRIO)".to_string()];
+        let scrubbed = scrub_user_text(text, &names);
+        assert!(scrubbed.contains("The pinned device <device> is not available."));
+        assert!(scrubbed.contains("I clicked 'Record'"));
+        assert!(scrubbed.contains("'<media>/audio.wav'"));
+        assert!(!scrubbed.contains("home/me"));
+        assert!(!scrubbed.contains("leak"));
+        assert!(!scrubbed.contains("BRIO"));
+    }
+
+    #[test]
     fn the_issue_body_and_url_share_the_trimmed_text() {
         let report = build_issue(
             Some("Could not transcribe C:\\Users\\me\\Documents\\Vibe\\Meeting\\audio.wav"),
             r#"{"level":"ERROR","fields":{"message":"inference failed"},"target":"x"}"#,
+            &[],
         );
         assert!(report.title.contains("Could not transcribe"));
         assert!(report.body.contains("inference failed"));
@@ -642,7 +845,7 @@ mod tests {
     fn the_issue_url_stays_inside_the_github_limit() {
         let line = r#"{"level":"ERROR","fields":{"message":"inference failed while reading C:\\Users\\me\\Documents\\Vibe\\Meeting\\audio.wav and the context repeats to fill the log"},"target":"x"}"#;
         let logs = (0..200).map(|_| line).collect::<Vec<_>>().join("\n");
-        let report = build_issue(None, &logs);
+        let report = build_issue(None, &logs, &[]);
         assert!(
             report.url.chars().count() <= MAX_ISSUE_URL_CHARS + 1,
             "url is {} chars",
@@ -655,7 +858,7 @@ mod tests {
     fn a_report_without_an_error_keeps_the_template_title() {
         let logs =
             r#"{"level":"INFO","fields":{"message":"Dictation indicator webview ready"},"target":"vibe::dictation_indicator"}"#;
-        let report = build_issue(None, logs);
+        let report = build_issue(None, logs, &[]);
         assert_eq!(report.title, "App reports bug");
         assert!(!report.url.contains("what-happened="), "url {}", report.url);
         assert!(report.body.contains("Dictation indicator webview ready"));
@@ -682,7 +885,7 @@ mod tests {
             r#"{"level":"ERROR","fields":{"message":"inference failed"},"target":"vibe_server::stream"}"#,
         ]
         .join("\n");
-        let report = build_issue(None, &logs);
+        let report = build_issue(None, &logs, &[]);
         assert!(report.title.contains("inference failed"), "title {}", report.title);
     }
 

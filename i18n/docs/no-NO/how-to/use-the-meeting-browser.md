@@ -1,8 +1,8 @@
-<!-- source: a039b159d4fd -->
+<!-- source: 02fca5d68b4b -->
 
 # Bruk møtenettleseren
 
-Vibe kan være vert for en samtale i sitt eget Chromium-baserte vindu: appens nettleserlinje (adresse, tilbake, fremover, last inn på nytt, åpne eksternt, lukk og **Ta opp denne samtalen**) ligger øverst, og siden fyller resten av det samme vinduet. Det finnes ikke noe eget vindu for linjen. Se [Møtenettleser-referansen](../reference/meeting-browser.md) for URL-ordningene og tillatelseslisten, og [forklaringen](../explanation/meeting-browser.md) for hvorfor mekanismen virker slik.
+Vibe kan være vert for en samtale i sitt eget Chromium-baserte vindu: appens nettleserlinje (adresse, tilbake, fremover, last inn på nytt, åpne eksternt, lukk og **Ta opp denne samtalen**) ligger øverst, og siden fyller resten av det samme vinduet. Det finnes ikke noe eget vindu for linjen. Se [Møtenettleser-referansen](/vibe/docs#meeting-browser-reference) for URL-ordningene og tillatelseslisten, og [forklaringen](/vibe/docs#meeting-browser) for hvorfor mekanismen virker slik.
 
 ## Åpne en samtale i Vibe
 

@@ -1,8 +1,8 @@
-<!-- source: c290420a1e5b -->
+<!-- source: 24a92aa96ce4 -->
 
 # 会议浏览器
 
-会议浏览器是单个由 Vibe 承载的窗口：Vibe 的浏览器界面（地址、后退、前进、重新加载、在外部打开、关闭和录制操作）占据顶部区域，页面占据同一窗口下方的其余部分。没有单独的置顶栏。本页列出 URL 方案、允许列表和设置路径；[说明](../explanation/meeting-browser.md)解释它为何这样工作，[操作指南](../how-to/use-the-meeting-browser.md)介绍具体步骤。
+会议浏览器是单个由 Vibe 承载的窗口：Vibe 的浏览器界面（地址、后退、前进、重新加载、在外部打开、关闭和录制操作）占据顶部区域，页面占据同一窗口下方的其余部分。没有单独的置顶栏。本页列出 URL 方案、允许列表和设置路径；[说明](/vibe/docs#meeting-browser)解释它为何这样工作，[操作指南](/vibe/docs#use-the-meeting-browser)介绍具体步骤。
 
 ## URL 方案
 

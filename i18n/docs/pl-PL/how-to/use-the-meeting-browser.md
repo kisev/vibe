@@ -1,8 +1,8 @@
-<!-- source: a039b159d4fd -->
+<!-- source: 02fca5d68b4b -->
 
 # Korzystanie z przeglądarki spotkań
 
-Vibe może hostować rozmowę we własnym oknie opartym na Chromium: pasek aplikacji (adres, wstecz, dalej, odświeżenie, otwarcie w przeglądarce systemowej, zamknięcie i **Nagraj tę rozmowę**) znajduje się u góry, a strona wypełnia resztę tego samego okna. Nie ma osobnego okna paska. Zobacz [dokumentację przeglądarki spotkań](../reference/meeting-browser.md), aby poznać schematy URL i listę dozwolonych domen, oraz [wyjaśnienie](../explanation/meeting-browser.md), dlaczego mechanizm działa w ten sposób.
+Vibe może hostować rozmowę we własnym oknie opartym na Chromium: pasek aplikacji (adres, wstecz, dalej, odświeżenie, otwarcie w przeglądarce systemowej, zamknięcie i **Nagraj tę rozmowę**) znajduje się u góry, a strona wypełnia resztę tego samego okna. Nie ma osobnego okna paska. Zobacz [dokumentację przeglądarki spotkań](/vibe/docs#meeting-browser-reference), aby poznać schematy URL i listę dozwolonych domen, oraz [wyjaśnienie](/vibe/docs#meeting-browser), dlaczego mechanizm działa w ten sposób.
 
 ## Otwórz rozmowę w Vibe
 

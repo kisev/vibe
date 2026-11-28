@@ -1,8 +1,8 @@
-<!-- source: c290420a1e5b -->
+<!-- source: 24a92aa96ce4 -->
 
 # Navegador de reuniones
 
-El navegador de reuniones es una sola ventana alojada por Vibe: la barra de Vibe (dirección, atrás, adelante, recargar, abrir externo, cerrar y la acción de grabar) ocupa la franja superior, y la página ocupa el resto de esa misma ventana debajo de ella. No hay una barra separada siempre visible. Esta página enumera los esquemas, la lista de permitidos y las rutas de ajustes; [la explicación](../explanation/meeting-browser.md) cubre por qué funciona así, y [la guía práctica](../how-to/use-the-meeting-browser.md) cubre los pasos.
+El navegador de reuniones es una sola ventana alojada por Vibe: la barra de Vibe (dirección, atrás, adelante, recargar, abrir externo, cerrar y la acción de grabar) ocupa la franja superior, y la página ocupa el resto de esa misma ventana debajo de ella. No hay una barra separada siempre visible. Esta página enumera los esquemas, la lista de permitidos y las rutas de ajustes; [la explicación](/vibe/docs#meeting-browser) cubre por qué funciona así, y [la guía práctica](/vibe/docs#use-the-meeting-browser) cubre los pasos.
 
 ## Esquemas de URL
 

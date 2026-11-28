@@ -1,8 +1,8 @@
-<!-- source: a039b159d4fd -->
+<!-- source: 02fca5d68b4b -->
 
 # 使用會議瀏覽器
 
-Vibe 可以在自己的 Chromium 視窗中承載通話：應用程式的瀏覽器介面（網址、上一頁、下一頁、重新載入、在外部開啟、關閉，以及**錄製此會議**）位於頂部，頁面則填滿同一視窗的其餘部分。並沒有另一個獨立的橫條視窗。URL scheme 和允許清單見[會議瀏覽器參考](../reference/meeting-browser.md)，機制為何如此運作見[說明](../explanation/meeting-browser.md)。
+Vibe 可以在自己的 Chromium 視窗中承載通話：應用程式的瀏覽器介面（網址、上一頁、下一頁、重新載入、在外部開啟、關閉，以及**錄製此會議**）位於頂部，頁面則填滿同一視窗的其餘部分。並沒有另一個獨立的橫條視窗。URL scheme 和允許清單見[會議瀏覽器參考](/vibe/docs#meeting-browser-reference)，機制為何如此運作見[說明](/vibe/docs#meeting-browser)。
 
 ## 在 Vibe 中開啟通話
 

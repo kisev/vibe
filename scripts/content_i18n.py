@@ -154,12 +154,21 @@ def changelog_audit() -> tuple[list[str], list[str]]:
 
 
 def link_issues(locale: str, directory: Path, relative: str, text: str) -> list[str]:
-    """Every link resolves: a translated page, a site slug, or the repository."""
+    """Every link resolves: a site slug or the repository; relative links cannot resolve on the site."""
     issues: list[str] = []
     slugs = {Path(item).stem for item in DOC_RELATIVE} | set(DOC_SLUG_ALIASES.values())
     for match in LINK.finditer(text):
         target = match.group(1)
         line = text.count("\n", 0, match.start()) + 1
+        if target.startswith("https://github.com/kisev/vibe/blob/"):
+            # The site renders these as plain external links; a main-ref path must
+            # exist in this tree, or the link is dead the day it ships. A fragment
+            # (#section) or query (?plain=1) belongs to the page, not the path.
+            ref, _, path = target.removeprefix("https://github.com/kisev/vibe/blob/").partition("/")
+            path = path.partition("#")[0].partition("?")[0]
+            if ref == "main" and path and not (ROOT / path).exists():
+                issues.append(f"docs: {locale}/{relative}:{line} links to a file missing from the repository: {target}")
+            continue
         if target.startswith(("http://", "https://", "mailto:", "#")):
             continue
         if target.startswith("/vibe/docs"):
@@ -169,18 +178,13 @@ def link_issues(locale: str, directory: Path, relative: str, text: str) -> list[
             continue
         if target.startswith("/"):
             continue
-        path_part = target.partition("#")[0]
-        if not path_part:
-            continue
-        try:
-            resolved = ((directory / relative).parent / path_part).resolve().relative_to((DOCS / locale).resolve()).as_posix()
-        except ValueError:
-            resolved = None
-        if resolved not in DOC_RELATIVE:
-            issues.append(
-                f"docs: {locale}/{relative}:{line} links to a page outside the translated set: {target} "
-                "(use an absolute repository address for a document that exists only in English)"
-            )
+        # A relative .md target resolves on GitHub, but the site serves every docs
+        # page through one hash-routed page, so the browser resolves the relative
+        # link against the site root and lands on a 404.
+        issues.append(
+            f"docs: {locale}/{relative}:{line} uses a relative link the site cannot resolve: {target} "
+            "(use /vibe/docs#slug for a docs page, or the repository address for a document that exists only in English)"
+        )
     return issues
 
 

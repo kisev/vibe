@@ -122,7 +122,11 @@ if (Test-Path $vsWhere) {
     $vsPath = & $vsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
     if ($vsPath) {
         $cmakeBin = Join-Path $vsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin'
-        if (Test-Path (Join-Path $cmakeBin 'cmake.exe')) { $env:PATH = "$cmakeBin;$env:PATH" }
+        if (Test-Path (Join-Path $cmakeBin 'cmake.exe')) {
+            # Ninja rides in the sibling directory; both join the PATH together.
+            $ninjaBin = Join-Path $vsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja'
+            $env:PATH = "$cmakeBin;$ninjaBin;$env:PATH"
+        }
     }
 }
 # A directory alone is not an SDK: the installer creates it before it finishes,

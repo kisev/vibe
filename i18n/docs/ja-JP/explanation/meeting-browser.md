@@ -1,4 +1,4 @@
-<!-- source: 9c31096c83bd -->
+<!-- source: c47dfc5ed7ab -->
 
 # 会議ブラウザ
 
@@ -42,4 +42,4 @@ Vibe は意図的に独自の `vibe://open/` リンクを提供していませ�
 - DRM の多いサイトや WebRTC に厳しいサイトは、システムのブラウザのほうがうまく動作することがあります。**システムのブラウザで開く** がサポートされるフォールバックです。
 - Windows が最初に検証されています。他のプラットフォームは独自の webview を使い、ウィンドウで通話をホストできない場合はシステムのブラウザにフォールバックします。
 
-事実と許可リストのルールは[会議ブラウザのリファレンス](../reference/meeting-browser.md)に、手順は[会議ブラウザを使う](../how-to/use-the-meeting-browser.md)にあります。
+事実と許可リストのルールは[会議ブラウザのリファレンス](/vibe/docs#meeting-browser-reference)に、手順は[会議ブラウザを使う](/vibe/docs#use-the-meeting-browser)にあります。

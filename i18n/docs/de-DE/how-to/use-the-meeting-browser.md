@@ -1,8 +1,8 @@
-<!-- source: a039b159d4fd -->
+<!-- source: 02fca5d68b4b -->
 
 # Besprechungsbrowser verwenden
 
-Vibe kann einen Anruf in einem eigenen Chromium-basierten Fenster hosten: Die Leiste der App (Adresse, Zurück, Vorwärts, Neu laden, extern öffnen, Schließen und **Diese Besprechung aufnehmen**) sitzt oben, und die Seite füllt den Rest desselben Fensters. Es gibt kein separates Leistenfenster. Siehe [Besprechungsbrowser-Referenz](../reference/meeting-browser.md) für die URL-Schemata und die Allowlist sowie [die Erklärung](../explanation/meeting-browser.md) dafür, warum der Mechanismus so funktioniert.
+Vibe kann einen Anruf in einem eigenen Chromium-basierten Fenster hosten: Die Leiste der App (Adresse, Zurück, Vorwärts, Neu laden, extern öffnen, Schließen und **Diese Besprechung aufnehmen**) sitzt oben, und die Seite füllt den Rest desselben Fensters. Es gibt kein separates Leistenfenster. Siehe [Besprechungsbrowser-Referenz](/vibe/docs#meeting-browser-reference) für die URL-Schemata und die Allowlist sowie [die Erklärung](/vibe/docs#meeting-browser) dafür, warum der Mechanismus so funktioniert.
 
 ## Einen Anruf in Vibe öffnen
 

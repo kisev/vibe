@@ -8,12 +8,12 @@ Running work, recorded tracks and transcription versions stay visible and contro
 
 ### Requirement: Running work is visible from every view
 
-The main window SHALL show a persistent activity surface listing every running and queued transcription with its meeting name, model, language, progress and a cancel action, and SHALL offer an action that opens the job. The surface SHALL be visible in the idle, session and recording views and SHALL hide itself when nothing is active.
+The main window's meetings sidebar SHALL carry an in-progress section listing every running and queued transcription with its meeting name, progress and a cancel action, and opening a row SHALL show the job's meeting. A row shows the run's own model and language once the run starts — stamped from the run's snapshot, never the live selection — and a queued row shows them for a per-run choice. The section stays beside the meetings list across the idle, session and recording views and SHALL hide itself when nothing is active.
 
 #### Scenario: A job is running elsewhere
 
 - **WHEN** a transcription runs while the person opens another meeting
-- **THEN** the activity surface still lists it with live progress and the person can open or cancel it
+- **THEN** the in-progress section still lists it with live progress, model and language, and the person can open or cancel it
 
 ### Requirement: Progress survives navigation and re-runs
 

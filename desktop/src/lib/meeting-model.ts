@@ -4,6 +4,8 @@
  * exactly the same rules.
  */
 
+import { basename } from './path'
+
 /** Suffix of a saved transcript record, legacy and variant alike. */
 export const TRANSCRIPT_EXTENSION = '.vibe.json'
 export const MEETING_INDEX_FILENAME = 'meeting.json'
@@ -78,10 +80,6 @@ function pad(value: number, length = 2) {
 
 function stamp(date: Date) {
 	return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
-}
-
-function basename(path: string) {
-	return path.split(/[/\\]/).pop() ?? path
 }
 
 function normalizeSource(path: string) {

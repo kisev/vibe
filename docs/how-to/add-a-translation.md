@@ -48,9 +48,9 @@ The content audit (`scripts/check_i18n.py`) fails when a translated page is not 
 Three rules apply to every translated page; the content audit enforces them.
 
 1. **Product labels stay as the app shows them.** Update-channel names are `Release`, `Beta` and `Dev` in every locale — the desktop client hardcodes those labels. Translate the sentence around them, not the label. A generic word for a release event stays translated; only the channel name is a label.
-1. **Links resolve inside the translated set or to the repository.** A translated page may link to another page that exists under `i18n/docs/<locale>/` (for example `../reference/meeting-browser.md`), or to an absolute repository address such as `https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md` for a maintainer-only document. It may not use a relative path to a page the site does not translate — `../how-to/publish-a-release.md` is a dead link.
+1. **Links use the site's slug form or the repository.** The site serves every docs page through one hash-routed page, so a relative path like `../reference/meeting-browser.md` resolves against the site root and 404s. A translated page links to another docs page with `/vibe/docs#meeting-browser-reference`, or to an absolute repository address such as `https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md` for a maintainer-only document. Never a relative path — not even to a page the translated set carries.
 1. **Interface wording comes from the catalog.** Where a page quotes a label the app shows, use the value in `i18n/desktop/<locale>.json`; the device placeholder is the catalog's `noRecord`. Do not invent a shorter variant of a label the reader sees in the app.
 
-The audit fails on a relative link that does not resolve in the translated set, on a missing `Release`/`Beta`/`Dev` label on an update-channel page, and on a `noRecord` placeholder that differs from the catalog.
+The audit fails on any relative link (the site cannot resolve it), on a repository `blob/main` address whose file is missing from the tree, on a missing `Release`/`Beta`/`Dev` label on an update-channel page, and on a `noRecord` placeholder that differs from the catalog.
 
 For a bulk pass across locales, the `translate` project skill runs the catalogs and content through parallel agents and then runs the audit.

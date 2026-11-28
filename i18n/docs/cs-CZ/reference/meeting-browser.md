@@ -1,8 +1,8 @@
-<!-- source: c290420a1e5b -->
+<!-- source: 24a92aa96ce4 -->
 
 # Prohlížeč schůzek
 
-Prohlížeč schůzek je jediné okno hostované Vibe: lišta Vibe (adresa, zpět, vpřed, obnovení, otevření externě, zavření a akce nahrávání) vyplňuje horní pás, a stránka zabírá zbytek téhož okna pod ním. Neexistuje žádná samostatná lišta, která by zůstávala navrchu. Tato stránka uvádí schémata, seznam povolených domén a cesty v nastavení; [vysvětlení](../explanation/meeting-browser.md) popisuje, proč to funguje právě takto, a [návod](../how-to/use-the-meeting-browser.md) jednotlivé kroky.
+Prohlížeč schůzek je jediné okno hostované Vibe: lišta Vibe (adresa, zpět, vpřed, obnovení, otevření externě, zavření a akce nahrávání) vyplňuje horní pás, a stránka zabírá zbytek téhož okna pod ním. Neexistuje žádná samostatná lišta, která by zůstávala navrchu. Tato stránka uvádí schémata, seznam povolených domén a cesty v nastavení; [vysvětlení](/vibe/docs#meeting-browser) popisuje, proč to funguje právě takto, a [návod](/vibe/docs#use-the-meeting-browser) jednotlivé kroky.
 
 ## Schémata URL
 

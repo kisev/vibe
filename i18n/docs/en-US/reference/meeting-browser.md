@@ -1,6 +1,6 @@
 # Meeting browser
 
-The meeting browser is a single Vibe-hosted window: Vibe's chrome (address, back, forward, reload, open-external, close and the record action) fills the top strip, and the page occupies the rest of the same window underneath it. There is no separate always-on-top bar. This page lists the schemes, the allowlist and settings paths; [the explanation](../explanation/meeting-browser.md) covers why it works this way, and [the how-to](../how-to/use-the-meeting-browser.md) covers the steps.
+The meeting browser is a single Vibe-hosted window: Vibe's chrome (address, back, forward, reload, open-external, close and the record action) fills the top strip, and the page occupies the rest of the same window underneath it. There is no separate always-on-top bar. This page lists the schemes, the allowlist and settings paths; [the explanation](/vibe/docs#meeting-browser) covers why it works this way, and [the how-to](/vibe/docs#use-the-meeting-browser) covers the steps.
 
 ## URL schemes
 

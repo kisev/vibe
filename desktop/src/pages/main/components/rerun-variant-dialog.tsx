@@ -7,6 +7,7 @@ import { Label } from '~/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
 import { Switch } from '~/components/ui/switch'
 import { getModelDisplayName, listInstalledModels, type InstalledModel } from '~/lib/model'
+import { basename } from '~/lib/path'
 import { usePreferenceProvider } from '~/providers/preference'
 
 export interface RerunChoices {
@@ -57,7 +58,7 @@ export default function RerunVariantDialog({
 	}, [open, defaultLanguage, preference.modelOptions.lang, preference.modelPath])
 
 	function modelLabel(path: string) {
-		return preference.modelDisplayNames[path] ?? getModelDisplayName(path.split(/[/\\]/).pop() ?? '')
+		return preference.modelDisplayNames[path] ?? getModelDisplayName(basename(path))
 	}
 
 	return (

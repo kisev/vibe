@@ -1,4 +1,4 @@
-<!-- source: 6c92c3161f29 -->
+<!-- source: 471f6e31a19a -->
 
 # Oppdateringskanaler
 
@@ -43,4 +43,4 @@ Hver fil er den `latest.json` et utgivelsesbygg produserte. En kanal uten fil er
 - En Beta-installasjon går over til den endelige utgivelsen ved å bytte til Release, der `X.Y.Z` sorteres over kandidatene.
 - Apper bygget før kanalfilene (oppstrøms 3.x-linjen) leser fortsatt den GitHub-utgivelsen som er merket «latest». `gh release edit --latest` er det som sendes til dem, og kjøres sist.
 
-Se [Publiser en utgivelse](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) og [Lag et dev-bygg](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md) for fremgangsmåtene, og [forklaringen](../explanation/update-channels-design.md) for hvorfor linjene og suffiksene er formet slik.
+Se [Publiser en utgivelse](https://github.com/kisev/vibe/blob/main/docs/how-to/publish-a-release.md) og [Lag et dev-bygg](https://github.com/kisev/vibe/blob/main/docs/how-to/cut-a-dev-build.md) for fremgangsmåtene, og [forklaringen](/vibe/docs#update-channels-design) for hvorfor linjene og suffiksene er formet slik.
