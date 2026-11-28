@@ -1,27 +1,28 @@
 ; The NSIS template's own strings that tauri's language data leaves unset, so
 ; that adding the locales to bundle.windows.nsis.languages introduces no blank
-; template text. tauri-cli 2.10.0 ships no translated language file for six
-; locales -- Catalan, Czech, Hebrew, Hindi, Polish and Vietnamese (its
-; nsis/mod.rs get_lang_data list covers the other sixteen) -- so those get the
-; English text; its German file omits two names, which are filled in German at
-; the bottom of this file. Without a definition the maintenance page, the
-; "app is running" dialog and the WebView2 prompts render blank. Remove the
-; matching lines below once tauri's data covers them, so its own text is used.
+; template text. tauri-cli 2.12.6 ships no translated language file for four
+; locales -- Catalan, Czech, Hindi and Polish (its nsis/mod.rs get_lang_data
+; list covers the other eighteen) -- so those get the English text. Without a
+; definition the maintenance page, the "app is running" dialog and the WebView2
+; prompts render blank. Remove the matching !insertmacro below once tauri ships
+; a translation for a language, so its own file is used instead.
 ;
-; The text is tauri-cli v2.10.0's nsis/languages/English.nsh with the product
-; name written out where that file interpolates ${PRODUCTNAME} (this include
-; runs before the template defines it) and without ${VERSION} in
-; alreadyInstalledLong. Variable references ($0, $1, $R4) stay, exactly as in
-; the original strings; they resolve when the string is displayed.
+; The text is tauri-cli v2.12.6's nsis/languages/English.nsh with the product
+; name written out where that file interpolates ${PRODUCTNAME} or
+; {{product_name}} (this include runs before the template defines it) and
+; without ${VERSION} in alreadyInstalledLong. Variable references ($0, $1,
+; $R4) stay, exactly as in the original strings; they resolve when the string
+; is displayed.
 
 !macro VibeTauriTemplateStrings LANGID
     LangString addOrReinstall ${LANGID} "Add/Reinstall components"
     LangString alreadyInstalled ${LANGID} "Already Installed"
     LangString alreadyInstalledLong ${LANGID} "Vibe is already installed. Select the operation you want to perform and click Next to continue."
     LangString appRunning ${LANGID} "Vibe is running! Please close it first then try again."
+    LangString noPermissionToCloseApp ${LANGID} "Insufficient permissions to close Vibe, please close it and try again"
     LangString appRunningOkKill ${LANGID} "Vibe is running!$\nClick OK to kill it"
     LangString chooseMaintenanceOption ${LANGID} "Choose the maintenance option to perform."
-    LangString choowHowToInstall ${LANGID} "Choose how you want to install Vibe."
+    LangString chooseHowToInstall ${LANGID} "Choose how you want to install Vibe."
     LangString createDesktop ${LANGID} "Create desktop shortcut"
     LangString dontUninstall ${LANGID} "Do not uninstall"
     LangString dontUninstallDowngrade ${LANGID} "Do not uninstall (Downgrading without uninstall is disabled for this installer)"
@@ -44,18 +45,8 @@
     LangString deleteAppData ${LANGID} "Delete the application data"
 !macroend
 
-; ca-AD (Catalan), cs-CZ (Czech), he-IL (Hebrew), hi-IN (Hindi),
-; pl-PL (Polish), vi-VN (Vietnamese).
+; ca-AD (Catalan), cs-CZ (Czech), hi-IN (Hindi), pl-PL (Polish).
 !insertmacro VibeTauriTemplateStrings 1027
 !insertmacro VibeTauriTemplateStrings 1029
-!insertmacro VibeTauriTemplateStrings 1037
 !insertmacro VibeTauriTemplateStrings 1081
 !insertmacro VibeTauriTemplateStrings 1045
-!insertmacro VibeTauriTemplateStrings 1066
-
-; tauri's German file translates olderOrUnknownVersionInstalled but not the
-; two strings it interpolates, which the maintenance page assigns to $R4 --
-; without them a German installer says "Eine  Version ..." and blank for
-; unknown.
-LangString older 1031 "älter"
-LangString unknown 1031 "unbekannt"
