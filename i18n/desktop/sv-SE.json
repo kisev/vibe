@@ -737,7 +737,7 @@
   "transcriptActions": "Åtgärder för transkribering",
   "reTranscribe": "Transkribera igen",
   "delete": "Ta bort",
-  "deleteTranscriptBody": "Ta bort ”{name}”? Inspelningen, dess ljud, video och alla transkriberingar i det här mötet tas bort.",
+  "deleteMeetingBody": "Ta bort ”{name}”? Inspelningen, dess ljud, video och alla transkriberingar i det här mötet tas bort.",
   "deleteRecording": "Ta bort inspelning",
   "savedProjects": "Sparade projekt",
   "deleteAllProjects": "Ta bort alla projekt",

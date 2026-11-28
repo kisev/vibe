@@ -741,7 +741,7 @@
   "transcriptActions": "轉錄操作",
   "reTranscribe": "重新轉錄",
   "delete": "刪除",
-  "deleteTranscriptBody": "要刪除「{name}」嗎？該錄音、其音頻、影片及此會議的所有轉錄都會被移除。",
+  "deleteMeetingBody": "要刪除「{name}」嗎？該錄音、其音頻、影片及此會議的所有轉錄都會被移除。",
   "deleteRecording": "刪除錄音",
   "deleteTranscription": "刪除轉錄",
   "deleteTranscriptionBody": "刪除「{name}」使用中的轉錄？會議列、其其他轉錄以及共用的音頻和影片將保留。",

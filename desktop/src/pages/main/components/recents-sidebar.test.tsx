@@ -198,7 +198,7 @@ describe('deleting the meeting removes it with its media', () => {
 		await openMenu(user)
 		await user.click(screen.getByRole('menuitem', { name: m.deleteMeeting() }))
 
-		expect(ask).toHaveBeenCalledWith(m.deleteTranscriptBody({ name: 'Standup' }), {
+		expect(ask).toHaveBeenCalledWith(m.deleteMeetingBody({ name: 'Standup' }), {
 			title: m.deleteMeeting(),
 			kind: 'warning',
 		})
@@ -216,7 +216,7 @@ describe('deleting the meeting removes it with its media', () => {
 		await openMenu(user)
 		await user.click(screen.getByRole('menuitem', { name: m.deleteMeeting() }))
 
-		expect(ask).toHaveBeenCalledWith(m.deleteTranscriptBody({ name: 'Standup' }), {
+		expect(ask).toHaveBeenCalledWith(m.deleteMeetingBody({ name: 'Standup' }), {
 			title: m.deleteRecording(),
 			kind: 'warning',
 		})

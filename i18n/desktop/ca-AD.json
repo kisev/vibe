@@ -748,7 +748,7 @@
   "transcriptActions": "Accions de la transcripció",
   "reTranscribe": "Tornar a transcriure",
   "delete": "Eliminar",
-  "deleteTranscriptBody": "Vols eliminar «{name}»? S'esborraran l'enregistrament, el seu àudio, el seu vídeo i totes les transcripcions d'aquesta reunió.",
+  "deleteMeetingBody": "Vols eliminar «{name}»? S'esborraran l'enregistrament, el seu àudio, el seu vídeo i totes les transcripcions d'aquesta reunió.",
   "deleteRecording": "Eliminar l'enregistrament",
   "deleteTranscription": "Elimina la transcripció",
   "deleteTranscriptionBody": "Vols eliminar la transcripció activa de «{name}»? La fila de la reunió, les altres transcripcions i l'àudio i el vídeo compartits es conserven.",

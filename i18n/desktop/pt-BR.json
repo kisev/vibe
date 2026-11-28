@@ -679,7 +679,7 @@
   "transcriptActions": "Ações da transcrição",
   "reTranscribe": "Transcrever de novo",
   "delete": "Excluir",
-  "deleteTranscriptBody": "Excluir “{name}”? A gravação, com seu áudio e vídeo, e todas as transcrições desta reunião serão removidas.",
+  "deleteMeetingBody": "Excluir “{name}”? A gravação, com seu áudio e vídeo, e todas as transcrições desta reunião serão removidas.",
   "deleteRecording": "Excluir gravação",
   "savedProjects": "Projetos salvos",
   "deleteAllProjects": "Excluir todos os projetos",

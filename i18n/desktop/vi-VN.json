@@ -681,7 +681,7 @@
   "transcriptActions": "Thao tác với bản phiên âm",
   "reTranscribe": "Phiên âm lại",
   "delete": "Xóa",
-  "deleteTranscriptBody": "Xóa “{name}”? Bản ghi, âm thanh, video và mọi bản phiên âm trong cuộc họp này sẽ bị xóa.",
+  "deleteMeetingBody": "Xóa “{name}”? Bản ghi, âm thanh, video và mọi bản phiên âm trong cuộc họp này sẽ bị xóa.",
   "deleteRecording": "Xóa bản ghi",
   "savedProjects": "Dự án đã lưu",
   "deleteAllProjects": "Xóa tất cả dự án",

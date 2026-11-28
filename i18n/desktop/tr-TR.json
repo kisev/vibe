@@ -681,7 +681,7 @@
   "transcriptActions": "Transkript işlemleri",
   "reTranscribe": "Yeniden yazıya dök",
   "delete": "Sil",
-  "deleteTranscriptBody": "“{name}” silinsin mi? Kayıt, sesi, videosu ve bu toplantıdaki tüm transkriptler kaldırılacak.",
+  "deleteMeetingBody": "“{name}” silinsin mi? Kayıt, sesi, videosu ve bu toplantıdaki tüm transkriptler kaldırılacak.",
   "deleteRecording": "Kaydı sil",
   "savedProjects": "Kaydedilen projeler",
   "deleteAllProjects": "Tüm projeleri sil",

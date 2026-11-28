@@ -20,11 +20,13 @@ coreaudio-sys = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSRunningApplication", "NSWorkspace"] }
 
-[target.'cfg(target_os = "windows")'.dependencies]
-# sysinfo is used only inside the windows-gated platform module (mapping audio
-# sessions to executable paths); declaring it unconditionally left every Linux
-# and macOS build carrying an unused dependency.
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+# sysinfo maps audio sessions to executable paths inside the Windows and macOS
+# platform modules of mic.rs; declaring it unconditionally left every Linux
+# build carrying an unused dependency.
 sysinfo = "0.40"
+
+[target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Media_Audio",

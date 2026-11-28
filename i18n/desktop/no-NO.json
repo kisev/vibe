@@ -739,7 +739,7 @@
   "transcriptActions": "Handlinger for transkripsjon",
   "reTranscribe": "Transkriber på nytt",
   "delete": "Slett",
-  "deleteTranscriptBody": "Vil du slette «{name}»? Opptaket, lyden, videoen og alle transkripsjonene i dette møtet blir fjernet.",
+  "deleteMeetingBody": "Vil du slette «{name}»? Opptaket, lyden, videoen og alle transkripsjonene i dette møtet blir fjernet.",
   "deleteRecording": "Slett opptak",
   "deleteTranscription": "Slett transkripsjon",
   "deleteTranscriptionBody": "Vil du slette den aktive transkripsjonen av «{name}»? Møteraden, de andre transkripsjonene og den delte lyden og videoen beholdes.",

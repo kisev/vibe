@@ -739,7 +739,7 @@
   "transcriptActions": "Azioni sulla trascrizione",
   "reTranscribe": "Trascrivi di nuovo",
   "delete": "Elimina",
-  "deleteTranscriptBody": "Eliminare “{name}”? La registrazione, il suo audio, il video e ogni trascrizione di questa riunione verranno rimossi.",
+  "deleteMeetingBody": "Eliminare “{name}”? La registrazione, il suo audio, il video e ogni trascrizione di questa riunione verranno rimossi.",
   "deleteRecording": "Elimina registrazione",
   "deleteTranscription": "Elimina trascrizione",
   "deleteTranscriptionBody": "Eliminare la trascrizione attiva di “{name}”? La riga della riunione, le sue altre trascrizioni e audio e video condivisi restano.",

@@ -679,7 +679,7 @@
   "transcriptActions": "Działania na transkrypcji",
   "reTranscribe": "Transkrybuj ponownie",
   "delete": "Usuń",
-  "deleteTranscriptBody": "Usunąć „{name}”? Nagranie, jego dźwięk, wideo i wszystkie transkrypcje w tym spotkaniu zostaną usunięte.",
+  "deleteMeetingBody": "Usunąć „{name}”? Nagranie, jego dźwięk, wideo i wszystkie transkrypcje w tym spotkaniu zostaną usunięte.",
   "deleteRecording": "Usuń nagranie",
   "savedProjects": "Zapisane projekty",
   "deleteAllProjects": "Usuń wszystkie projekty",

@@ -688,7 +688,7 @@
   "transcriptActions": "Akce přepisu",
   "reTranscribe": "Přepsat znovu",
   "delete": "Smazat",
-  "deleteTranscriptBody": "Smazat „{name}“? Nahrávka, její zvuk, video a všechny přepisy v této schůzce budou odstraněny.",
+  "deleteMeetingBody": "Smazat „{name}“? Nahrávka, její zvuk, video a všechny přepisy v této schůzce budou odstraněny.",
   "deleteRecording": "Smazat nahrávku",
   "savedProjects": "Uložené projekty",
   "deleteAllProjects": "Smazat všechny projekty",

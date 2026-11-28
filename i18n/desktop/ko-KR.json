@@ -739,7 +739,7 @@
   "transcriptActions": "트랜스크립트 작업",
   "reTranscribe": "다시 변환",
   "delete": "삭제",
-  "deleteTranscriptBody": "“{name}”을(를) 삭제할까요? 녹음과 그 오디오, 비디오 및 이 회의의 모든 트랜스크립션이 삭제됩니다.",
+  "deleteMeetingBody": "“{name}”을(를) 삭제할까요? 녹음과 그 오디오, 비디오 및 이 회의의 모든 트랜스크립션이 삭제됩니다.",
   "deleteRecording": "녹음 삭제",
   "deleteTranscription": "트랜스크립션 삭제",
   "deleteTranscriptionBody": "“{name}”의 활성 트랜스크립션을 삭제할까요? 회의 행, 나머지 트랜스크립션, 공유 오디오와 비디오는 남습니다.",

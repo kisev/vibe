@@ -737,7 +737,7 @@
   "transcriptActions": "Transcript actions",
   "reTranscribe": "Re-transcribe",
   "delete": "Delete",
-  "deleteTranscriptBody": "Delete “{name}”? The recording, its audio, video and every transcription in this meeting will be removed.",
+  "deleteMeetingBody": "Delete “{name}”? The recording, its audio, video and every transcription in this meeting will be removed.",
   "deleteRecording": "Delete recording",
   "deleteTranscription": "Delete transcription",
   "deleteTranscriptionBody": "Delete the active transcription of “{name}”? The meeting row, its other transcriptions, and the shared audio and video stay.",

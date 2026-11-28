@@ -241,7 +241,7 @@ export function RecentRow({
 	}
 
 	async function removeMeeting() {
-		const confirmed = await dialog.ask(m.deleteTranscriptBody({ name: entry.name }), {
+		const confirmed = await dialog.ask(m.deleteMeetingBody({ name: entry.name }), {
 			title: entry.variants.length === 0 ? m.deleteRecording() : m.deleteMeeting(),
 			kind: 'warning',
 		})

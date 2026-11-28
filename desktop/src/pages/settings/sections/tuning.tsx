@@ -46,7 +46,7 @@ export function TuningSection({ vm, onOpenWhisper, onOpenAudio }: { vm: Settings
 				<SettingsGroup title={m.longRecordings()}>
 					<SettingsRow
 						label={m.chunkLength()}
-						hint={m.chunkLengthInfo({ max: maxInputSeconds })}
+						hint={m.chunkLengthInfo()}
 						description={m.chunkLengthExplanation({ max: maxInputSeconds })}>
 						<Input
 							type="number"

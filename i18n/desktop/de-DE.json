@@ -751,7 +751,7 @@
   "transcriptActions": "Transkript-Aktionen",
   "reTranscribe": "Erneut transkribieren",
   "delete": "Löschen",
-  "deleteTranscriptBody": "„{name}“ löschen? Die Aufnahme, ihr Audio, ihr Video und alle Transkriptionen dieser Besprechung werden entfernt.",
+  "deleteMeetingBody": "„{name}“ löschen? Die Aufnahme, ihr Audio, ihr Video und alle Transkriptionen dieser Besprechung werden entfernt.",
   "deleteRecording": "Aufnahme löschen",
   "savedProjects": "Gespeicherte Projekte",
   "deleteAllProjects": "Alle Projekte löschen",
