@@ -323,7 +323,7 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 			console.error('failed to migrate the diarization preference:', error)
 			setDiarizeEnabled(false)
 		})
-	}, [diarizeEnabled, setDiarizeEnabled, persistedDiarize])
+	}, [diarizeEnabled, setDiarizeEnabled, persistedDiarize, diarizationModelId])
 	const [chunkSeconds, setChunkSeconds] = usePersisted<number | null>(CONFIG_KEYS.chunkSeconds, null)
 	const [storedExportOptions, setStoredExportOptions] = usePersisted<Partial<ExportOptions>>(CONFIG_KEYS.exportOptions, DEFAULT_EXPORT_OPTIONS)
 	// One key holding several settings can be half-written by an older build or a hand-edited

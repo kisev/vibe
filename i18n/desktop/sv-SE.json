@@ -1041,7 +1041,7 @@
   "phoneRevokeDevice": "Återkalla",
   "phoneRevokeDeviceNamed": "Återkalla {name}",
   "whatsNew": "Nyheter",
-  "diarizationMigrateQuestion": "Talarigenkänningsmodellen har bytt format med den nya motorn. Vill du ladda ner den nya modellen (~108 MB) nu?",
+  "diarizationDownloadQuestion": "Vill du ladda ner {name} ({size} MB) nu?",
   "diarizationMigratedOff": "Talarigenkänning är avstängd tills den nya modellen har laddats ner.",
   "compareTooLongNote": "För långt för att markera skillnader",
   "compareAllFailed": "Alla valda modeller misslyckades, så det finns inget att jämföra.",

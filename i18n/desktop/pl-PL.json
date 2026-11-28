@@ -968,7 +968,7 @@
   "phoneRevokeDevice": "Odwołaj",
   "phoneRevokeDeviceNamed": "Odwołaj {name}",
   "whatsNew": "Co nowego",
-  "diarizationMigrateQuestion": "Model rozpoznawania mówców zmienił format wraz z nowym silnikiem. Pobrać nowy model (~108 MB) teraz?",
+  "diarizationDownloadQuestion": "Pobrać teraz {name} ({size} MB)?",
   "diarizationMigratedOff": "Rozpoznawanie mówców jest wyłączone, dopóki nie zostanie pobrany nowy model.",
   "compareTooLongNote": "Zbyt długi tekst, by podświetlić różnice",
   "compareAllFailed": "Wszystkie wybrane modele zawiodły, więc nie ma czego porównywać.",

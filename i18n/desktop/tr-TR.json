@@ -968,7 +968,7 @@
   "phoneRevokeDevice": "İptal et",
   "phoneRevokeDeviceNamed": "{name} erişimini iptal et",
   "whatsNew": "Yenilikler",
-  "diarizationMigrateQuestion": "Konuşmacı ayrımı modeli yeni motorla biçim değiştirdi. Yeni model (~108MB) şimdi indirilsin mi?",
+  "diarizationDownloadQuestion": "{name} ({size} MB) şimdi indirilsin mi?",
   "diarizationMigratedOff": "Yeni model indirilene kadar konuşmacı algılama kapalı.",
   "compareTooLongNote": "Farkları vurgulamak için çok uzun",
   "compareAllFailed": "Seçilen tüm modeller başarısız oldu, karşılaştırılacak bir şey yok.",

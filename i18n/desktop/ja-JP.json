@@ -1047,7 +1047,7 @@
   "phoneRevokeDevice": "解除",
   "phoneRevokeDeviceNamed": "{name} を解除",
   "whatsNew": "更新内容",
-  "diarizationMigrateQuestion": "新しいエンジンで話者分離モデルの形式が変わりました。新しいモデル（約108MB）を今すぐダウンロードしますか？",
+  "diarizationDownloadQuestion": "{name}（{size}MB）を今すぐダウンロードしますか？",
   "diarizationMigratedOff": "新しいモデルをダウンロードするまで、話者認識はオフです。",
   "compareTooLongNote": "差分を強調表示するには長すぎます",
   "compareAllFailed": "選択したモデルはすべて失敗したため、比較できるものがありません。",

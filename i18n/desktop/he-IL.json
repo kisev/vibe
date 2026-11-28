@@ -970,7 +970,7 @@
   "resetWhisperOptions": "איפוס אפשרויות Whisper",
   "resetAudioProcessing": "איפוס עיבוד האודיו",
   "whatsNew": "מה חדש",
-  "diarizationMigrateQuestion": "מודל זיהוי הדוברים שינה פורמט עם המנוע החדש. להוריד את המודל החדש (כ-108MB) עכשיו?",
+  "diarizationDownloadQuestion": "להוריד את {name} ({size}MB) עכשיו?",
   "diarizationMigratedOff": "זיהוי הדוברים כבוי עד להורדת המודל החדש.",
   "compareTooLongNote": "ארוך מדי להדגשת ההבדלים",
   "compareAllFailed": "כל המודלים שנבחרו נכשלו, ולכן אין מה להשוות.",

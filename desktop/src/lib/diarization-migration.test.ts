@@ -12,6 +12,16 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
 vi.mock('@tauri-apps/api/path', () => ({ join: joinMock }))
 vi.mock('sonner', () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() } }))
 vi.mock('~/paraglide/messages.js', () => ({ m: new Proxy({}, { get: (_t, key: string) => () => key }) }))
+const catalogState = vi.hoisted(() => ({ unresolved: false }))
+vi.mock('~/lib/catalog', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('~/lib/catalog')>()
+	return {
+		...actual,
+		diarizationFileFor: (id: string | null | undefined, models?: Parameters<typeof actual.diarizationFileFor>[1]) =>
+			catalogState.unresolved ? undefined : actual.diarizationFileFor(id, models),
+	}
+})
+
 vi.mock('~/lib/model', () => ({
 	isModelFileUsable: isUsableMock,
 	downloadModel: downloadMock,
@@ -35,6 +45,7 @@ function fileOf(id: string) {
 
 beforeEach(() => {
 	vi.clearAllMocks()
+	catalogState.unresolved = false
 	invokeMock.mockResolvedValue('C:/models')
 })
 
@@ -100,6 +111,15 @@ describe('runDiarizationMigration', () => {
 		expect(await runDiarizationMigration(true, switched, disable)).toBe('installed')
 		expect(askMock).not.toHaveBeenCalled()
 		expect(isUsableMock).toHaveBeenCalledWith(`C:/models/${file.filename}`)
+	})
+
+	it('leaves the preference alone when the catalog resolves no file', async () => {
+		// A catalog condition (entry gated out, file missing from the data) is not a refusal: the
+		// request path already drops a missing model, and the choice must survive.
+		catalogState.unresolved = true
+		expect(await runDiarizationMigration(true, DEFAULT_ID, disable)).toBe('unresolved')
+		expect(disable).not.toHaveBeenCalled()
+		expect(askMock).not.toHaveBeenCalled()
 	})
 
 	it('disables the preference when the download rejects instead of returning', async () => {

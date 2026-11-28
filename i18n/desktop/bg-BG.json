@@ -1055,7 +1055,7 @@
   "phoneRevokeDevice": "Отмени",
   "phoneRevokeDeviceNamed": "Отмени {name}",
   "whatsNew": "Какво ново",
-  "diarizationMigrateQuestion": "Моделът за диаризация промени формата си с новия двигател. Да изтегля ли новия модел (~108MB) сега?",
+  "diarizationDownloadQuestion": "Да се изтегли ли {name} ({size} MB) сега?",
   "diarizationMigratedOff": "Откриването на говорещи е изключено, докато не се изтегли новият модел.",
   "compareTooLongNote": "Твърде дълго за открояване на разликите",
   "compareAllFailed": "Всички избрани модели се провалиха — няма какво да се сравни.",

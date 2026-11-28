@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import * as config from '~/lib/config'
 import type { ModelIntegrity } from '~/lib/config'
-import { catalogFileOf, diarizationEntryFor, fileUrl } from '~/lib/catalog'
+import { diarizationFileFor, fileUrl } from '~/lib/catalog'
 import { errorMessage } from '~/lib/errors'
 import { isModelFileUsable } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
@@ -53,9 +53,9 @@ export function useModelGates() {
 	 * file a run will actually ask for instead of the default entry.
 	 */
 	const ensureDiarizeModel = useCallback(() => {
-		const entry = diarizationEntryFor(preference.diarizationModelId)
-		const file = entry ? catalogFileOf(entry) : undefined
-		if (!entry || !file) return Promise.resolve(false)
+		const resolved = diarizationFileFor(preference.diarizationModelId)
+		if (!resolved) return Promise.resolve(false)
+		const { entry, file } = resolved
 		return ensureModel({
 			filename: file.filename,
 			url: fileUrl(entry, file),

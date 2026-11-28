@@ -3,7 +3,7 @@ import { join } from '@tauri-apps/api/path'
 import { ask } from '@tauri-apps/plugin-dialog'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
-import { catalogFileOf, diarizationEntryFor, embeddingEntryFor, fileUrl, type CatalogModel } from '~/lib/catalog'
+import { diarizationFileFor, embeddingFileFor, fileUrl, type SelectedCatalogFile } from '~/lib/catalog'
 import * as config from '~/lib/config'
 import { downloadModel, getModelsFolder, isModelFileUsable, requiresVad, type ModelMetadata } from '~/lib/model'
 import { ensureVadModel } from '~/lib/vad'
@@ -41,13 +41,12 @@ export async function ensureSelectedSupportModels(selected: SelectedSupportModel
 	// Resolved exactly as the transcription request resolvers do, so the installed file is the one
 	// a run will ask for: the diarization role falls back to the default entry, and an unknown
 	// embedding id names nothing.
-	const diarize = diarizationEntryFor(selected.diarizationModelId)
-	const embedding = embeddingEntryFor(selected.embeddingModelId)
+	const diarize = diarizationFileFor(selected.diarizationModelId)
+	const embedding = embeddingFileFor(selected.embeddingModelId)
 
-	async function install(model: CatalogModel | undefined) {
-		if (!model || isCancelled()) return
-		const file = catalogFileOf(model)
-		if (!file) return
+	async function install(resolved: SelectedCatalogFile | undefined) {
+		if (!resolved || isCancelled()) return
+		const { entry, file } = resolved
 		try {
 			const path = await join(folder, file.filename)
 			// The usability check is an IPC round trip, and a cancel fires a one-shot abort: look
@@ -56,14 +55,14 @@ export async function ensureSelectedSupportModels(selected: SelectedSupportModel
 			// The canonical name is pinned: a first run has nothing to collide with, and a corrupt
 			// leftover under that name must be replaced, not duplicated beside.
 			const downloaded = await downloadModel(
-				{ url: fileUrl(model, file), size: file.size, sha256: file.sha256 },
+				{ url: fileUrl(entry, file), size: file.size, sha256: file.sha256 },
 				{ displayName: file.filename, replacePath: path },
 			)
 			// A cancelled transfer resolves to null and fires no further abort: the caller's
 			// cancel must stop the chain here rather than start the next model.
 			if (!downloaded) return
 		} catch (error) {
-			console.error(`failed to download the selected ${model.role} model:`, error)
+			console.error(`failed to download the selected ${entry.role} model:`, error)
 			// The row keeps its download action, but the transfer is otherwise silent: say it failed.
 			toast.error(m.modelDownloadFailed())
 		}

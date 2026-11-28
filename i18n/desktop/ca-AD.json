@@ -1055,7 +1055,7 @@
   "phoneRevokeDevice": "Revoca",
   "phoneRevokeDeviceNamed": "Revoca {name}",
   "whatsNew": "Novetats",
-  "diarizationMigrateQuestion": "El model de diarització ha canviat de format amb el motor nou. Vols descarregar ara el model nou (~108MB)?",
+  "diarizationDownloadQuestion": "Voleu baixar {name} ({size} MB) ara?",
   "diarizationMigratedOff": "La detecció de parlants està desactivada fins que es descarregui el model nou.",
   "compareTooLongNote": "Massa llarg per destacar les diferències",
   "compareAllFailed": "Tots els models seleccionats han fallat, així que no hi ha res a comparar.",

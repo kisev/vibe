@@ -975,7 +975,7 @@
   "phoneRevokeDevice": "Odvolat",
   "phoneRevokeDeviceNamed": "Odvolat {name}",
   "whatsNew": "Novinky",
-  "diarizationMigrateQuestion": "Model pro diarizaci mluvčích změnil s novým jádrem formát. Stáhnout nyní nový model (~108 MB)?",
+  "diarizationDownloadQuestion": "Stáhnout nyní {name} ({size} MB)?",
   "diarizationMigratedOff": "Detekce mluvčích je vypnutá, dokud nebude nový model stažen.",
   "compareTooLongNote": "Příliš dlouhé na zvýraznění rozdílů",
   "compareAllFailed": "Všechny vybrané modely selhaly, takže není co porovnávat.",

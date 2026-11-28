@@ -1048,7 +1048,7 @@
   "phoneRevokeDevice": "Revoca",
   "phoneRevokeDeviceNamed": "Revoca {name}",
   "whatsNew": "Novità",
-  "diarizationMigrateQuestion": "Il modello di diarizzazione ha cambiato formato con il nuovo motore. Scaricare ora il nuovo modello (~108 MB)?",
+  "diarizationDownloadQuestion": "Scaricare {name} ({size} MB) ora?",
   "diarizationMigratedOff": "Il rilevamento degli interlocutori è disattivato finché non viene scaricato il nuovo modello.",
   "compareTooLongNote": "Troppo lungo per evidenziare le differenze",
   "compareAllFailed": "Tutti i modelli selezionati hanno fallito, quindi non c'è nulla da confrontare.",

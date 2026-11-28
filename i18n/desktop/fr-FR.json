@@ -1050,7 +1050,7 @@
   "phoneRevokeDevice": "Révoquer",
   "phoneRevokeDeviceNamed": "Révoquer {name}",
   "whatsNew": "Nouveautés",
-  "diarizationMigrateQuestion": "Le modèle de diarisation a changé de format avec le nouveau moteur. Télécharger le nouveau modèle (~108 Mo) maintenant ?",
+  "diarizationDownloadQuestion": "Télécharger {name} ({size} Mo) maintenant ?",
   "diarizationMigratedOff": "La détection des locuteurs est désactivée jusqu'au téléchargement du nouveau modèle.",
   "compareTooLongNote": "Trop long pour surligner les différences",
   "compareAllFailed": "Tous les modèles sélectionnés ont échoué, il n'y a donc rien à comparer.",

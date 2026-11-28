@@ -998,7 +998,7 @@
   "phoneRevokeDevice": "Revoke",
   "phoneRevokeDeviceNamed": "Revoke {name}",
   "whatsNew": "What's new",
-  "diarizationMigrateQuestion": "The diarization model changed format with the new engine. Download the new model (~108MB) now?",
+  "diarizationDownloadQuestion": "Download {name} ({size} MB) now?",
   "diarizationMigratedOff": "Speaker detection is off until the new model is downloaded.",
   "compareTooLongNote": "Too long to highlight differences",
   "compareAllFailed": "Every selected model failed, so there is nothing to compare.",

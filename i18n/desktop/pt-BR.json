@@ -968,7 +968,7 @@
   "phoneRevokeDevice": "Revogar",
   "phoneRevokeDeviceNamed": "Revogar {name}",
   "whatsNew": "Novidades",
-  "diarizationMigrateQuestion": "O modelo de diarização mudou de formato com o novo motor. Baixar o novo modelo (~108 MB) agora?",
+  "diarizationDownloadQuestion": "Baixar {name} ({size} MB) agora?",
   "diarizationMigratedOff": "A detecção de alto-falantes fica desativada até o novo modelo ser baixado.",
   "compareTooLongNote": "Longo demais para destacar diferenças",
   "compareAllFailed": "Todos os modelos selecionados falharam, então não há nada para comparar.",

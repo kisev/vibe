@@ -1048,7 +1048,7 @@
   "phoneRevokeDevice": "撤銷",
   "phoneRevokeDeviceNamed": "撤銷 {name}",
   "whatsNew": "更新內容",
-  "diarizationMigrateQuestion": "發言者分離模型已隨新引擎更改格式。現在下載新模型（約 108MB）嗎？",
+  "diarizationDownloadQuestion": "現在下載 {name}（{size}MB）嗎？",
   "diarizationMigratedOff": "在新模型下載完成之前，發言者識別將保持關閉。",
   "compareTooLongNote": "內容過長，無法標示差異",
   "compareAllFailed": "所選模型全部失敗，沒有可比較的內容。",

@@ -1048,7 +1048,7 @@
   "phoneRevokeDevice": "Trekk tilbake",
   "phoneRevokeDeviceNamed": "Trekk tilbake {name}",
   "whatsNew": "Hva er nytt",
-  "diarizationMigrateQuestion": "Talergjenkjenningsmodellen har byttet format med den nye motoren. Vil du laste ned den nye modellen (~108 MB) nå?",
+  "diarizationDownloadQuestion": "Vil du laste ned {name} ({size} MB) nå?",
   "diarizationMigratedOff": "Talergjenkjenning er av til den nye modellen er lastet ned.",
   "compareTooLongNote": "For langt til å utheve forskjeller",
   "compareAllFailed": "Alle valgte modeller mislyktes, så det er ingenting å sammenligne.",

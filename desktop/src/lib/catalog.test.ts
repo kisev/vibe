@@ -5,6 +5,8 @@ import {
 	availability,
 	catalogFileOf,
 	defaultQuant,
+	diarizationFileFor,
+	embeddingFileFor,
 	engineAtLeast,
 	identityKey,
 	matchInstalled,
@@ -133,6 +135,15 @@ describe('presentation helpers', () => {
 		const embedding = CATALOG.models.find((m) => m.role === 'embedding')!
 		// Embeddings prefer F16 for fidelity, not the catalog-wide Q8_0.
 		expect(catalogFileOf(embedding)?.filename).toBe('titanet-large-F16.gguf')
+	})
+
+	it('resolves a role selection to the entry and file a request names', () => {
+		expect(diarizationFileFor('diar_streaming_sortformer_4spk-v2.1')?.file.filename).toBe('diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf')
+		// A stale diarization id falls back to the default entry, as the request does.
+		expect(diarizationFileFor('retired-model')?.entry.id).toBe('nemotron-3-diarization')
+		// An unknown embedding id resolves nothing: the request sends no model.
+		expect(embeddingFileFor('retired-model')).toBeUndefined()
+		expect(embeddingFileFor('nvidia-titanet-large')?.file.filename).toBe('titanet-large-F16.gguf')
 	})
 
 	it('renders sizes in megabytes', () => {

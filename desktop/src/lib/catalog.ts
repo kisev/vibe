@@ -238,6 +238,26 @@ export function embeddingEntryFor(id: string | null | undefined, models: readonl
 	return models.find((model) => model.id === id)
 }
 
+/** A resolved role selection: the entry and the file a request will name. */
+export interface SelectedCatalogFile {
+	entry: CatalogModel
+	file: CatalogFileEntry
+}
+
+/** The diarization entry and file a selection resolves to, exactly as a request resolves them. */
+export function diarizationFileFor(id: string | null | undefined, models: readonly CatalogModel[] = diarizeCatalog()): SelectedCatalogFile | undefined {
+	const entry = diarizationEntryFor(id, models)
+	const file = entry ? catalogFileOf(entry) : undefined
+	return entry && file ? { entry, file } : undefined
+}
+
+/** The embedding entry and file a selection resolves to; an unknown id resolves to nothing. */
+export function embeddingFileFor(id: string | null | undefined, models: readonly CatalogModel[] = embeddingCatalog()): SelectedCatalogFile | undefined {
+	const entry = embeddingEntryFor(id, models)
+	const file = entry ? catalogFileOf(entry) : undefined
+	return entry && file ? { entry, file } : undefined
+}
+
 /** Short language code from a BCP-47 tag — `en-US` → `en`. The UI shows no regional precision. */
 export function baseLanguage(tag: string): string {
 	return tag.split(/[-_]/)[0] ?? tag

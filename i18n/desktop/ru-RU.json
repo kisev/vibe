@@ -952,7 +952,7 @@
   "phoneRevokeDevice": "Отозвать",
   "phoneRevokeDeviceNamed": "Отозвать {name}",
   "whatsNew": "Что нового",
-  "diarizationMigrateQuestion": "Модель диаризации сменила формат вместе с новым движком. Скачать новую модель (~108 МБ)?",
+  "diarizationDownloadQuestion": "Скачать {name} ({size} МБ) сейчас?",
   "diarizationMigratedOff": "Обнаружение говорящих выключено, пока не будет скачана новая модель.",
   "compareBaseline": "Опорный вариант",
   "compareChooseFile": "Выберите аудиофайл",

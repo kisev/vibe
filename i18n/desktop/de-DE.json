@@ -1054,7 +1054,7 @@
   "phoneRevokeDevice": "Widerrufen",
   "phoneRevokeDeviceNamed": "{name} widerrufen",
   "whatsNew": "Neuerungen",
-  "diarizationMigrateQuestion": "Das Diarisierungsmodell hat mit der neuen Engine sein Format geändert. Das neue Modell (~108MB) jetzt herunterladen?",
+  "diarizationDownloadQuestion": "{name} ({size} MB) jetzt herunterladen?",
   "diarizationMigratedOff": "Die Sprechererkennung ist deaktiviert, bis das neue Modell heruntergeladen ist.",
   "compareTooLongNote": "Zu lang, um Unterschiede hervorzuheben",
   "compareAllFailed": "Alle ausgewählten Modelle sind fehlgeschlagen, es gibt nichts zu vergleichen.",
