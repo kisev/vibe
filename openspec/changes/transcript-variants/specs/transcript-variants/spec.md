@@ -71,7 +71,7 @@ On upgrade, transcripts whose source and capture date match SHALL become variant
 
 ### Requirement: A deletion either does what it promised or says why it could not
 
-Every delete action SHALL name exactly what it removes in its confirmation, SHALL report a named error and keep the row when the removal fails, and the app SHALL release its own holds on a meeting's files (the player and any excerpt playback) before deleting, so its own playback cannot block the deletion. Deleting the meeting that is currently open SHALL close its view.
+Every delete action SHALL name exactly what it removes in its confirmation, SHALL report a named error and keep the row when the removal fails, and the app SHALL release its own holds on a meeting's files (the player and any excerpt playback) before removing a meeting's files, so its own playback cannot block the deletion. Deleting the meeting that is currently open SHALL close its view.
 
 #### Scenario: Deleting one variant
 

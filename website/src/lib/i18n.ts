@@ -38,3 +38,24 @@ export function safeTranslate(messages: Record<string, unknown>, key: string, fa
 	const message = messages[key]
 	return typeof message === 'function' ? String((message as MessageFunction)(params)) : fallback
 }
+
+const nativeNames = new Map<string, string>()
+
+/**
+ * A locale's name in its own language — the endonym a visitor recognizes even when the rest of
+ * the page is in a language they cannot read. Falls back to the raw code: a structurally
+ * invalid tag or an engine without `Intl.DisplayNames` must never break the header that
+ * renders it. Memoized per code, so the two selector placements share one lookup table.
+ */
+export function nativeLanguageName(code: string): string {
+	const cached = nativeNames.get(code)
+	if (cached) return cached
+	let name = code
+	try {
+		name = new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code
+	} catch {
+		/* the raw code is the honest label */
+	}
+	nativeNames.set(code, name)
+	return name
+}

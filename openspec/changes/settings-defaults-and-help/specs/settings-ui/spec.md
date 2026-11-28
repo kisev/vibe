@@ -1,5 +1,9 @@
 # Spec Delta
 
+## Purpose
+
+The settings screen tells the truth about itself: quality-relevant defaults are on rather than off, no note contradicts the control it sits under, no link points at a community the maintainer does not run, and every parameter explains itself — a short visible hint, with the longer explanation one info-icon away.
+
 ## ADDED Requirements
 
 ### Requirement: Recording-quality defaults are on

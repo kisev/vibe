@@ -304,6 +304,11 @@ tasks:
       - task: security:deny
       - task: server:machete
       - task: test
+      # The i18n audit fails the push on structural breakage — placeholder corruption, extra
+      # keys, registry mismatches, broken docs — while a locale missing a key warns by the
+      # fallback design (a missing translation falls back whole). The warnings still surface
+      # on every push instead of waiting for someone to run the audit by hand.
+      - task: i18n:audit
       - task: docs:models:check
       # CI rebuilds the site on a push; a broken roadmap, link pass or Vite
       # build must fail here, not minutes after the push.

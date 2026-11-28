@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { nativeLanguageName } from '~/lib/i18n'
 import { Check, Languages } from 'lucide-react'
 import { m } from '../paraglide/messages.js'
 import type { Locale } from '../paraglide/runtime.js'
@@ -16,7 +17,6 @@ export default function LanguageSelector({ locale, availableLocales, onLocaleCha
 	const [open, setOpen] = useState(false)
 	const triggerRef = useRef<HTMLButtonElement>(null)
 	const menuRef = useRef<HTMLLIElement>(null)
-	const languageNames = new Intl.DisplayNames([locale], { type: 'language' })
 	const shortLocale = locale.split('-')[0]?.toUpperCase() ?? locale
 
 	useEffect(() => {
@@ -69,7 +69,10 @@ export default function LanguageSelector({ locale, availableLocales, onLocaleCha
 							className={`flex w-full items-center justify-between gap-4 whitespace-nowrap rounded-lg px-3 py-2 text-start text-sm transition-colors hover:bg-accent hover:text-foreground ${
 								code === locale ? 'text-foreground' : 'text-muted-foreground'
 							}`}>
-							<span>{languageNames.of(code) ?? code}</span>
+							{/* Native names with their own lang: a visitor lost in a locale they cannot
+							read still recognizes their own language, and a screen reader pronounces
+							it in that language. */}
+							<span lang={code}>{nativeLanguageName(code)}</span>
 							{code === locale && <Check aria-hidden="true" className="size-3.5 text-foreground" />}
 						</button>
 					))}

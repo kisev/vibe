@@ -32,7 +32,7 @@ The site SHALL offer a language selector in the header on every page, including 
 #### Scenario: Mobile layout
 
 - **WHEN** the site is viewed at a small breakpoint
-- **THEN** the selector is reachable from the mobile menu with the same list
+- **THEN** the selector is visible in the header at that breakpoint with the same list, without opening any menu
 
 ### Requirement: The choice persists and is shareable in the URL
 

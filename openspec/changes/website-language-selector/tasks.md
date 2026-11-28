@@ -8,7 +8,7 @@
 
 ## 2. Selector
 
-- [x] 2.1 Render the existing `LanguageSelector` in the mobile menu with the same locales and active state as the desktop nav; verify at a small breakpoint — Done: there is no mobile menu, so `Nav` renders two placements of the same component — a compact `sm:hidden` instance in the small-screen header and the full one from `sm:` up; the component test asserts both placements are present and share one locale list. Visual check at a small breakpoint still covered by 5.3.
+- [x] 2.1 Render the existing `LanguageSelector` in the mobile menu with the same locales and active state as the desktop nav; verify at a small breakpoint — Done: the compact header carries the selector at every breakpoint without opening anything — a `sm:hidden` instance in the small-screen header and the full one from `sm:` up; the collapsible mobile menu (added by a later change) holds only section links and the download. The component test asserts both placements are present and share one locale list. Visual check at a small breakpoint still covered by 5.3.
 - [x] 2.2 Verify the locale list equals `supportedWebsiteLocales` and matches the changelog translation set; verify with a test comparing the two sources — Done: tests assert `supportedWebsiteLocales` equals Paraglide's `locales`, equals the changelog locale directories plus `en-US`, and that the open selector renders each code in that order.
 
 ## 3. Persistence and URL

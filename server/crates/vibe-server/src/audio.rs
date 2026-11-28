@@ -47,7 +47,7 @@ pub fn convert_to_native_wav(
     let mut args = vec!["-i".to_string(), input_path.as_ref().to_string_lossy().into_owned()];
 
     // ffmpeg's default stream selection keeps one audio track, the one with the
-    // most channels. A recording with a track per source (OBS, Discord) would lose
+    // most channels. A recording with a track per source (OBS, a call app) would lose
     // every other speaker, and the model, hearing silence where someone talks,
     // loops on a line it heard before. Mix them all when there is more than one;
     // a single track takes the same command as before.

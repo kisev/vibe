@@ -42,6 +42,26 @@ describe('settings row help', () => {
 		expect(screen.getByText(m.infoTheme())).toBeTruthy()
 	})
 
+	it('renders the longer explanation in the chosen locale', async () => {
+		const { setLocale } = await import('~/paraglide/runtime.js')
+		await setLocale('ru-RU')
+		try {
+			const user = userEvent.setup()
+			renderRow(m.focusWindowOnFinish(), m.focusWindowOnFinishExplanation())
+
+			const info = screen.getByRole('button', { name: m.parameterHelp() })
+			await user.hover(info)
+
+			const tooltip = await screen.findByRole('tooltip')
+			// The tooltip carries the localized explanation — the English text would mean the
+			// locale never reached the settings surfaces.
+			expect(tooltip.textContent).toBe(m.focusWindowOnFinishExplanation())
+			expect(tooltip.textContent).not.toContain('Brings the Vibe window to the front')
+		} finally {
+			await setLocale('en-US')
+		}
+	})
+
 	it('keeps the hint visible on an action row without nesting a help button', () => {
 		render(
 			<TooltipProvider>

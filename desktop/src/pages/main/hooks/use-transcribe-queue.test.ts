@@ -44,7 +44,7 @@ vi.mock('~/providers/error-modal', async () => {
 
 const fsMocks = vi.hoisted(() => ({
 	exists: vi.fn(async (_path: string) => true),
-	readTextFile: vi.fn(async () => '{}'),
+	readTextFile: vi.fn(async (_path: string) => '{}'),
 }))
 const preferenceStub = vi.hoisted(() => ({ modelOptions: { lang: 'en' } }))
 const errorState = vi.hoisted(() => ({ setState: vi.fn() }))
@@ -349,6 +349,71 @@ describe('a deleted meeting closes its open view', () => {
 
 		expect(view.result.current.jobs).toHaveLength(1)
 		expect(view.result.current.selectedJob?.name).toBe('Standup')
+		view.unmount()
+	})
+})
+
+describe('switching the active variant', () => {
+	const meeting: MeetingTarget = { folder: '/projects/Standup', id: 'meeting-1', name: 'Standup' }
+	const variants: TranscriptVariant[] = [
+		{ id: 'v1', createdAt: '2026-08-26T10:20:30.000Z', modelPath: null, file: 'v1.vibe.json' },
+		{ id: 'v2', createdAt: '2026-08-27T09:00:00.000Z', modelPath: null, file: 'v2.vibe.json' },
+	]
+	const recordFor = (text: string, speaker: number): TranscriptRecord => ({
+		version: 1,
+		name: 'Standup',
+		sourcePath: '/projects/Standup/audio.wav',
+		createdAt: '2026-08-26T10:20:30.000Z',
+		segments: [{ start: 0, stop: 100, text, speaker }],
+		speakerNames: { [speaker]: speaker === 1 ? 'Анна' : 'Igor' },
+	})
+
+	async function openStandup() {
+		const view = renderHook(() => useTranscribeQueue())
+		await act(async () => {
+			view.result.current.hydrate(recordFor('Hello', 1), '/projects/Standup/transcripts/v1.vibe.json', '/projects/Standup/audio.wav', undefined, {
+				target: meeting,
+				variants,
+				activeVariantId: 'v1',
+			})
+		})
+		expect(view.result.current.selectedJob?.activeVariantId).toBe('v1')
+		return view
+	}
+
+	it('swaps the session to the chosen variant: segments, saved path, active id and speaker state', async () => {
+		const view = await openStandup()
+		fsMocks.readTextFile.mockImplementation(async (path: string) =>
+			path.endsWith('v2.vibe.json') ? JSON.stringify(recordFor('Bonjour', 2)) : JSON.stringify(recordFor('Hello', 1)),
+		)
+
+		const jobId = view.result.current.selectedJob!.id
+		let switched: boolean | undefined
+		await act(async () => {
+			switched = await view.result.current.selectVariant(jobId, 'v2')
+		})
+
+		expect(switched).toBe(true)
+		const job = view.result.current.selectedJob!
+		expect(job.activeVariantId).toBe('v2')
+		expect(job.segments).toEqual([{ start: 0, stop: 100, text: 'Bonjour', speaker: 2 }])
+		expect(job.savedPath).toBe('/projects/Standup/transcripts/v2.vibe.json')
+		expect(job.speakerNames).toEqual({ 2: 'Igor' })
+		view.unmount()
+	})
+
+	it('refuses the switch and keeps the current variant when the record file is unreadable', async () => {
+		const view = await openStandup()
+		fsMocks.readTextFile.mockImplementation(async (path: string) => (path.endsWith('v2.vibe.json') ? '' : JSON.stringify(recordFor('Hello', 1))))
+
+		const jobId = view.result.current.selectedJob!.id
+		let switched: boolean | undefined
+		await act(async () => {
+			switched = await view.result.current.selectVariant(jobId, 'v2')
+		})
+
+		expect(switched).toBe(false)
+		expect(view.result.current.selectedJob?.activeVariantId).toBe('v1')
 		view.unmount()
 	})
 })

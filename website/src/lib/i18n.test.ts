@@ -15,7 +15,7 @@ import { localeFromSearch, safeTranslate, supportedWebsiteLocales, urlWithLocale
 
 // Test files live beside the pages they exercise; their fixtures are not user-visible copy.
 const pageSources = import.meta.glob(['../pages/*.tsx', '!../pages/*.test.tsx'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-const componentSources = import.meta.glob('../components/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const componentSources = import.meta.glob(['../components/*.tsx', '!../components/*.test.tsx'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 const changelogTranslations = import.meta.glob('../../../i18n/changelog/*/*.md') as Record<string, unknown>
 const englishChangelog = import.meta.glob('../../../i18n/changelog/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 const translatedChangelog = import.meta.glob('../../../i18n/changelog/*/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
@@ -305,6 +305,13 @@ describe('layout document attributes', () => {
 		fireEvent.click(screen.getAllByRole('button', { name: 'Language' })[0])
 		const listed = [...document.querySelectorAll('[data-locale]')].map((element) => element.getAttribute('data-locale'))
 		expect(listed).toEqual([...supportedWebsiteLocales])
+
+		// Each option is named in its own language, and the current one is marked pressed.
+		expect(document.querySelector('[data-locale="ru-RU"]')?.textContent).toContain('русский')
+		const active = document.querySelector('[data-locale="en-US"]')
+		expect(active?.getAttribute('aria-pressed')).toBe('true')
+		expect(active?.querySelector('svg')).not.toBeNull()
+		expect(document.querySelector('[data-locale="ru-RU"]')?.getAttribute('aria-pressed')).toBe('false')
 	})
 
 	it('switches locale, direction, lang and URL together', () => {
