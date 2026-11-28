@@ -1,19 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import {
-	ChevronDown,
-	Download,
-	NotebookPen,
-	Pencil,
-	PilcrowLeft,
-	PilcrowRight,
-	Play,
-	Plus,
-	Search,
-	Settings2,
-	Sparkles,
-	Users,
-	X,
-} from 'lucide-react'
+import { ChevronDown, Download, NotebookPen, Pencil, PilcrowLeft, PilcrowRight, Play, Plus, Search, Settings2, Sparkles, Users, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { readMeetingIndex } from '~/lib/meeting-store'
@@ -466,7 +452,7 @@ export default function TranscriptToolbar({
 					)}
 				</AnimatePresence>
 			</div>
-			<MeetingVideoDialog open={videoOpen} onOpenChange={setVideoOpen} videoPath={videoPath} />
+			<MeetingVideoDialog open={videoOpen} onOpenChange={setVideoOpen} videoPath={videoPath} meetingFolder={meetingFolder ?? null} />
 			<TranscriptExportDialog
 				open={exportOpen}
 				onOpenChange={setExportOpen}

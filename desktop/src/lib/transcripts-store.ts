@@ -716,15 +716,28 @@ export const PLAYBACK_RELEASE_SETTLE_MS = 250
 /**
  * Remove a meeting's files with the app's own playback holds released first. An audio element
  * gives up its file handle asynchronously, so a first removal can still race it: wait a beat,
- * release again, and retry exactly once. A removal that fails twice is reported as false —
- * the caller keeps the row and names the failure instead of pretending the delete worked.
+ * release again, and retry exactly once. A removal that fails twice — including one that
+ * rejects rather than returning false — is reported as false: the caller keeps the row and
+ * names the failure instead of pretending the delete worked. Only removals that delete the
+ * meeting's media belong here; a variant-only removal touches no media file and must not
+ * tear down the playback of the meeting that stays open.
  */
 export async function deleteWithPlaybackHoldsReleased(meetingFolder: string, remove: () => Promise<boolean>): Promise<boolean> {
 	releasePlaybackHolds(meetingFolder)
-	if (await remove()) return true
+	if (await attemptRemoval(remove)) return true
 	await new Promise((resolve) => setTimeout(resolve, PLAYBACK_RELEASE_SETTLE_MS))
 	releasePlaybackHolds(meetingFolder)
-	return remove()
+	return attemptRemoval(remove)
+}
+
+/** One removal attempt: a rejection is a failed attempt, not an unhandled one. */
+async function attemptRemoval(remove: () => Promise<boolean>): Promise<boolean> {
+	try {
+		return await remove()
+	} catch (error) {
+		console.warn('meeting removal failed:', error)
+		return false
+	}
 }
 
 /**

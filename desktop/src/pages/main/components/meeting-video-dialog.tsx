@@ -1,25 +1,46 @@
 import { convertFileSrc } from '@tauri-apps/api/core'
 import * as fs from '@tauri-apps/plugin-fs'
 import { Film, Loader2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '~/components/ui/dialog'
+import { usePlaybackRelease } from '~/lib/playback-release'
 
 /**
  * The meeting's recorded video, played in the app. The file lives beside the meeting's audio; the
  * asset protocol only serves it when it still exists, so a moved or deleted file gets an explicit
- * state instead of a broken player.
+ * state instead of a broken player. Deleting the meeting releases the element's file hold through
+ * the same playback-release event the player bar and the excerpts obey.
  */
 export default function MeetingVideoDialog({
 	open,
 	onOpenChange,
 	videoPath,
+	meetingFolder,
 }: {
 	open: boolean
 	onOpenChange: (open: boolean) => void
 	videoPath: string | null
+	/** The meeting the video belongs to; the parent toolbar already knows it. */
+	meetingFolder: string | null
 }) {
 	const [status, setStatus] = useState<'checking' | 'ready' | 'missing'>('checking')
+	const videoRef = useRef<HTMLVideoElement>(null)
+
+	usePlaybackRelease(meetingFolder, () => {
+		if (!videoPath) return
+		const video = videoRef.current
+		if (video) {
+			video.pause()
+			video.removeAttribute('src')
+			video.load()
+		}
+		// The dialog closes instead of re-attaching: the release runs while the removal is still
+		// in flight, and a fresh <video> would re-acquire the very handle the event just dropped.
+		// When the meeting survives a failed removal, reopening the video revalidates it — the
+		// existence check below runs on every open.
+		onOpenChange(false)
+	})
 
 	useEffect(() => {
 		if (!open) return
@@ -61,6 +82,7 @@ export default function MeetingVideoDialog({
 				)}
 				{status === 'ready' && videoPath && (
 					<video
+						ref={videoRef}
 						className="aspect-video w-full rounded-2xl bg-black"
 						src={convertFileSrc(videoPath)}
 						controls

@@ -7,7 +7,7 @@ import { m } from '~/paraglide/messages.js'
 import { TooltipProvider } from '~/components/ui/tooltip'
 import { PLAYBACK_RELEASE_EVENT } from '~/lib/transcripts-store'
 import type { Job } from '../hooks/use-transcribe-queue'
-import PlayerBar from './player-bar'
+import PlayerBar, { PLAYER_SEEK_EVENT } from './player-bar'
 
 const audioInstances: FakeAudio[] = []
 
@@ -17,7 +17,9 @@ class FakeAudio {
 	duration = Number.NaN
 	paused = true
 	playbackRate = 1
-	preservesPitch = true
+	// False until the rate hook arms the element: distinguishes an element the hook has
+	// configured from one nobody re-armed after a playback release.
+	preservesPitch = false
 	preload = ''
 
 	constructor(src: string) {
@@ -154,6 +156,57 @@ describe('releasing the playback holds of a deleted meeting', () => {
 		expect(audio.paused).toBe(true)
 		expect(audio.src).toBe('')
 		expect(screen.getByRole('button', { name: m.play() })).toBeTruthy()
+	})
+
+	it('re-arms the player from the same source on the next play after a failed removal', async () => {
+		const user = userEvent.setup()
+		render(
+			<TooltipProvider>
+				<PlayerBar job={job({ meeting })} />
+			</TooltipProvider>,
+		)
+		const original = audioInstances[0]!
+		expect(original.preservesPitch).toBe(true)
+		await user.click(screen.getByRole('button', { name: m.play() }))
+		act(() => {
+			window.dispatchEvent(new CustomEvent(PLAYBACK_RELEASE_EVENT, { detail: { folder: meeting.folder } }))
+		})
+		expect(original.src).toBe('')
+
+		// The release never re-attaches — the meeting's deletion must not find the app holding
+		// its own file. The element comes back lazily, from the row's unchanged source, and the
+		// rate hook re-applies its settings to the fresh element (the epoch in its audioKey).
+		const created = audioInstances.length
+		await user.click(screen.getByRole('button', { name: m.play() }))
+		expect(audioInstances.length).toBe(created + 1)
+		const reArmed = audioInstances[created]!
+		expect(reArmed).not.toBe(original)
+		expect(reArmed.src).toBe('asset:///projects/Standup/audio.wav')
+		expect(reArmed.paused).toBe(false)
+		expect(reArmed.preservesPitch).toBe(true)
+	})
+
+	it('re-arms on a transcript timestamp seek after a failed removal', async () => {
+		render(
+			<TooltipProvider>
+				<PlayerBar job={job({ meeting })} />
+			</TooltipProvider>,
+		)
+		act(() => {
+			window.dispatchEvent(new CustomEvent(PLAYBACK_RELEASE_EVENT, { detail: { folder: meeting.folder } }))
+		})
+
+		// A timestamp click while the meeting stayed open brings the element back and seeks it,
+		// instead of silently no-oping until the user happens to hit play.
+		const created = audioInstances.length
+		act(() => {
+			window.dispatchEvent(new CustomEvent(PLAYER_SEEK_EVENT, { detail: { seconds: 12 } }))
+		})
+		expect(audioInstances.length).toBe(created + 1)
+		const reArmed = audioInstances[created]!
+		expect(reArmed.src).toBe('asset:///projects/Standup/audio.wav')
+		expect(reArmed.currentTime).toBe(12)
+		expect(reArmed.preservesPitch).toBe(true)
 	})
 
 	it('keeps playing when another meeting is deleted', async () => {

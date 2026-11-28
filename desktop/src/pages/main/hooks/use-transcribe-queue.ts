@@ -35,7 +35,6 @@ import {
 import { loadProfiles, saveProfiles } from '~/lib/speaker-profiles'
 import { mergeSpeakerVoice } from '~/lib/speaker-merge'
 import {
-	deleteWithPlaybackHoldsReleased,
 	isSaveTranscriptFailure,
 	notifyTranscriptsChanged,
 	renameTranscript,
@@ -1290,9 +1289,10 @@ export function useTranscribeQueue(): TranscribeQueue {
 			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
 			if (!job?.meeting) return false
 			const folder = job.meeting.folder
-			// The app's own playback — the player bar, a speaker excerpt — may hold the meeting's
-			// files open; release it and retry the removal once before reporting a failure.
-			if (!(await deleteWithPlaybackHoldsReleased(folder, () => deleteMeetingVariant(folder, variantId)))) return false
+			// A variant removal deletes only the variant's record file: the meeting's media stays,
+			// so the open playback must not be torn down — a released audio element never
+			// re-attaches its source, and the meeting it belongs to is still right there.
+			if (!(await deleteMeetingVariant(folder, variantId))) return false
 			const meeting = await ensureMeeting(folder)
 			if (!meeting) {
 				commit(jobsRef.current.filter((candidate) => candidate.id !== jobId))

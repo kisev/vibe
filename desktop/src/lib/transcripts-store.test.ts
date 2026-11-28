@@ -443,6 +443,39 @@ describe('deleting with the playback holds released', () => {
 		}
 	})
 
+	it('treats a rejection as a failed attempt and still reports false after the retry', async () => {
+		vi.useFakeTimers()
+		try {
+			const remove = vi.fn(async () => {
+				throw new Error('locked')
+			})
+			const removed = deleteWithPlaybackHoldsReleased('/projects/standup', remove)
+			await vi.advanceTimersByTimeAsync(PLAYBACK_RELEASE_SETTLE_MS)
+
+			expect(await removed).toBe(false)
+			expect(remove).toHaveBeenCalledTimes(2)
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it('recovers when the first attempt rejects and the retry succeeds', async () => {
+		vi.useFakeTimers()
+		try {
+			const remove = vi.fn(async () => {
+				if (remove.mock.calls.length === 1) throw new Error('transient')
+				return true
+			})
+			const removed = deleteWithPlaybackHoldsReleased('/projects/standup', remove)
+			await vi.advanceTimersByTimeAsync(PLAYBACK_RELEASE_SETTLE_MS)
+
+			expect(await removed).toBe(true)
+			expect(remove).toHaveBeenCalledTimes(2)
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
 	it('never retries a removal that succeeds the first time', async () => {
 		const remove = vi.fn(async () => true)
 		expect(await deleteWithPlaybackHoldsReleased('/projects/standup', remove)).toBe(true)

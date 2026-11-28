@@ -141,6 +141,9 @@ describe('deleting one transcription keeps the meeting', () => {
 		const user = userEvent.setup()
 		const { onDeleted, changed } = renderRow()
 		ask.mockResolvedValue(true)
+		const releases: string[] = []
+		const onRelease = (event: Event) => releases.push((event as CustomEvent<{ folder?: string }>).detail?.folder ?? '')
+		window.addEventListener(PLAYBACK_RELEASE_EVENT, onRelease)
 
 		await openMenu(user)
 		await user.click(screen.getByRole('menuitem', { name: m.deleteTranscription() }))
@@ -150,6 +153,10 @@ describe('deleting one transcription keeps the meeting', () => {
 			kind: 'warning',
 		})
 		await waitFor(() => expect(deleteMeetingVariant).toHaveBeenCalledWith(folder, 'v2'))
+		// A variant removal deletes only the record file — the meeting's media stays, so the
+		// playback of the still-open meeting must not be torn down.
+		expect(releases).toEqual([])
+		window.removeEventListener(PLAYBACK_RELEASE_EVENT, onRelease)
 		expect(deleteMeeting).not.toHaveBeenCalled()
 		await waitFor(() => expect(onDeleted).toHaveBeenCalled())
 		expect(changed).toHaveBeenCalled()

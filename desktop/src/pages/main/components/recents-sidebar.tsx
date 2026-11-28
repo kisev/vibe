@@ -224,11 +224,10 @@ export function RecentRow({
 		})
 		if (!confirmed) return
 		// An open meeting follows the queue so its pane stays truthful; a closed one talks to the
-		// store directly. Both release the app's playback holds before removing anything.
+		// store directly. Neither releases the playback holds: a variant removal deletes only the
+		// record file, and the meeting's media — what the player holds — stays open.
 		const open = queue.jobs.find((job) => job.meeting?.folder === entry.folder)
-		const removed = open
-			? await queue.deleteVariant(open.id, variant.id)
-			: await deleteWithPlaybackHoldsReleased(entry.folder, () => deleteMeetingVariant(entry.folder, variant.id))
+		const removed = open ? await queue.deleteVariant(open.id, variant.id) : await deleteMeetingVariant(entry.folder, variant.id)
 		if (!removed) {
 			toast.error(m.deleteTranscriptionFailed({ name: entry.name }), {
 				description: m.deleteFailedInUse(),

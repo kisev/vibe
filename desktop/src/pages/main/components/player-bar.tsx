@@ -11,7 +11,7 @@ import { PlaybackRateButton } from '~/components/playback-rate-button'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '~/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
 import { usePlaybackRate } from '~/lib/playback-rate'
-import { PLAYBACK_RELEASE_EVENT } from '~/lib/transcripts-store'
+import { usePlaybackRelease } from '~/lib/playback-release'
 import { cn } from '~/lib/style'
 import type { NamedPath } from '~/lib/types'
 import type { Job, PlaybackTrack } from '../hooks/use-transcribe-queue'
@@ -88,16 +88,14 @@ export default function PlayerBar({ job }: { job: Job }) {
 		window.dispatchEvent(new CustomEvent<PlayerTimeDetail>(PLAYER_TIME_EVENT, { detail: { seconds, playing: isPlaying } }))
 	}, [])
 
-	// One audio element per source: switching files stops playback and swaps the stream.
-	useEffect(() => {
+	// One audio element per source, re-created lazily after a playback release: switching files
+	// stops playback and swaps the stream, while a release drops the handle without re-arming —
+	// the deletion it precedes must not find the app holding its own file. The next play click
+	// brings the element back from the source the row still holds.
+	const detachRef = useRef<(() => void) | null>(null)
+	const spawnAudio = useCallback((): HTMLAudioElement => {
 		const audio = new Audio(convertFileSrc(sourcePath))
 		audio.preload = 'metadata'
-		audioRef.current = audio
-		setPlaying(false)
-		setCurrentTime(0)
-		setDuration(Number.NaN)
-		broadcast(0, false)
-
 		const onTime = () => {
 			setCurrentTime(audio.currentTime)
 			broadcast(audio.currentTime, !audio.paused)
@@ -116,48 +114,81 @@ export default function PlayerBar({ job }: { job: Job }) {
 			setCurrentTime(0)
 			broadcast(0, false)
 		}
-
 		audio.addEventListener('timeupdate', onTime)
 		audio.addEventListener('loadedmetadata', onMetadata)
 		audio.addEventListener('durationchange', onMetadata)
 		audio.addEventListener('play', onPlay)
 		audio.addEventListener('pause', onPause)
 		audio.addEventListener('ended', onEnded)
-
-		return () => {
+		detachRef.current = () => {
 			audio.removeEventListener('timeupdate', onTime)
 			audio.removeEventListener('loadedmetadata', onMetadata)
 			audio.removeEventListener('durationchange', onMetadata)
 			audio.removeEventListener('play', onPlay)
 			audio.removeEventListener('pause', onPause)
 			audio.removeEventListener('ended', onEnded)
-			audio.pause()
-			audio.src = ''
-			if (audioRef.current === audio) audioRef.current = null
 		}
+		return audio
 	}, [broadcast, sourcePath])
-	const { playbackRate, cyclePlaybackRate } = usePlaybackRate(audioRef, sourcePath)
+
+	useEffect(() => {
+		const audio = spawnAudio()
+		audioRef.current = audio
+		setPlaying(false)
+		setCurrentTime(0)
+		setDuration(Number.NaN)
+		broadcast(0, false)
+		return () => {
+			detachRef.current?.()
+			detachRef.current = null
+			// Whichever element holds the ref — the one this effect spawned or a lazily
+			// re-armed replacement — gives up its handle before the next one takes over.
+			const current = audioRef.current
+			if (current) {
+				current.pause()
+				current.src = ''
+			}
+			audioRef.current = null
+		}
+	}, [spawnAudio])
+	// The epoch counts the lazy re-arms: it rides in the rate hook's audioKey so a freshly
+	// re-armed element receives the persisted playback rate and pitch settings again.
+	const [armEpoch, setArmEpoch] = useState(0)
+	const { playbackRate, cyclePlaybackRate } = usePlaybackRate(audioRef, `${sourcePath}:${armEpoch}`)
 
 	// A deletion of this meeting asks the player to let go of its files first: an open audio
 	// element keeps the file locked on Linux and Windows, and the app must never be the reason
-	// its own removal fails. The element is released, not just paused — the handle has to close.
-	useEffect(() => {
-		const onRelease = (event: Event) => {
-			const folder = (event as CustomEvent<{ folder?: string }>).detail?.folder
-			if (!folder || job.meeting?.folder !== folder) return
-			const audio = audioRef.current
-			if (audio) {
-				audio.pause()
-				audio.removeAttribute('src')
-				audio.load()
-			}
-			setPlaying(false)
-			setCurrentTime(0)
-			broadcast(0, false)
+	// its own removal fails. The element is released, not just paused — the handle has to close,
+	// and the ref is dropped so nothing re-attaches it behind the deletion's back. The element
+	// comes back lazily, from the row's unchanged source, on the next play or seek.
+	usePlaybackRelease(job.meeting?.folder ?? null, () => {
+		const audio = audioRef.current
+		if (audio) {
+			audio.pause()
+			audio.removeAttribute('src')
+			audio.load()
 		}
-		window.addEventListener(PLAYBACK_RELEASE_EVENT, onRelease)
-		return () => window.removeEventListener(PLAYBACK_RELEASE_EVENT, onRelease)
-	}, [broadcast, job.meeting?.folder])
+		// The listeners die with the element: a released one can still emit pause or
+		// durationchange out of the source-less load() and write this component's state.
+		detachRef.current?.()
+		detachRef.current = null
+		audioRef.current = null
+		setPlaying(false)
+		setCurrentTime(0)
+		broadcast(0, false)
+	})
+
+	/** The audio element, re-armed from the row's unchanged source if a release dropped it. */
+	const ensureArmed = useCallback((): HTMLAudioElement => {
+		if (audioRef.current) return audioRef.current
+		// A playback release dropped the element while the meeting stayed open. The release
+		// itself never re-attaches — the deletion it precedes must not find the app holding
+		// its own file — so the element comes back here, on the user's next action.
+		const audio = spawnAudio()
+		audioRef.current = audio
+		setArmEpoch((epoch) => epoch + 1)
+		return audio
+	}, [spawnAudio])
 
 	// `timeupdate` only fires ~4x/second which makes the fill step visibly; while playing, the
 	// position is sampled every animation frame instead so the bar glides.
@@ -177,31 +208,31 @@ export default function PlayerBar({ job }: { job: Job }) {
 	}, [playing])
 
 	const toggle = useCallback(() => {
-		const audio = audioRef.current
-		if (!audio) return
+		const audio = ensureArmed()
 		if (audio.paused) void audio.play().catch(() => setPlaying(false))
 		else audio.pause()
-	}, [])
+	}, [ensureArmed])
 
 	const seekTo = useCallback(
 		(seconds: number) => {
-			const audio = audioRef.current
-			if (!audio || !seekable) return
+			const audio = ensureArmed()
+			if (!seekable) return
 			const next = Math.min(Math.max(seconds, 0), duration)
 			audio.currentTime = next
 			setCurrentTime(next)
 			broadcast(next, !audio.paused)
 		},
-		[broadcast, duration, seekable],
+		[broadcast, duration, ensureArmed, seekable],
 	)
 
 	// Seek requests from elsewhere in the window (transcript timestamps). Read straight off the
-	// element so the handler never goes stale, and no-op while there is nothing to seek yet.
+	// element so the handler never goes stale; a released player re-arms right here instead of
+	// leaving the timestamps dead until the user happens to hit play.
 	useEffect(() => {
 		const onSeekRequest = (event: Event) => {
 			const seconds = (event as CustomEvent<{ seconds?: number }>).detail?.seconds
-			const audio = audioRef.current
-			if (!audio || typeof seconds !== 'number' || !Number.isFinite(seconds)) return
+			if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return
+			const audio = ensureArmed()
 			const limit = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Number.POSITIVE_INFINITY
 			const next = Math.min(Math.max(seconds, 0), limit)
 			try {
@@ -220,7 +251,7 @@ export default function PlayerBar({ job }: { job: Job }) {
 			window.removeEventListener(PLAYER_SEEK_EVENT, onSeekRequest)
 			window.removeEventListener(PLAYER_TOGGLE_EVENT, toggle)
 		}
-	}, [broadcast, toggle])
+	}, [broadcast, ensureArmed, toggle])
 
 	const seekToClientX = useCallback(
 		(clientX: number) => {

@@ -13,7 +13,7 @@ import type { ConfidenceBand } from '~/lib/speaker-matching'
 import { speakerListConfirmed, type SpeakerMemory, type SpeakerMemoryEntry, type SpeakerNameSources } from '~/lib/speaker-memory'
 import { speakerExcerptSpans, type ExcerptSpan } from '~/lib/speaker-excerpt'
 import type { SpeakerProfile } from '~/lib/speaker-profiles'
-import { PLAYBACK_RELEASE_EVENT } from '~/lib/transcripts-store'
+import { usePlaybackRelease } from '~/lib/playback-release'
 import type { SpeakerNames, Segment } from '~/lib/transcript'
 
 /** An audio factory, injectable so component tests never touch a real media element. */
@@ -202,15 +202,7 @@ function useExcerptPlayer(createAudio?: AudioFactory, meetingFolder?: string) {
 
 	// A deletion of this meeting asks every playback surface to let go of its files; an excerpt
 	// playing from the media copy (or its own temp file) would keep one locked.
-	useEffect(() => {
-		const onRelease = (event: Event) => {
-			const folder = (event as CustomEvent<{ folder?: string }>).detail?.folder
-			if (!folder || !meetingFolder || folder !== meetingFolder) return
-			stop()
-		}
-		window.addEventListener(PLAYBACK_RELEASE_EVENT, onRelease)
-		return () => window.removeEventListener(PLAYBACK_RELEASE_EVENT, onRelease)
-	}, [meetingFolder])
+	usePlaybackRelease(meetingFolder, stop)
 
 	return { playing, play, stop }
 }

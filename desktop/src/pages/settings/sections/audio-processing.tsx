@@ -16,7 +16,10 @@ export function AudioProcessingSection({ vm }: { vm: SettingsViewModel }) {
 				</SettingsRow>
 				<SettingsRow
 					label={m.customFfmpegCommand()}
+					// The command template is the point of this row; it wraps instead of
+					// clamping, so the full text stays readable (the phone rows' pattern).
 					hint="ffmpeg -i {input} -ar 16000 -ac 1 -c:a pcm_s16le {custom_command} -hide_banner -y -loglevel error"
+					clampHint={false}
 					description={m.customFfmpegCommandExplanation()}>
 					<Input
 						value={vm.preference.ffmpegOptions.custom_command ?? ''}
