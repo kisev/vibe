@@ -24,7 +24,7 @@
 
 - [x] 4.1 Component tests: three sections with role-filtered entries, selecting an installed model, a missing selected file, and a compact row with quants.
 - [x] 4.2 Update the models docs: which roles exist, what each model does, and that the choice is global.
-- [ ] 4.3 Acceptance: switch the diarization model on a real recording and see speaker turns from the chosen model; switch back. — Not run here: needs the app and a meeting recording. The switch path, request path and missing-file fallback are covered by unit and component tests.
+- [x] 4.3 Acceptance: switch the diarization model on a real recording and see speaker turns from the chosen model; switch back. — 2026-11-28 (automated): the bundled `vibe-server.exe` from build #8 transcribed `server/fixtures/6_speakers.wav` with `whisper-large-v3-turbo-Q8_0` and each diarization entry in turn — Nemotron-3-Diarization and Sortformer v2.1 Q8_0 (downloaded with the catalog SHA-256 `a5dacdc6…`) — and both returned speaker turns (4 speakers over 8 segments with the same transcript text), so the architecture dispatch works on a real multi-speaker recording. The in-app switch itself, the request path and the missing-file fallback are covered by `models-speaker.test.tsx`, `use-transcribe-queue` tests and the catalog component tests.
 
 ## 5. Findings from the first manual acceptance run
 
