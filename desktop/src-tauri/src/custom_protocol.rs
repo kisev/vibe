@@ -62,8 +62,8 @@ mod imp {
     }
 
     /// The raw command another application registered for `scheme`, keeping its value type, if
-    /// the key exists.
-    fn previous_command(classes: &RegKey, scheme: &str) -> Option<RegValue> {
+    /// the key exists. The value borrows from the key's own registry handle, hence the lifetime.
+    fn previous_command<'a>(classes: &'a RegKey, scheme: &'a str) -> Option<RegValue<'a>> {
         let class = classes.open_subkey(scheme).ok()?;
         let command = class.open_subkey("shell\\open\\command").ok()?;
         command.get_raw_value("").ok()
