@@ -30,7 +30,10 @@ jobs:
             archive: vibe-server-linux-arm64
             binary: vibe-server
             raw: true
-          - runner: macos-14
+          # macos-latest, not macos-14: the pinned label never gets a runner on this fork
+          # (two dispatches in a row saw the cell cancelled while still queued), while
+          # macos-latest is picked up reliably and is the same arm64 image.
+          - runner: macos-latest
             archive: vibe-server-darwin-arm64-with-ffmpeg.tar.gz
             binary: vibe-server
           - runner: macos-15-intel
