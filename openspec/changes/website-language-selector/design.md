@@ -22,7 +22,7 @@ The website runs Paraglide with `i18n/website/<locale>.json` catalogs and the st
 
 - **Keep Paraglide's strategies, add the URL parameter as an explicit layer.** On layout mount, `?lang=<locale>` wins when it names a supported locale; otherwise the stored choice applies. On change, `setLocale(locale, { reload: false })` updates the runtime and history (`replaceState`) writes `lang` into the current URL, preserving other search params and the hash. `localStorage` remains the persistence layer, so a return visit without the parameter keeps the choice. Alternative — path prefixes — would require a router basename per locale and redirect rules on GitHub Pages for a marginal SEO gain this change does not need.
 
-- **The selector is the existing component, rendered in both headers.** `LanguageSelector` already lists native names via `Intl.DisplayNames` and marks the active locale; it is placed in the desktop nav today and is added to the mobile menu, using the same props and messages. No second component.
+- **The selector is the existing component, rendered in both header slots.** `LanguageSelector` already lists native names via `Intl.DisplayNames` and marks the active locale; it renders in the full nav above `sm` and in the compact header below it, using the same props and messages. No second component, no menu step at small breakpoints.
 
 - **Document attributes are set once in `Layout`.** `lang` joins the existing `dir` effect, both derived from the active locale; the effect re-runs on locale change, so RTL applies to the whole site, not just the docs body.
 
@@ -36,7 +36,7 @@ The website runs Paraglide with `i18n/website/<locale>.json` catalogs and the st
 
 - [A locale in the URL and a locale in storage disagree] → URL wins on load; the stored value is updated from it so the next visit agrees.
 - [Query-parameter links differ by language but look shareable] → The parameter is stable and readable; canonical links without it are fine for search engines.
-- [Mobile menu placement drifts from desktop] → Both use the same component and the same locale list from one source.
+- [Header placements drift from each other] → Both use the same component and the same locale list from one source.
 - [Extraction misses strings in JSX attributes or constants] → A coverage test greps page files for suspicious literals and a review step checks rendered pages in a non-English locale.
 - \[RTL regressions on pages that never used `dir`\] → The layout-level attribute applies globally; component tests render one RTL locale and assert direction and text alignment.
 

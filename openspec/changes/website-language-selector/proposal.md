@@ -7,7 +7,7 @@ The website already has a Paraglide runtime, per-locale catalogs, a `LanguageSel
 ## What Changes
 
 - Every visible string on the site — home, features, download, privacy, nav, footer, dialogs — comes from the website message catalogs, with no hardcoded English left outside them.
-- The language selector stays in the header, is present in the mobile menu as well, lists exactly the website locales (`supportedWebsiteLocales`, the same set the changelog translates), and marks the active one.
+- The language selector stays in the header — the full nav above `sm` and the compact header below it, no menu step — lists exactly the website locales (`supportedWebsiteLocales`, the same set the changelog translates), and marks the active one.
 - The chosen locale persists across visits and is carried in the URL (`?lang=<locale>`) so a shared link opens in the same language; opening such a link adopts that locale, and in-site navigation preserves it.
 - `<html lang>` and text direction follow the locale on every page, not only docs and changelog; RTL renders correctly across the whole site.
 - Content pages keep their whole-page fallback to English when a translation is missing; chrome strings fall back per key through Paraglide. No page mixes two languages mid-entry.

@@ -306,8 +306,11 @@ describe('layout document attributes', () => {
 		const listed = [...document.querySelectorAll('[data-locale]')].map((element) => element.getAttribute('data-locale'))
 		expect(listed).toEqual([...supportedWebsiteLocales])
 
-		// Each option is named in its own language, and the current one is marked pressed.
-		expect(document.querySelector('[data-locale="ru-RU"]')?.textContent).toContain('русский')
+		// Each option is named in its own language, marked with that language for screen
+		// readers, and the current one is marked pressed.
+		const russian = document.querySelector('[data-locale="ru-RU"]')
+		expect(russian?.textContent).toContain('русский')
+		expect(russian?.querySelector('span')?.getAttribute('lang')).toBe('ru-RU')
 		const active = document.querySelector('[data-locale="en-US"]')
 		expect(active?.getAttribute('aria-pressed')).toBe('true')
 		expect(active?.querySelector('svg')).not.toBeNull()

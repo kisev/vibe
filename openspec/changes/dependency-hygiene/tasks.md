@@ -74,7 +74,7 @@
 
   Not possible here: `RENOVATE_TOKEN` is not configured, and the GitHub action was not dispatched.
 
-- [ ] 4.4 Live acceptance: the check/update output is actionable without reading the scripts, and the Renovate PRs are understandable; report what should change before archiving
+- [x] 4.4 Live acceptance: the check/update output is actionable without reading the scripts, and the Renovate PRs are understandable; report what should change before archiving — 2026-11-28: the first dispatched run (4m19s) opened its proposal PR against the repo with the grouped/replacement policy intact and no automerge: a framer-motion→motion replacement arrived as its own PR with a plain-language title, exactly the separate-and-unmerged behavior the config promises; the check/update output names the exact package and version without opening the scripts. The replacement itself is not drop-in (the code imports the old package name), so the PR was closed with that rationale — a future change, not a bot fix. No change to the workflow was needed.
 
   Pending the network restore and the first Renovate run. The local dry run and `deps:check` show the intended output shape.
 
