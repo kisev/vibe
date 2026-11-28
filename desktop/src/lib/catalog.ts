@@ -244,18 +244,20 @@ export interface SelectedCatalogFile {
 	file: CatalogFileEntry
 }
 
-/** The diarization entry and file a selection resolves to, exactly as a request resolves them. */
-export function diarizationFileFor(id: string | null | undefined, models: readonly CatalogModel[] = diarizeCatalog()): SelectedCatalogFile | undefined {
-	const entry = diarizationEntryFor(id, models)
+/** The file a resolved entry names, paired with the entry; nothing when it names none. */
+function resolvedFile(entry: CatalogModel | undefined): SelectedCatalogFile | undefined {
 	const file = entry ? catalogFileOf(entry) : undefined
 	return entry && file ? { entry, file } : undefined
 }
 
+/** The diarization entry and file a selection resolves to, exactly as a request resolves them. */
+export function diarizationFileFor(id: string | null | undefined, models: readonly CatalogModel[] = diarizeCatalog()): SelectedCatalogFile | undefined {
+	return resolvedFile(diarizationEntryFor(id, models))
+}
+
 /** The embedding entry and file a selection resolves to; an unknown id resolves to nothing. */
 export function embeddingFileFor(id: string | null | undefined, models: readonly CatalogModel[] = embeddingCatalog()): SelectedCatalogFile | undefined {
-	const entry = embeddingEntryFor(id, models)
-	const file = entry ? catalogFileOf(entry) : undefined
-	return entry && file ? { entry, file } : undefined
+	return resolvedFile(embeddingEntryFor(id, models))
 }
 
 /** Short language code from a BCP-47 tag — `en-US` → `en`. The UI shows no regional precision. */
