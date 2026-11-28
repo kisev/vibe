@@ -524,8 +524,10 @@ mod platform {
             return false;
         }
         let mut running: u32 = 0;
-        unsafe { property(device, kAudioDevicePropertyDeviceIsRunningSomewhere, &mut running) }
-        &&running != 0
+        // One expression: written as a bare block statement, `&&running` would parse as two
+        // reference operators and compare a `&&u32` with an integer.
+        let queried = unsafe { property(device, kAudioDevicePropertyDeviceIsRunningSomewhere, &mut running) };
+        queried && running != 0
     }
 
     pub(super) fn current_usage() -> MicUsage {

@@ -12,6 +12,7 @@
     "Cargo\\.lock",
     "\\.md$",
     "\\.(css|html|sh|toml|json|jsonc|jsonld)$",
+    "\\.gguf$",
     "project\\.inlang/"
   ]
 }

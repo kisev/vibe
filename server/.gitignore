@@ -23,6 +23,8 @@ target/
 # Large model artifacts stay out of git
 *.nemo
 *.gguf
+# Model fixtures are tiny, generated test artifacts — they must reach CI with the tests.
+!crates/titanet-rs/tests/fixtures/*.gguf
 *.onnx
 # Reference clones for study; each carries its own .git
 plans/
