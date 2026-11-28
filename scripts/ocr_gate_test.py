@@ -82,6 +82,26 @@ def git(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
 
 
+def _strip_git_env() -> None:
+    """The test process may itself run under a git hook — the pre-push gate runs
+    `task verify`, and hook runners export GIT_DIR and friends for the *host*
+    repository. Those variables override every scratch repository's own .git
+    directory, turning `git commit` in a scratch repo into a commit against the
+    host's (clean) index. Every child git here starts from a clean slate."""
+    for variable in (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+    ):
+        os.environ.pop(variable, None)
+
+
+_strip_git_env()
+
+
 def make_repo(root: Path, initial: bool = True) -> None:
     root.mkdir(parents=True, exist_ok=True)
     git("init", "-q", cwd=root)
