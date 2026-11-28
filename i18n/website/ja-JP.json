@@ -142,5 +142,15 @@
   "creditBy": "project by",
   "creditThanks": "Thank you for the original work.",
   "creditAuthor": "@thewh1teagle",
-  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work."
+  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work.",
+  "acknowledgments": "謝辞",
+  "acknowledgments-eyebrow": "クレジット",
+  "acknowledgments-description": "このビルドの土台となっているすべて：継承元のオリジナルプロジェクト、アプリケーションが依存するすべてのプロジェクト、配布またはダウンロードされるすべてのモデル — それぞれに上流のアドレスとライセンスが記載されています。",
+  "acknowledgments-note": "この一覧はリポジトリのロックファイルとモデルカタログから生成されるため、手作業で管理されるコピーではなくコードに追従します。",
+  "acknowledgments-upstream": "オリジナルプロジェクト",
+  "acknowledgments-rust": "Rust プロジェクト",
+  "acknowledgments-javascript": "JavaScript プロジェクト",
+  "acknowledgments-python": "Python プロジェクト",
+  "acknowledgments-models": "モデル",
+  "acknowledgments-load-failed": "謝辞を読み込めませんでした。"
 }

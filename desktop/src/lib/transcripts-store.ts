@@ -24,7 +24,9 @@ import type { Segment, SpeakerNames } from './transcript'
  * deleted in place; only new saves use project folders.
  *
  * Every operation here is best-effort: failures are logged and reported as null/empty so a broken
- * disk, a missing folder or a corrupt file can never break the transcription flow.
+ * disk, a missing folder or a corrupt file can never break the transcription flow. The one
+ * exception is a diarized save, which refuses by name when its media copy cannot be written —
+ * a record whose speaker panel would die on reopen is worse than a failed save.
  */
 
 export const TRANSCRIPTS_FOLDER = 'Vibe'
@@ -132,6 +134,29 @@ export interface SaveTranscriptResult {
 	meetingFolder: string
 	meetingId: string
 	variantId: string
+}
+
+/** A save that refused to write a record it could not make playable after a restart. */
+export interface SaveTranscriptFailure {
+	/** The record carries diarized speakers or voice memory, so a playable media copy is mandatory. */
+	reason: 'media-copy'
+	/** Path-level detail for the log. */
+	message: string
+}
+
+/** What `saveTranscript` answers: a result, a named refusal, or null for a silent best-effort failure. */
+export type SaveTranscriptOutcome = SaveTranscriptResult | SaveTranscriptFailure | null
+
+export function isSaveTranscriptFailure(value: SaveTranscriptOutcome): value is SaveTranscriptFailure {
+	return value !== null && 'reason' in value
+}
+
+/**
+ * A record with diarized segments or voice memory must keep a playable media copy: its speaker
+ * panel reads excerpts from the copy, so an external or temp path would die with the source.
+ */
+function needsMediaCopy(input: Pick<SaveTranscriptInput, 'segments' | 'speakerMemory'>): boolean {
+	return Boolean(input.speakerMemory && Object.keys(input.speakerMemory).length > 0) || input.segments.some((segment) => segment.speaker != null)
 }
 
 function pad(value: number, length = 2) {
@@ -386,10 +411,14 @@ async function copyRecordingTracks(projectFolder: string, tracks: SaveTranscript
 /**
  * Write one transcript into the store as a project folder holding the record and a copy of its
  * media.
- * @returns durable record/playback paths, or null when saving failed (never throws).
+ *
+ * A record with diarized speakers or voice memory must carry a playable copy — playback resolves
+ * to it after a restart — so a save whose copy fails refuses with a named failure instead of
+ * storing an external or temp path. Every other failure stays best-effort: logged and reported as
+ * null so a broken disk can never break the transcription flow.
  */
 
-export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTranscriptResult | null> {
+export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTranscriptOutcome> {
 	let projectFolder: string | null = null
 	try {
 		const createdAt = input.createdAt ?? new Date()
@@ -415,13 +444,21 @@ export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTr
 		}
 
 		let media: { audioFile: string; path: string } | undefined
+		let copyError: unknown
 		try {
 			media = await copySourceMedia(projectFolder, input.sourcePath)
 		} catch (error) {
-			if (input.moveSourceMedia) throw error
-			console.warn('failed to copy imported media; saving its external source path:', input.sourcePath, error)
+			copyError = error
 		}
-		if (input.moveSourceMedia && !media) throw new Error(`Vibe-created media has no usable extension: ${input.sourcePath}`)
+		if (!media) {
+			if (input.moveSourceMedia) throw copyError ?? new Error(`Vibe-created media has no usable extension: ${input.sourcePath}`)
+			if (needsMediaCopy(input)) {
+				console.warn('refusing to save a diarized transcript without a media copy:', input.sourcePath, copyError)
+				await removeFolderBestEffort(projectFolder)
+				return { reason: 'media-copy', message: `could not copy ${input.sourcePath} into ${projectFolder}` }
+			}
+			if (copyError) console.warn('failed to copy imported media; saving its external source path:', input.sourcePath, copyError)
+		}
 
 		const tracks = await copyRecordingTracks(projectFolder, input.tracks)
 		const record: TranscriptRecord = {
@@ -614,7 +651,10 @@ export async function updateTranscriptSpeakers(
 	}
 }
 
-/** Store the question-and-answer thread alongside an already saved transcript. */export async function updateTranscriptThread(path: string, thread: AiThreadEntry[]): Promise<boolean> {
+/** Store the question-and-answer thread alongside an already saved transcript. */ export async function updateTranscriptThread(
+	path: string,
+	thread: AiThreadEntry[],
+): Promise<boolean> {
 	try {
 		const record = await readTranscript(path)
 		if (!record) return false

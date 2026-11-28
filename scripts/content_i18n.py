@@ -44,6 +44,7 @@ DOC_PAGES = (
     ("how-to", "transcribe-from-a-phone"),
     ("how-to", "summarize-transcripts"),
     ("how-to", "switch-update-channels"),
+    ("how-to", "clean-install"),
     ("how-to", "use-the-meeting-browser"),
     ("reference", "models"),
     ("reference", "formats"),

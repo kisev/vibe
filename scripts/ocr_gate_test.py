@@ -87,6 +87,9 @@ def make_repo(root: Path, initial: bool = True) -> None:
     git("init", "-q", cwd=root)
     git("config", "user.email", "test@example.com", cwd=root)
     git("config", "user.name", "Test", cwd=root)
+    # The host's global config may sign every commit (ssh/YubiKey); a scratch
+    # repo cannot sign non-interactively, so the machine's signing stays out.
+    git("config", "commit.gpgsign", "false", cwd=root)
     if initial:
         (root / "file.py").write_text("a = 1\n", encoding="utf-8")
         git("add", "file.py", cwd=root)

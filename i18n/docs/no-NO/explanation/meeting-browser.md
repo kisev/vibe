@@ -1,4 +1,4 @@
-<!-- source: 6737f12a1fc7 -->
+<!-- source: 9c31096c83bd -->
 
 # Møtenettleseren
 
@@ -26,9 +26,9 @@ Nettleserlinjen tilbyr adresse, tilbake, fremover, last inn på nytt, lukk og **
 
 Den innebygde nettleseren lastet opprinnelig alt en side ba om; møtevertlisten avgjorde bare hvilke lenker som fikk opptakslinjen. Nå er den en reell grense: bare tillatte domener og underdomenene deres får lastes over https, både for sider på toppnivå og for hver ressurs de ber om. En avvist ressurs får et feilsvar, slik at siden behandler opprinnelsen som utilgjengelig i stedet for å prøve på nytt i det uendelige.
 
-Strenghet har en pris: en side som henter skrifttyper eller skript fra et CDN, går i stykker til det CDN-et er tillatt. Den blokkerte listen er botemiddelet — unike verter, nyeste først, hver med en **Tillat**-handling som legger til domenet og laster inn siden på nytt. Listen tegnes inne i nettleserlinjen, og nettleserlinjen vokser for å romme den, fordi en popup inne i en webvisning på 104 piksler ville blitt klippet av siden under. Nettleserlinjen gir det samme tilbudet når den avviser en navigasjon. Windows håndhever ressursblokkering med WebView2s `WebResourceRequested`; Linux og macOS blokkerer for øyeblikket bare navigasjon på toppnivå.
+Strenghet har en pris: en side som henter skrifttyper eller skript fra et CDN, går i stykker til det CDN-et er tillatt. Den blokkerte listen er botemiddelet — unike verter, nyeste først, hver med en **Tillat**-handling som legger til domenet og laster inn siden på nytt. Listen tegnes inne i nettleserlinjen, og nettleserlinjen vokser for å romme den, fordi en popup inne i en webvisning på 104 piksler ville blitt klippet av siden under. Nettleserlinjen gir det samme tilbudet når den avviser en navigasjon. Hver motor håndhever ressursblokkering med sin egen mekanisme: WebView2s `WebResourceRequested` på Windows, et kompilert WebKitGTK-innholdsfilter på Linux og en `WKContentRuleList` på macOS. En motor hvis filter ikke kan installeres, rapporterer gapet og trekker tilbake `strict` for den kjøringen, i stedet for å nedgradere lydløst til blokkering av bare navigasjon.
 
-Modusen mellomlagres i stedet for å leses per vindu, og ressursfilteret installeres i begge modusene, slik at et bytte mellom `strict` og `trusted-site` når en side som allerede er åpen, ved dens neste forespørsel, uten at den må åpnes på nytt.
+Modusen mellomlagres i stedet for å leses per vindu, slik at et bytte mellom `strict` og `trusted-site` når en side som allerede er åpen, ved dens neste forespørsel, uten at den må åpnes på nytt: Windows-behandleren spør den mellomlagrede policyen for hver forespørsel, og de kompilerte motorene bytter ut regellisten når policyen lagres.
 
 ## Hvorfor opptak forblir manuelt
 

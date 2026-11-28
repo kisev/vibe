@@ -6,6 +6,7 @@ import Docs from '~/pages/Docs'
 import Changelog from '~/pages/Changelog'
 import Roadmap from '~/pages/Roadmap'
 import Development from '~/pages/Development'
+import Acknowledgments from '~/pages/Acknowledgments'
 import { productionBase } from '~/lib/siteBase'
 
 export default function App() {
@@ -20,6 +21,8 @@ export default function App() {
 					<Route path="development" element={<Development />} />
 					<Route path="changelog" element={<Changelog />} />
 					<Route path="changelog/:version" element={<Changelog />} />
+					{/* Not a header section: the footer credit and the README credit open it. */}
+					<Route path="acknowledgments" element={<Acknowledgments />} />
 				</Route>
 			</Routes>
 		</BrowserRouter>

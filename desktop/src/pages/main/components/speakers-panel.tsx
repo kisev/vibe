@@ -1,7 +1,7 @@
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { exists } from '@tauri-apps/plugin-fs'
-import { Play, Square } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Play, RotateCcw, Square } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import { Badge } from '~/components/ui/badge'
@@ -10,12 +10,16 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '~/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
 import type { ConfidenceBand } from '~/lib/speaker-matching'
-import type { SpeakerMemory, SpeakerMemoryEntry } from '~/lib/speaker-memory'
+import { speakerListConfirmed, type SpeakerMemory, type SpeakerMemoryEntry, type SpeakerNameSources } from '~/lib/speaker-memory'
+import { speakerExcerptSpans, type ExcerptSpan } from '~/lib/speaker-excerpt'
 import type { SpeakerProfile } from '~/lib/speaker-profiles'
-import type { SpeakerNames } from '~/lib/transcript'
+import type { SpeakerNames, Segment } from '~/lib/transcript'
 
 /** An audio factory, injectable so component tests never touch a real media element. */
 export type AudioFactory = (src: string) => HTMLAudioElement
+
+/** Segment timestamps are centiseconds; the player works in seconds. */
+const CENTISECONDS_PER_SECOND = 100
 
 export interface SpeakersPanelProps {
 	open: boolean
@@ -23,10 +27,22 @@ export interface SpeakersPanelProps {
 	/** Every diarized speaker id, in display order. */
 	speakers: number[]
 	speakerNames?: SpeakerNames
+	/** Where each name came from; drives the confirmed state. */
+	speakerNameSources?: SpeakerNameSources
 	memory?: SpeakerMemory
 	profiles: readonly SpeakerProfile[]
 	/** A running transcript only shows; a finished one can be edited. */
 	editable: boolean
+	/** The transcript's segments; each speaker's excerpt span is computed from them. */
+	segments?: Segment[]
+	/** The media the spans play from: the project copy a saved record resolves to. */
+	mediaPath?: string | null
+	/** A record opened from the store never reads the temp folder for playback. */
+	hydrated?: boolean
+	/** The record carries stored embeddings, so the determination can re-run. */
+	canReset?: boolean
+	/** Re-run the determination from the stored embeddings against the current profiles. */
+	onReset?: () => void
 	onAccept: (speaker: number) => void
 	onReject: (speaker: number) => void
 	onRename: (speaker: number, name: string) => void
@@ -71,11 +87,11 @@ function stateBadge(entry: SpeakerMemoryEntry | undefined, hasName: boolean) {
 }
 
 /**
- * Excerpt paths the server wrote may be gone when the transcript is reopened
- * (the temp folder is pruned). A missing file reads as "no usable sample"
- * rather than a play button that silently does nothing.
+ * Playback sources may be gone (a pruned temp folder, a moved media file). A missing path reads
+ * as "no usable sample" rather than a play button that silently does nothing — but only for the
+ * paths this panel can still choose: a hydrated record never checks the temp folder at all.
  */
-function useMissingExcerpts(paths: (string | undefined)[]): Set<string> {
+function useMissingPaths(paths: (string | undefined)[]): Set<string> {
 	const [missing, setMissing] = useState<Set<string>>(() => new Set())
 	const key = paths.filter(Boolean).join('|')
 	useEffect(() => {
@@ -115,19 +131,50 @@ function audioUrl(src: string): string {
 function useExcerptPlayer(createAudio?: AudioFactory) {
 	const [playing, setPlaying] = useState<number | null>(null)
 	const audioRef = useRef<HTMLAudioElement | null>(null)
+	const cleanupRef = useRef<(() => void) | null>(null)
 
 	const stop = () => {
+		cleanupRef.current?.()
+		cleanupRef.current = null
 		audioRef.current?.pause()
 		audioRef.current = null
 		setPlaying(null)
 	}
 
-	const play = (speaker: number, src: string) => {
+	/**
+	 * Play `src` whole, or its `[start, stop]` range — the speaker's span inside the meeting's
+	 * media copy. The range seeks to its start, stops at its end bound, and the end is clamped to
+	 * what the file actually holds once its duration is known.
+	 */
+	const play = (speaker: number, src: string, span?: ExcerptSpan) => {
 		stop()
 		const resolved = audioUrl(src)
 		const audio = createAudio ? createAudio(resolved) : new Audio(resolved)
 		audioRef.current = audio
 		audio.onended = stop
+		const start = span ? span.start / CENTISECONDS_PER_SECOND : 0
+		let end = span ? span.stop / CENTISECONDS_PER_SECOND : null
+		const seek = () => {
+			try {
+				audio.currentTime = start
+			} catch {
+				/* seeking before the metadata lands is deferred by the element */
+			}
+		}
+		const onMetadata = () => {
+			if (span && Number.isFinite(audio.duration) && audio.duration > 0) end = Math.min(end ?? Infinity, audio.duration)
+			if (span) seek()
+		}
+		const onTime = () => {
+			if (end != null && audio.currentTime >= end) stop()
+		}
+		audio.addEventListener('loadedmetadata', onMetadata)
+		audio.addEventListener('timeupdate', onTime)
+		cleanupRef.current = () => {
+			audio.removeEventListener('loadedmetadata', onMetadata)
+			audio.removeEventListener('timeupdate', onTime)
+		}
+		seek()
 		setPlaying(speaker)
 		const started = audio.play()
 		if (started && typeof started.catch === 'function') {
@@ -135,7 +182,13 @@ function useExcerptPlayer(createAudio?: AudioFactory) {
 		}
 	}
 
-	useEffect(() => () => audioRef.current?.pause(), [])
+	useEffect(
+		() => () => {
+			cleanupRef.current?.()
+			audioRef.current?.pause()
+		},
+		[],
+	)
 
 	return { playing, play, stop }
 }
@@ -146,6 +199,7 @@ function SpeakerRow({
 	entry,
 	profiles,
 	editable,
+	confirmed,
 	playing,
 	onPlay,
 	onStop,
@@ -156,13 +210,15 @@ function SpeakerRow({
 	onRemember,
 	mergeInto,
 	onMerge,
-	excerptAvailable,
+	playable,
 }: {
 	speaker: number
 	name?: string
 	entry?: SpeakerMemoryEntry
 	profiles: readonly SpeakerProfile[]
 	editable: boolean
+	/** The whole list is confirmed: the row shows its decision, not its pending actions. */
+	confirmed: boolean
 	playing: boolean
 	onPlay: () => void
 	onStop: () => void
@@ -174,7 +230,8 @@ function SpeakerRow({
 	/** Another slot in this transcript that matched the same profile. */
 	mergeInto?: { speaker: number; name?: string }
 	onMerge?: () => void
-	excerptAvailable: boolean
+	/** A playable source exists for this row: a span in the media copy, or a live excerpt file. */
+	playable: boolean
 }) {
 	const label = m.speakerPrefix()
 	const shown = name?.trim() || m.speakerCouldNotDetermine()
@@ -184,9 +241,10 @@ function SpeakerRow({
 	const matched = entry?.state === 'auto' || entry?.state === 'confirm' || entry?.state === 'accepted'
 	const [draft, setDraft] = useState(name ?? '')
 	useEffect(() => setDraft(name ?? ''), [name])
-	const excerpt = entry?.excerpt
-	const isPlaying = playing && excerpt !== undefined
-	const canPlay = Boolean(excerpt) && excerptAvailable
+	// A confirmed list settles nothing except the name: rename and "remember this voice" stay,
+	// because both act on the user's own decision rather than the determination's proposals.
+	const actions = editable && !confirmed
+	const canRemember = editable && Boolean(name?.trim()) && entry?.state !== 'rejected'
 
 	return (
 		<li data-speaker={speaker} className="rounded-2xl border border-border/60 bg-card/50 p-3">
@@ -211,12 +269,12 @@ function SpeakerRow({
 					type="button"
 					size="icon"
 					variant="ghost"
-					aria-label={canPlay ? (isPlaying ? m.speakerStopExcerpt() : m.speakerPlayExcerpt()) : m.speakerExcerptUnavailable()}
-					title={canPlay ? (isPlaying ? m.speakerStopExcerpt() : m.speakerPlayExcerpt()) : m.speakerExcerptUnavailable()}
-					disabled={!canPlay}
+					aria-label={playable ? (playing ? m.speakerStopExcerpt() : m.speakerPlayExcerpt()) : m.speakerExcerptUnavailable()}
+					title={playable ? (playing ? m.speakerStopExcerpt() : m.speakerPlayExcerpt()) : m.speakerExcerptUnavailable()}
+					disabled={!playable}
 					className="h-8 w-8 shrink-0 rounded-full"
-					onClick={isPlaying ? onStop : onPlay}>
-					{isPlaying ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 fill-current" />}
+					onClick={playing ? onStop : onPlay}>
+					{playing ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 fill-current" />}
 				</Button>
 			</div>
 
@@ -240,54 +298,49 @@ function SpeakerRow({
 							{m.renameSpeaker()}
 						</Button>
 					</form>
-					<div className="flex flex-wrap items-center gap-1.5">
-						{entry?.state === 'confirm' && (
-							<Button type="button" size="sm" className="h-7" onClick={onAccept}>
-								{m.speakerAccept()}
-							</Button>
-						)}
-						{entry && entry.state !== 'undetermined' && entry.state !== 'rejected' && (
-							<Button type="button" size="sm" variant="outline" className="h-7" onClick={onReject}>
-								{m.speakerReject()}
-							</Button>
-						)}
-						{profiles.length > 0 && (
-							<Select value={entry?.profileId ?? ''} onValueChange={onChooseProfile}>
-								<SelectTrigger className="h-7 w-auto min-w-32 rounded-full text-[12px]" aria-label={m.speakerPickProfile()}>
-									<SelectValue placeholder={m.speakerPickProfile()} />
-								</SelectTrigger>
-								<SelectContent>
-									{profiles.map((profile) => (
-										<SelectItem key={profile.id} value={profile.id}>
-											{profile.name}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						)}
-						{name?.trim() && entry?.state !== 'rejected' && (
-							entry?.remembered ? (
-								<span className="inline-flex h-7 items-center px-1 text-[12px] text-muted-foreground" title={m.speakerRememberInfo()}>
-									{m.speakerRememberedState()}
-								</span>
-							) : (
-								<Button
-									type="button"
-									size="sm"
-									variant="ghost"
-									className="h-7"
-									title={m.speakerRememberInfo()}
-									onClick={onRemember}>
-									{entry?.profileId ? m.speakerRememberAdd() : m.speakerRemember()}
+					{(actions || canRemember) && (
+						<div className="flex flex-wrap items-center gap-1.5">
+							{actions && entry?.state === 'confirm' && (
+								<Button type="button" size="sm" className="h-7" onClick={onAccept}>
+									{m.speakerAccept()}
 								</Button>
-							)
-						)}
-						{mergeInto && onMerge && (
-							<Button type="button" size="sm" variant="outline" className="h-7" title={m.speakerMergeInfo()} onClick={onMerge}>
-								{m.speakerMergeInto({ name: mergeInto.name?.trim() || `${label} ${mergeInto.speaker}` })}
-							</Button>
-						)}
-					</div>
+							)}
+							{actions && entry && entry.state !== 'undetermined' && entry.state !== 'rejected' && (
+								<Button type="button" size="sm" variant="outline" className="h-7" onClick={onReject}>
+									{m.speakerReject()}
+								</Button>
+							)}
+							{actions && profiles.length > 0 && (
+								<Select value={entry?.profileId ?? ''} onValueChange={onChooseProfile}>
+									<SelectTrigger className="h-7 w-auto min-w-32 rounded-full text-[12px]" aria-label={m.speakerPickProfile()}>
+										<SelectValue placeholder={m.speakerPickProfile()} />
+									</SelectTrigger>
+									<SelectContent>
+										{profiles.map((profile) => (
+											<SelectItem key={profile.id} value={profile.id}>
+												{profile.name}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							)}
+							{canRemember &&
+								(entry?.remembered ? (
+									<span className="inline-flex h-7 items-center px-1 text-[12px] text-muted-foreground" title={m.speakerRememberInfo()}>
+										{m.speakerRememberedState()}
+									</span>
+								) : (
+									<Button type="button" size="sm" variant="ghost" className="h-7" title={m.speakerRememberInfo()} onClick={onRemember}>
+										{entry?.profileId ? m.speakerRememberAdd() : m.speakerRemember()}
+									</Button>
+								))}
+							{actions && mergeInto && onMerge && (
+								<Button type="button" size="sm" variant="outline" className="h-7" title={m.speakerMergeInfo()} onClick={onMerge}>
+									{m.speakerMergeInto({ name: mergeInto.name?.trim() || `${label} ${mergeInto.speaker}` })}
+								</Button>
+							)}
+						</div>
+					)}
 				</div>
 			)}
 		</li>
@@ -303,9 +356,15 @@ export function SpeakersPanel({
 	onOpenChange,
 	speakers,
 	speakerNames,
+	speakerNameSources,
 	memory,
 	profiles,
 	editable,
+	segments,
+	mediaPath,
+	hydrated,
+	canReset,
+	onReset,
 	onAccept,
 	onReject,
 	onRename,
@@ -315,7 +374,11 @@ export function SpeakersPanel({
 	createAudio,
 }: SpeakersPanelProps) {
 	const player = useExcerptPlayer(createAudio)
-	const missingExcerpts = useMissingExcerpts(speakers.map((speaker) => memory?.[speaker]?.excerpt))
+	const spans = useMemo(() => speakerExcerptSpans(segments ?? []), [segments])
+	// Only the sources this panel can still choose are checked: a hydrated record resolves
+	// playback through its media copy, so it never looks at the temp folder.
+	const excerptPaths = hydrated ? [] : speakers.map((speaker) => memory?.[speaker]?.excerpt)
+	const missing = useMissingPaths([mediaPath ?? undefined, ...excerptPaths])
 	// Two slots that matched the same profile are almost always one person diarization split in
 	// two. Offer to fold the later slot into the earlier one; the merge itself stays a user action.
 	const duplicateInto = new Map<number, number>()
@@ -325,6 +388,17 @@ export function SpeakersPanel({
 		const earlier = speakers.slice(0, index).find((candidate) => memory?.[candidate]?.profileId === profileId)
 		if (earlier != null) duplicateInto.set(speaker, earlier)
 	})
+
+	const confirmed = speakerListConfirmed(speakers, memory, speakerNameSources)
+
+	/** The span in the media copy first; the server's excerpt WAV only while it is still alive. */
+	const sourceOf = (speaker: number): { src: string; span?: ExcerptSpan } | undefined => {
+		const span = spans[speaker]
+		if (span && mediaPath && !missing.has(mediaPath)) return { src: mediaPath, span }
+		const excerpt = hydrated ? undefined : memory?.[speaker]?.excerpt
+		if (excerpt && !missing.has(excerpt)) return { src: excerpt }
+		return undefined
+	}
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -341,35 +415,49 @@ export function SpeakersPanel({
 						{speakers.length === 1 && <p className="text-[12px] text-muted-foreground">{m.speakersSingleSpeaker()}</p>}
 						<ul className="mt-2 space-y-2">
 							{speakers.map((speaker) => {
-								const excerpt = memory?.[speaker]?.excerpt
 								const into = duplicateInto.get(speaker)
+								const source = sourceOf(speaker)
 								return (
-								<SpeakerRow
-									key={speaker}
-									speaker={speaker}
-									name={speakerNames?.[speaker]}
-									entry={memory?.[speaker]}
-									profiles={profiles}
-									editable={editable}
-									playing={player.playing === speaker}
-									onPlay={() => {
-										if (excerpt) player.play(speaker, excerpt)
-									}}
-									onStop={player.stop}
-									onAccept={() => onAccept(speaker)}
-									onReject={() => onReject(speaker)}
-									onRename={(name) => onRename(speaker, name)}
-									onChooseProfile={(profileId) => onChooseProfile(speaker, profileId)}
-									onRemember={() => {
-										void Promise.resolve(onRemember(speaker)).then(() => toast.success(m.speakerRemembered()))
-									}}
-									mergeInto={into != null ? { speaker: into, name: speakerNames?.[into] } : undefined}
-									onMerge={into != null && onMerge ? () => onMerge(speaker, into) : undefined}
-									excerptAvailable={Boolean(excerpt && !missingExcerpts.has(excerpt))}
-								/>
+									<SpeakerRow
+										key={speaker}
+										speaker={speaker}
+										name={speakerNames?.[speaker]}
+										entry={memory?.[speaker]}
+										profiles={profiles}
+										editable={editable}
+										confirmed={confirmed}
+										playing={player.playing === speaker}
+										onPlay={() => {
+											if (source) player.play(speaker, source.src, source.span)
+										}}
+										onStop={player.stop}
+										onAccept={() => onAccept(speaker)}
+										onReject={() => onReject(speaker)}
+										onRename={(name) => onRename(speaker, name)}
+										onChooseProfile={(profileId) => onChooseProfile(speaker, profileId)}
+										onRemember={() => {
+											void Promise.resolve(onRemember(speaker)).then(() => toast.success(m.speakerRemembered()))
+										}}
+										mergeInto={into != null ? { speaker: into, name: speakerNames?.[into] } : undefined}
+										onMerge={into != null && onMerge ? () => onMerge(speaker, into) : undefined}
+										playable={Boolean(source)}
+									/>
 								)
 							})}
 						</ul>
+						{editable && confirmed && (
+							<div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/60 bg-card/50 p-3">
+								<p className="min-w-0 flex-1 text-[12px] text-muted-foreground">{m.speakerListConfirmed()}</p>
+								{canReset && onReset ? (
+									<Button type="button" size="sm" variant="outline" className="h-7 shrink-0" title={m.speakerResetInfo()} onClick={onReset}>
+										<RotateCcw className="h-3.5 w-3.5" />
+										{m.speakerResetList()}
+									</Button>
+								) : (
+									<p className="text-[12px] text-muted-foreground">{m.speakerResetUnavailable()}</p>
+								)}
+							</div>
+						)}
 						<p className="text-[11px] text-muted-foreground">{m.speakerBandsInfo()}</p>
 					</>
 				)}

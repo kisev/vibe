@@ -1,4 +1,4 @@
-<!-- source: 6737f12a1fc7 -->
+<!-- source: 9c31096c83bd -->
 
 # Navegador de reuniões
 
@@ -26,9 +26,9 @@ A barra oferece endereço, voltar, avançar, recarregar, fechar e **Abrir no nav
 
 O navegador incorporado originalmente carregava tudo o que uma página pedia; a lista de hosts de reunião só decidia quais links recebiam a barra de gravação. Agora ele é uma fronteira de verdade: só podem carregar os domínios permitidos e seus subdomínios via https, tanto para as páginas de nível superior quanto para cada recurso que elas solicitarem. Um recurso recusado recebe uma resposta de erro, para que a página trate essa origem como indisponível em vez de tentar de novo para sempre.
 
-O rigor tem um custo: uma página que busca fontes ou scripts de um CDN quebra até que esse CDN seja permitido. A lista de bloqueados é o remédio — hosts únicos, os mais recentes primeiro, cada um com uma ação **Permitir** que adiciona o domínio e recarrega a página. A lista é desenhada dentro da barra, e a barra cresce para caber nela, porque um popup dentro de um webview de 104 pixels seria cortado pela página abaixo. A barra faz a mesma oferta quando recusa uma navegação. O Windows aplica o bloqueio de recursos com o `WebResourceRequested` do WebView2; o Linux e o macOS atualmente bloqueiam apenas a navegação de nível superior.
+O rigor tem um custo: uma página que busca fontes ou scripts de um CDN quebra até que esse CDN seja permitido. A lista de bloqueados é o remédio — hosts únicos, os mais recentes primeiro, cada um com uma ação **Permitir** que adiciona o domínio e recarrega a página. A lista é desenhada dentro da barra, e a barra cresce para caber nela, porque um popup dentro de um webview de 104 pixels seria cortado pela página abaixo. A barra faz a mesma oferta quando recusa uma navegação. Cada motor aplica o bloqueio de recursos com seu próprio mecanismo: o `WebResourceRequested` do WebView2 no Windows, um filtro de conteúdo compilado do WebKitGTK no Linux e uma `WKContentRuleList` no macOS. Um motor cujo filtro não pode ser instalado reporta a lacuna e retira `strict` durante essa execução, em vez de degradar silenciosamente para um bloqueio apenas de navegação.
 
-O modo é armazenado em cache em vez de lido por janela, e o filtro de recursos é instalado nos dois modos, então alternar entre `strict` e `trusted-site` atinge uma página que já está aberta na próxima solicitação dela, em vez de exigir que seja reaberta.
+O modo é armazenado em cache em vez de lido por janela, então alternar entre `strict` e `trusted-site` atinge uma página que já está aberta na próxima solicitação dela, em vez de exigir que seja reaberta: o manipulador do Windows consulta a política em cache a cada solicitação e os motores compilados trocam a lista de regras quando a política é salva.
 
 ## Por que a gravação continua manual
 

@@ -142,5 +142,15 @@
   "creditBy": "project by",
   "creditThanks": "Thank you for the original work.",
   "creditAuthor": "@thewh1teagle",
-  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work."
+  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work.",
+  "acknowledgments": "致谢",
+  "acknowledgments-eyebrow": "鸣谢",
+  "acknowledgments-description": "这个构建赖以立足的一切：它延续的原始项目、应用依赖的每个项目、它分发或下载的每个模型——每项都附有上游地址和许可证。",
+  "acknowledgments-note": "列表由仓库的锁定文件和模型目录生成，因此跟随代码，而不是手工维护的副本。",
+  "acknowledgments-upstream": "原始项目",
+  "acknowledgments-rust": "Rust 项目",
+  "acknowledgments-javascript": "JavaScript 项目",
+  "acknowledgments-python": "Python 项目",
+  "acknowledgments-models": "模型",
+  "acknowledgments-load-failed": "无法加载致谢内容。"
 }

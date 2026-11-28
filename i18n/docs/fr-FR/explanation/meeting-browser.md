@@ -1,4 +1,4 @@
-<!-- source: 6737f12a1fc7 -->
+<!-- source: 9c31096c83bd -->
 
 # Navigateur de réunion
 
@@ -26,9 +26,9 @@ L’interface offre l’adresse, le retour, le suivant, le rechargement, la ferm
 
 Le navigateur intégré chargeait à l’origine tout ce qu’une page demandait ; la liste des hôtes de réunion décidait seulement quels liens recevaient la barre d’enregistrement. C’est désormais une véritable frontière : seuls les domaines autorisés et leurs sous-domaines peuvent se charger en https, à la fois pour les pages de premier niveau et pour chaque ressource qu’elles demandent. Une ressource refusée reçoit une réponse d’erreur, afin que la page traite cette origine comme indisponible plutôt que de réessayer indéfiniment.
 
-La rigueur a un coût : une page qui récupère des polices ou des scripts depuis un CDN casse tant que ce CDN n’est pas autorisé. La liste des bloqués est le remède — des hôtes uniques, les plus récents d’abord, chacun avec une action **Autoriser** qui ajoute le domaine et recharge la page. La liste est dessinée dans l’interface et l’interface grandit pour l’accueillir, car une fenêtre surgissante dans une webview de 104 pixels serait rognée par la page en dessous. L’interface fait la même proposition lorsqu’elle refuse une navigation. Windows applique le blocage des ressources avec `WebResourceRequested` de WebView2 ; Linux et macOS ne bloquent actuellement que la navigation de premier niveau.
+La rigueur a un coût : une page qui récupère des polices ou des scripts depuis un CDN casse tant que ce CDN n’est pas autorisé. La liste des bloqués est le remède — des hôtes uniques, les plus récents d’abord, chacun avec une action **Autoriser** qui ajoute le domaine et recharge la page. La liste est dessinée dans l’interface et l’interface grandit pour l’accueillir, car une fenêtre surgissante dans une webview de 104 pixels serait rognée par la page en dessous. L’interface fait la même proposition lorsqu’elle refuse une navigation. Chaque moteur applique le blocage des ressources avec son propre mécanisme : `WebResourceRequested` de WebView2 sous Windows, un filtre de contenu WebKitGTK compilé sous Linux et une `WKContentRuleList` sous macOS. Un moteur dont le filtre ne peut pas être installé signale la lacune et retire `strict` pour cette exécution, au lieu de se dégrader silencieusement en un blocage limité à la navigation.
 
-Le mode est mis en cache plutôt que lu pour chaque fenêtre, et le filtre de ressources est installé dans les deux modes, si bien que passer de `strict` à `trusted-site` atteint une page déjà ouverte lors de sa prochaine requête au lieu d’exiger une réouverture.
+Le mode est mis en cache plutôt que lu pour chaque fenêtre, si bien que passer de `strict` à `trusted-site` atteint une page déjà ouverte lors de sa prochaine requête au lieu d’exiger une réouverture : le gestionnaire Windows interroge la politique mise en cache à chaque requête, et les moteurs compilés échangent la liste de règles lorsque la politique est enregistrée.
 
 ## Pourquoi l’enregistrement reste manuel
 

@@ -263,8 +263,9 @@ pub(crate) fn transcription_cache_dir(app_handle: &tauri::AppHandle) -> Option<s
     Some(cache_dir_under(app_handle.path().app_local_data_dir().ok()?))
 }
 
-/// Where the cache sits inside the app's local data directory.
-fn cache_dir_under(root: std::path::PathBuf) -> std::path::PathBuf {
+/// Where the cache sits inside the app's local data directory. Also read by
+/// the clean-install enumeration, whose tests pin it to this one builder.
+pub(crate) fn cache_dir_under(root: std::path::PathBuf) -> std::path::PathBuf {
     root.join("transcribe-cache")
 }
 

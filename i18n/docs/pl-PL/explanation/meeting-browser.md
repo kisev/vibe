@@ -1,4 +1,4 @@
-<!-- source: 6737f12a1fc7 -->
+<!-- source: 9c31096c83bd -->
 
 # Przeglądarka spotkań
 
@@ -26,9 +26,9 @@ Pasek oferuje adres, wstecz, dalej, odświeżenie, zamknięcie i **Otwórz w prz
 
 Osadzona przeglądarka początkowo wczytywała wszystko, o co poprosiła strona; lista hostów spotkań decydowała tylko, które linki otrzymają pasek nagrywania. Teraz jest to prawdziwa granica: przez https mogą się wczytywać tylko dozwolone domeny i ich subdomeny, zarówno jako strony najwyższego poziomu, jak i każdy zasób, którego żądają. Odrzucony zasób otrzymuje odpowiedź błędu, więc strona traktuje to źródło jako niedostępne, zamiast ponawiać próby w nieskończoność.
 
-Ścisłość ma swoją cenę: strona pobierająca czcionki lub skrypty z CDN psuje się, dopóki ta CDN nie zostanie dozwolona. Lista zablokowanych jest rozwiązaniem — unikalne hosty, najnowsze pierwsze, każdy z akcją **Zezwól**, która dodaje domenę i ponownie wczytuje stronę. Lista jest rysowana wewnątrz paska, a pasek rośnie, aby ją pomieścić, ponieważ wyskakujące okno wewnątrz webview o wysokości 104 pikseli zostałoby przycięte przez stronę poniżej. Pasek pokazuje tę samą propozycję, gdy odmawia nawigacji. Windows wymusza blokowanie zasobów przez `WebResourceRequested` w WebView2; Linux i macOS obecnie blokują tylko nawigację najwyższego poziomu.
+Ścisłość ma swoją cenę: strona pobierająca czcionki lub skrypty z CDN psuje się, dopóki ta CDN nie zostanie dozwolona. Lista zablokowanych jest rozwiązaniem — unikalne hosty, najnowsze pierwsze, każdy z akcją **Zezwól**, która dodaje domenę i ponownie wczytuje stronę. Lista jest rysowana wewnątrz paska, a pasek rośnie, aby ją pomieścić, ponieważ wyskakujące okno wewnątrz webview o wysokości 104 pikseli zostałoby przycięte przez stronę poniżej. Pasek pokazuje tę samą propozycję, gdy odmawia nawigacji. Każdy silnik wymusza blokowanie zasobów własnym mechanizmem: `WebResourceRequested` WebView2 w Windows, skompilowany filtr treści WebKitGTK w Linuksie i `WKContentRuleList` w macOS. Silnik, którego filtru nie da się zainstalować, zgłasza lukę i wycofuje `strict` na czas tego uruchomienia, zamiast po cichu degradować do blokowania samej nawigacji.
 
-Tryb jest buforowany, a nie odczytywany dla każdego okna, a filtr zasobów jest instalowany w obu trybach, więc przełączenie między `strict` i `trusted-site` dociera do już otwartej strony przy jej następnym żądaniu, zamiast wymagać ponownego otwarcia.
+Tryb jest buforowany, a nie odczytywany dla każdego okna, więc przełączenie między `strict` i `trusted-site` dociera do już otwartej strony przy jej następnym żądaniu, zamiast wymagać ponownego otwarcia: procedura obsługi w Windows pyta przy każdym żądaniu o buforowane zasady, a skompilowane silniki podmieniają listę reguł, gdy zasady zostaną zapisane.
 
 ## Dlaczego nagrywanie pozostaje ręczne
 

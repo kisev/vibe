@@ -1,4 +1,4 @@
-<!-- source: 52048910e2bb -->
+<!-- source: c290420a1e5b -->
 
 # Przeglądarka spotkań
 
@@ -29,7 +29,7 @@ Okno zawiera dwa podrzędne webview: pasek należący do aplikacji, który ma up
 
 Osadzona przeglądarka jest listą dozwolonych. Wczytywać mogą się tylko hosty z `browser.allowedHosts` (edytowane w **Ustawienia → Nagrywanie → Dozwolone domeny**), a host obejmuje swoje subdomeny przez https; adres `http` nigdy się nie wczytuje. Nie ma żadnych domyślnych wpisów: lista zaczyna się pusta, a poprzednia wartość `meeting.browserHosts` jest do niej migrowana raz przy uruchomieniu.
 
-Każda nawigacja najwyższego poziomu i każde żądanie zasobu z niewymienionego źródła jest odrzucane, a źródło jest zapisywane raz w sekcji **Zablokowane**, najnowsze pierwsze. Zezwolenie na zablokowany host dodaje go do listy, usuwa z **Zablokowane** i ponownie wczytuje otwarte strony. Windows wymusza blokowanie zasobów przez `WebResourceRequested` w WebView2; Linux i macOS obecnie wymuszają tylko nawigację najwyższego poziomu. Filtr jest instalowany w obu trybach i pyta o buforowane zasady, więc o każdym żądaniu decyduje tryb, a nie wiek okna.
+Każda nawigacja najwyższego poziomu i każde żądanie zasobu z niewymienionego źródła jest odrzucane, a źródło jest zapisywane raz w sekcji **Zablokowane**, najnowsze pierwsze. Zezwolenie na zablokowany host dodaje go do listy, usuwa z **Zablokowane** i ponownie wczytuje otwarte strony. Każdy silnik wymusza część dotyczącą zasobów własnym mechanizmem — `WebResourceRequested` WebView2 w Windows, skompilowany filtr treści WebKitGTK w Linuksie, `WKContentRuleList` w macOS — a silnik, którego filtru nie da się zainstalować, zgłasza lukę i wycofuje `strict` na czas tego uruchomienia. Procedura obsługi w Windows pyta przy każdym żądaniu o buforowane zasady, a skompilowane silniki podmieniają swoją listę reguł, gdy zasady zostaną zapisane, więc o każdym żądaniu decyduje tryb, a nie wiek okna.
 
 O tym, jak daleko to sięga, decydują dwa tryby w `browser.policy` (**Ustawienia → Nagrywanie → Zasady blokowania**). `strict` jest domyślny: każde źródło, czy to nawigacja, czy zasób, musi znajdować się na liście. `trusted-site` pozwala stronie otwartej na dozwolonym hoście wczytywać zasoby z dowolnego miejsca — przydatne, gdy witryna pobiera skrypty i czcionki z CDN — podczas gdy linki do innych domen nadal są odrzucane. Nawigacja jest ograniczana w obu trybach; nie ma trybu, który usuwa listę dozwolonych. Tryb jest buforowany przy starcie i zastępowany, gdy Ustawienia go zapisują, więc zmiana dotyczy już otwartego okna przy jego następnym żądaniu — bez zamykania i ponownego otwierania. Dopóki tryb ścisły coś zablokował, jeden przycisk na pasku powiększa pasek, aby pokazać zablokowane hosty i zezwolić na dowolny z nich na miejscu, bez odwiedzania Ustawień. Lista jest częścią webview paska, a nie wyskakującym oknem: strona kurczy się pod nią, więc żaden wpis nigdy nie jest przycięty.
 

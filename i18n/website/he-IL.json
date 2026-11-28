@@ -142,5 +142,15 @@
   "creditBy": "project by",
   "creditThanks": "Thank you for the original work.",
   "creditAuthor": "@thewh1teagle",
-  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work."
+  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work.",
+  "acknowledgments": "תודות",
+  "acknowledgments-eyebrow": "קרדיטים",
+  "acknowledgments-description": "כל מה שהבילד הזה נשען עליו: הפרויקט המקורי שהוא ממשיך, כל פרויקט שהאפליקציה תלויה בו, וכל מודל שהוא מפיץ או מוריד — לכל אחד מהם כתובת המקור והרישיון שלו.",
+  "acknowledgments-note": "הרשימה נוצרת מקובצי הנעילה של המאגר ומקטלוג המודלים, כך שהיא עוקבת אחרי הקוד ולא אחרי עותק שמתוחזק ידנית.",
+  "acknowledgments-upstream": "הפרויקט המקורי",
+  "acknowledgments-rust": "פרויקטי Rust",
+  "acknowledgments-javascript": "פרויקטי JavaScript",
+  "acknowledgments-python": "פרויקטי Python",
+  "acknowledgments-models": "מודלים",
+  "acknowledgments-load-failed": "לא ניתן היה לטעון את התודות."
 }

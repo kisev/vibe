@@ -142,5 +142,15 @@
   "creditBy": "project by",
   "creditThanks": "Thank you for the original work.",
   "creditAuthor": "@thewh1teagle",
-  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work."
+  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work.",
+  "acknowledgments": "감사의 글",
+  "acknowledgments-eyebrow": "크레딧",
+  "acknowledgments-description": "이 빌드의 토대가 되는 모든 것: 이어받은 원본 프로젝트, 애플리케이션이 의존하는 모든 프로젝트, 배포하거나 다운로드하는 모든 모델 — 각각 업스트림 주소와 라이선스가 표기됩니다.",
+  "acknowledgments-note": "목록은 저장소의 락파일과 모델 카탈로그에서 생성되므로, 손으로 유지하는 사본이 아니라 코드를 따릅니다.",
+  "acknowledgments-upstream": "원본 프로젝트",
+  "acknowledgments-rust": "Rust 프로젝트",
+  "acknowledgments-javascript": "JavaScript 프로젝트",
+  "acknowledgments-python": "Python 프로젝트",
+  "acknowledgments-models": "모델",
+  "acknowledgments-load-failed": "감사의 글을 불러오지 못했습니다."
 }

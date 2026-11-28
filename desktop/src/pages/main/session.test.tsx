@@ -88,6 +88,7 @@ vi.mock('~/lib/transcripts-store', () => ({
 	notifyTranscriptsChanged: vi.fn(),
 	readTranscript: vi.fn(async () => null),
 	saveTranscript: mocks.saveTranscript,
+	isSaveTranscriptFailure: vi.fn(() => false),
 	TRANSCRIPT_VERSION: 1,
 }))
 vi.mock('~/lib/meeting-store', () => ({

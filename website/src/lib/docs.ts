@@ -33,6 +33,7 @@ export const pageOrder = [
 	{ category: 'how-to', slug: 'transcribe-from-a-phone' },
 	{ category: 'how-to', slug: 'summarize-transcripts' },
 	{ category: 'how-to', slug: 'switch-update-channels' },
+	{ category: 'how-to', slug: 'clean-install' },
 	{ category: 'how-to', slug: 'use-the-meeting-browser' },
 	{ category: 'reference', slug: 'models' },
 	{ category: 'reference', slug: 'formats' },

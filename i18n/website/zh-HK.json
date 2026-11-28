@@ -142,5 +142,15 @@
   "creditBy": "project by",
   "creditThanks": "Thank you for the original work.",
   "creditAuthor": "@thewh1teagle",
-  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work."
+  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work.",
+  "acknowledgments": "鳴謝",
+  "acknowledgments-eyebrow": "感謝名單",
+  "acknowledgments-description": "這個構建版本立足的一切：它延續的原始專案、應用程式依賴的每個專案，以及它發佈或下載的每個模型——每項均附上游位址和授權條款。",
+  "acknowledgments-note": "此清單由倉庫的鎖定檔和模型目錄產生，因此跟隨程式碼，而非人手維護的副本。",
+  "acknowledgments-upstream": "原始專案",
+  "acknowledgments-rust": "Rust 專案",
+  "acknowledgments-javascript": "JavaScript 專案",
+  "acknowledgments-python": "Python 專案",
+  "acknowledgments-models": "模型",
+  "acknowledgments-load-failed": "無法載入鳴謝清單。"
 }

@@ -19,7 +19,9 @@ use std::process::Stdio;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-fn get_binary_name() -> &'static str {
+/// The yt-dlp fallback's file name in the local data directory. Also read by
+/// the clean-install enumeration, whose tests pin it to this one builder.
+pub(crate) fn get_binary_name() -> &'static str {
     if cfg!(windows) {
         if cfg!(target_arch = "aarch64") {
             "yt-dlp_arm64.exe"

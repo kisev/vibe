@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import { autoProjectName } from '~/lib/project-name'
 import type { Segment } from '~/lib/transcript'
-import { notifyTranscriptsChanged, saveTranscript } from '~/lib/transcripts-store'
+import { isSaveTranscriptFailure, notifyTranscriptsChanged, saveTranscript } from '~/lib/transcripts-store'
 import { usePreferenceProvider } from '~/providers/preference'
 
 /**
@@ -85,7 +85,7 @@ export default function HandoffTranscriptSaver() {
 				language: payload.language ?? undefined,
 				modelPath: payload.modelPath ?? payload.model_path ?? null,
 			}).then((savedTranscript) => {
-				if (!savedTranscript) {
+				if (!savedTranscript || isSaveTranscriptFailure(savedTranscript)) {
 					// Let it be retried if the same recording is announced again.
 					savedRef.current.delete(key)
 					return

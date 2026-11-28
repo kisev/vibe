@@ -142,5 +142,15 @@
   "creditBy": "project by",
   "creditThanks": "Thank you for the original work.",
   "creditAuthor": "@thewh1teagle",
-  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work."
+  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work.",
+  "acknowledgments": "Благодарности",
+  "acknowledgments-eyebrow": "Авторы",
+  "acknowledgments-description": "Всё, на чём строится эта сборка: исходный проект, который она продолжает, каждый проект, от которого зависит приложение, и каждая модель, которую она распространяет или скачивает — с адресом апстрима и лицензией.",
+  "acknowledgments-note": "Список формируется из lock-файлов репозитория и каталога моделей, поэтому он следует за кодом, а не за рукописной копией.",
+  "acknowledgments-upstream": "Исходный проект",
+  "acknowledgments-rust": "Проекты на Rust",
+  "acknowledgments-javascript": "Проекты на JavaScript",
+  "acknowledgments-python": "Проекты на Python",
+  "acknowledgments-models": "Модели",
+  "acknowledgments-load-failed": "Не удалось загрузить список благодарностей."
 }

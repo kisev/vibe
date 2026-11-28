@@ -1,4 +1,4 @@
-<!-- source: 6737f12a1fc7 -->
+<!-- source: 9c31096c83bd -->
 
 # Navegador de reuniones
 
@@ -26,9 +26,9 @@ La barra ofrece dirección, atrás, adelante, recargar, cerrar y **Abrir en el n
 
 El navegador integrado originalmente cargaba todo lo que pedía una página; la lista de hosts de reuniones solo decidía qué enlaces recibían la barra de grabación. Ahora es una verdadera frontera: solo los dominios permitidos y sus subdominios pueden cargarse por https, tanto para las páginas de nivel superior como para cada recurso que solicitan. Un recurso rechazado recibe una respuesta de error, así que la página trata el origen como no disponible en lugar de reintentar sin fin.
 
-La rigurosidad tiene un costo: una página que toma fuentes o scripts de un CDN se rompe hasta que ese CDN se permita. La lista de bloqueados es el remedio: hosts únicos, los más recientes primero, cada uno con una acción **Permitir** que agrega el dominio y recarga la página. La lista se dibuja dentro de la barra y la barra crece para encajar, porque un menú emergente dentro de un webview de 104 píxeles quedaría recortado por la página de abajo. La barra hace la misma oferta cuando rechaza una navegación. Windows aplica el bloqueo de recursos con `WebResourceRequested` de WebView2; Linux y macOS actualmente solo bloquean la navegación de nivel superior.
+La rigurosidad tiene un costo: una página que toma fuentes o scripts de un CDN se rompe hasta que ese CDN se permita. La lista de bloqueados es el remedio: hosts únicos, los más recientes primero, cada uno con una acción **Permitir** que agrega el dominio y recarga la página. La lista se dibuja dentro de la barra y la barra crece para encajar, porque un menú emergente dentro de un webview de 104 píxeles quedaría recortado por la página de abajo. La barra hace la misma oferta cuando rechaza una navegación. Cada motor aplica el bloqueo de recursos con su propio mecanismo: `WebResourceRequested` de WebView2 en Windows, un filtro de contenido compilado de WebKitGTK en Linux y una `WKContentRuleList` en macOS. Un motor cuyo filtro no puede instalarse reporta la brecha y retira `strict` durante esa ejecución, en lugar de degradarse en silencio a un bloqueo de solo navegación.
 
-El modo se almacena en caché en lugar de leerse por ventana, y el filtro de recursos se instala en ambos modos, así que cambiar entre `strict` y `trusted-site` llega a una página que ya está abierta en su siguiente solicitud en lugar de requerir reabrirla.
+El modo se almacena en caché en lugar de leerse por ventana, así que cambiar entre `strict` y `trusted-site` llega a una página que ya está abierta en su siguiente solicitud en lugar de requerir reabrirla: el controlador de Windows consulta la política almacenada en caché en cada solicitud y los motores compilados intercambian la lista de reglas cuando se guarda la política.
 
 ## Por qué la grabación sigue siendo manual
 

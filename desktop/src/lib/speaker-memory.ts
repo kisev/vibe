@@ -1,17 +1,5 @@
-import {
-	matchSpeaker,
-	type ConfidenceBand,
-	type Thresholds,
-	type CalibrationKnot,
-} from './speaker-matching'
-import {
-	addSample,
-	createProfile,
-	decodeEmbedding,
-	encodeEmbedding,
-	type SpeakerProfile,
-	type SpeakerProfilesFile,
-} from './speaker-profiles'
+import { matchSpeaker, type ConfidenceBand, type Thresholds, type CalibrationKnot } from './speaker-matching'
+import { addSample, createProfile, decodeEmbedding, encodeEmbedding, type SpeakerProfile, type SpeakerProfilesFile } from './speaker-profiles'
 
 /**
  * What voice memory remembers about one transcript's speaker, and the policy
@@ -87,7 +75,14 @@ export function applyNamingPolicy(input: NamingPolicyInput): NamingPolicyResult 
 			continue
 		}
 		if (nameSources[speaker] === 'user' || previous?.state === 'accepted') {
-			if (names[speaker]) memory[speaker] = { ...previous, confidence: previous?.confidence ?? 0, band: previous?.band ?? 0, state: previous?.state === 'accepted' ? 'accepted' : 'overridden', excerpt }
+			if (names[speaker])
+				memory[speaker] = {
+					...previous,
+					confidence: previous?.confidence ?? 0,
+					band: previous?.band ?? 0,
+					state: previous?.state === 'accepted' ? 'accepted' : 'overridden',
+					excerpt,
+				}
 			continue
 		}
 
@@ -122,6 +117,76 @@ export function applyNamingPolicy(input: NamingPolicyInput): NamingPolicyResult 
 		}
 	}
 	return { names, nameSources, memory }
+}
+
+/**
+ * The list is fully confirmed when every diarized row carries a user decision:
+ * an accepted proposal or a name the user typed, with nothing left
+ * undetermined, rejected or waiting for confirmation. An empty list is not
+ * confirmed — there is nothing to confirm and nothing to reset.
+ */
+export function speakerListConfirmed(speakers: readonly number[], memory?: SpeakerMemory, nameSources?: SpeakerNameSources): boolean {
+	if (speakers.length === 0) return false
+	return speakers.every((speaker) => {
+		switch (memory?.[speaker]?.state) {
+			case 'accepted':
+			case 'overridden':
+				return true
+			case 'undetermined':
+			case 'rejected':
+			case 'auto':
+			case 'confirm':
+				return false
+			default:
+				// No memory row: the only decision available is a name the user typed.
+				return nameSources?.[speaker] === 'user'
+		}
+	})
+}
+
+export interface ResetDeterminationInput {
+	embeddings: SpeakerEmbeddings
+	excerpts?: Record<number, string>
+	profiles: readonly SpeakerProfile[]
+	/** The state being reset, so speakers without embeddings keep their names. */
+	names?: Record<number, string>
+	nameSources?: SpeakerNameSources
+	memory?: SpeakerMemory
+	thresholds?: Partial<Thresholds>
+	calibration?: readonly CalibrationKnot[]
+	modelId?: string
+}
+
+/**
+ * Re-run the determination from the stored embeddings: the rows return to
+ * their proposal state against the *current* profiles, so renames, merges and
+ * deletions take effect. User decisions are cleared — that is what "reset"
+ * means — except for speakers the embeddings cannot speak for, whose names
+ * would otherwise be lost with nothing re-computed in their place. No audio
+ * is decoded, nothing leaves the device, and the profiles themselves are
+ * never modified.
+ */
+export function resetSpeakerDetermination(input: ResetDeterminationInput): NamingPolicyResult {
+	/** The rows the embeddings cannot re-run keep their name and state instead of losing them. */
+	const carried = <T>(state: Record<number, T> | undefined): Record<number, T> | undefined => {
+		if (!state) return undefined
+		const kept: Record<number, T> = {}
+		for (const speaker of Object.keys(state).map(Number)) {
+			if (!(speaker in input.embeddings)) kept[speaker] = state[speaker]
+		}
+		return kept
+	}
+	return applyNamingPolicy({
+		embeddings: input.embeddings,
+		excerpts: input.excerpts,
+		profiles: input.profiles,
+		names: carried(input.names),
+		nameSources: carried(input.nameSources),
+		memory: carried(input.memory),
+		thresholds: input.thresholds,
+		calibration: input.calibration,
+		modelId: input.modelId,
+	})
 }
 
 /** Confirm the proposed name; the profile link stays. */

@@ -24,6 +24,7 @@ import {
 	encodeEmbeddings,
 	rejectSpeaker,
 	rememberSpeaker,
+	resetSpeakerDetermination,
 	type NamingPolicyResult,
 	type SpeakerMemory,
 	type SpeakerNameSources,
@@ -33,6 +34,7 @@ import {
 import { loadProfiles, saveProfiles } from '~/lib/speaker-profiles'
 import { mergeSpeakerVoice } from '~/lib/speaker-merge'
 import {
+	isSaveTranscriptFailure,
 	notifyTranscriptsChanged,
 	renameTranscript,
 	saveTranscript,
@@ -194,6 +196,8 @@ export interface Job {
 	speakerEmbeddings?: StoredSpeakerEmbeddings
 	/** Excerpt WAV paths by speaker id; a pruned temp folder means "no excerpt". */
 	speakerExcerpts?: Record<number, string>
+	/** The save of this finished job was refused — shown in the queue row so it is not silent. */
+	saveError?: string
 	/** What auto-export did with this transcript, when it ran. */
 	exported?: AutoExportResult
 }
@@ -275,6 +279,8 @@ export interface TranscribeQueue {
 	rememberVoice: (jobId: string, speaker: number) => Promise<boolean>
 	/** Fold one diarized slot into another that matched the same profile. */
 	mergeVoices: (jobId: string, from: number, into: number) => Promise<void>
+	/** Re-run the speaker determination from the stored embeddings against the current profiles. */
+	resetSpeakers: (jobId: string) => Promise<void>
 	cancelCurrent: () => void
 	/** Cancel one named job from the in-progress list, running or waiting. */
 	cancelJob: (id: string) => void
@@ -567,7 +573,9 @@ export function useTranscribeQueue(): TranscribeQueue {
 
 	/**
 	 * Auto-save a finished job into the transcripts store. Fire-and-forget on purpose: persistence
-	 * must never delay or break the queue, so failures only surface in the console.
+	 * must never delay or break the queue. A save that was *refused* — a diarized record whose
+	 * media copy could not be written — is the one failure that is not silent: the job keeps its
+	 * transcript in the session and its row says the save failed.
 	 */
 	const persist = useCallback(
 		(job: Job, segments: Segment[]) => {
@@ -576,6 +584,13 @@ export function useTranscribeQueue(): TranscribeQueue {
 			// Saving finished transcripts is optional for new projects, but a re-run of an existing
 			// meeting is an explicit request: its result always lands as another variant.
 			if (!job.meeting && !current.saveTranscripts) return
+
+			/** A refused save stays visible: the row keeps the transcript and names the failure. */
+			const reportRefusal = () => {
+				patch(job.id, { saveError: m.mediaCopySaveFailed() })
+				toast.error(m.mediaCopySaveFailed(), { description: m.mediaCopySaveFailedDescription(), position: 'bottom-center' })
+			}
+
 			const latest = jobsRef.current.find((candidate) => candidate.id === job.id) ?? job
 			const runLanguage = job.runLanguage ?? current.modelOptions.lang
 			const runModelPath = job.runModelPath ?? current.modelPath
@@ -660,6 +675,10 @@ export function useTranscribeQueue(): TranscribeQueue {
 				...speakerState,
 			}).then((saved) => {
 				if (!saved) return
+				if (isSaveTranscriptFailure(saved)) {
+					reportRefusal()
+					return
+				}
 				// Vibe-owned staging media may be gone now; switch playback to the durable project copy
 				// immediately, before any slower title reconciliation.
 				patch(job.id, { savedPath: saved.recordPath, path: saved.mediaPath, activeVariantId: saved.variantId, runLanguage, runModelPath })
@@ -1538,6 +1557,36 @@ export function useTranscribeQueue(): TranscribeQueue {
 		[patch],
 	)
 
+	/**
+	 * Reset a confirmed speaker list: the stored embeddings go through the matching and
+	 * calibration path against the current profiles, locally — no re-transcription, no server
+	 * round-trip, no audio decoding — and the rows return to their proposal state. A record
+	 * without embeddings cannot re-run; the panel says so instead of calling this.
+	 */
+	const resetSpeakers = useCallback(
+		async (jobId: string) => {
+			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
+			const stored = job?.speakerEmbeddings
+			if (!job || !stored || Object.keys(stored).length === 0) return
+			const embeddings = decodeEmbeddings(stored)
+			if (Object.keys(embeddings).length === 0) return
+			const preference = preferenceRef.current
+			const profiles = await loadProfiles()
+			const policy = resetSpeakerDetermination({
+				embeddings,
+				excerpts: job.speakerExcerpts,
+				profiles: profiles.profiles,
+				names: job.speakerNames,
+				nameSources: job.speakerNameSources,
+				memory: job.speakerMemory,
+				thresholds: { autoNameAt: preference.autoNameAt, askAt: preference.askAt },
+				modelId: preference.embeddingModelId,
+			})
+			commitPolicy(jobId, policy)
+		},
+		[commitPolicy],
+	)
+
 	const cancelCurrent = useCallback(() => {
 		if (!activeIdRef.current) return
 		abortCurrentRef.current = true
@@ -1608,6 +1657,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 		chooseSpeakerProfileFor,
 		rememberVoice,
 		mergeVoices,
+		resetSpeakers,
 		cancelCurrent,
 		cancelJob,
 		cancelAll,

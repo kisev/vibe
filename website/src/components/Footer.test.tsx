@@ -52,4 +52,12 @@ describe('footer', () => {
 		expect(within(footer).getByRole('link', { name: m.contact() }).getAttribute('href')).toBe('https://github.com/kisev/vibe/issues')
 		expect(within(footer).getByRole('button', { name: m['privacy-policy']() })).toBeTruthy()
 	})
+
+	it('links the brief credit to the full acknowledgments page', () => {
+		renderFooter()
+
+		const footer = screen.getByRole('contentinfo')
+		const link = within(footer).getByRole('link', { name: m.acknowledgments() })
+		expect(link.getAttribute('href')).toBe('/acknowledgments')
+	})
 })

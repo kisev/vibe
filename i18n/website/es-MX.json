@@ -142,5 +142,15 @@
   "creditBy": "project by",
   "creditThanks": "Thank you for the original work.",
   "creditAuthor": "@thewh1teagle",
-  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work."
+  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work.",
+  "acknowledgments": "Agradecimientos",
+  "acknowledgments-eyebrow": "Créditos",
+  "acknowledgments-description": "Todo lo que sostiene esta compilación: el proyecto original que continúa, cada proyecto del que depende la aplicación y cada modelo que distribuye o descarga — cada uno con su dirección de origen y su licencia.",
+  "acknowledgments-note": "La lista se genera a partir de los lockfiles del repositorio y del catálogo de modelos, así que sigue al código en lugar de a una copia mantenida a mano.",
+  "acknowledgments-upstream": "El proyecto original",
+  "acknowledgments-rust": "Proyectos de Rust",
+  "acknowledgments-javascript": "Proyectos de JavaScript",
+  "acknowledgments-python": "Proyectos de Python",
+  "acknowledgments-models": "Modelos",
+  "acknowledgments-load-failed": "No se pudieron cargar los agradecimientos."
 }

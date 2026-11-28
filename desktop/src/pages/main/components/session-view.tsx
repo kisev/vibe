@@ -60,15 +60,7 @@ export default function SessionView() {
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 				<BatchBanner />
 				<MeetingVariantsBar job={selected} onCompare={() => setComparing(true)} />
-				<TranscriptToolbar
-					job={selected}
-					query={query}
-					setQuery={setQuery}
-					options={options}
-					tab={tab}
-					setTab={setTab}
-					onOpenSpeakers={openSpeakers}
-				/>
+				<TranscriptToolbar job={selected} query={query} setQuery={setQuery} options={options} tab={tab} setTab={setTab} onOpenSpeakers={openSpeakers} />
 				<div className="min-h-0 flex-1">
 					{selected && <TranscriptView job={selected} query={query} options={options} tab={tab} onOpenSpeakers={openSpeakers} />}
 				</div>
@@ -80,9 +72,15 @@ export default function SessionView() {
 					onOpenChange={setSpeakersOpen}
 					speakers={speakers}
 					speakerNames={selected.speakerNames}
+					speakerNameSources={selected.speakerNameSources}
 					memory={selected.speakerMemory}
 					profiles={profiles}
 					editable={editable}
+					segments={selected.segments}
+					mediaPath={selected.path}
+					hydrated={selected.hydrated === true}
+					canReset={Boolean(selected.speakerEmbeddings && Object.keys(selected.speakerEmbeddings).length > 0)}
+					onReset={() => void queue.resetSpeakers(selected.id)}
 					onAccept={(speaker) => queue.acceptSpeakerMatch(selected.id, speaker)}
 					onReject={(speaker) => queue.rejectSpeakerMatch(selected.id, speaker)}
 					onRename={(speaker, name) => queue.setSpeakerName(selected.id, speaker, name)}

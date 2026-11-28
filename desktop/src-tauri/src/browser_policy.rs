@@ -22,10 +22,25 @@ pub const BLOCKED_HOSTS_EVENT: &str = "browser-blocked-hosts";
 /// Emitted with the new mode whenever the policy is saved, so an already-open chrome updates.
 pub const POLICY_CHANGED_EVENT: &str = "browser-policy";
 
-/// Whether this platform can enforce `strict` mode's resource filtering. Only the Windows
-/// WebView2 backend exposes a per-request hook; on macOS and Linux both modes are the same
-/// navigation gate, so Settings must not offer `strict` there as if it filtered resources.
-pub const RESOURCE_FILTER_SUPPORTED: bool = cfg!(windows);
+/// Set when an engine's resource filter could not be installed: `strict` stops being offered
+/// (see [`resource_filter_supported`]) until the run restarts, and the reason was logged — the
+/// gap is always reported, never a silent degrade to navigation-only blocking.
+static RESOURCE_FILTER_UNAVAILABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Withdraw the strict resource filter: an engine that could not install its filter reports the
+/// gap here, so Settings stops offering `strict` as if it filtered resources on this run.
+pub fn note_resource_filter_unavailable(reason: &str) {
+    tracing::warn!("strict resource filtering is unavailable on this run: {reason}");
+    RESOURCE_FILTER_UNAVAILABLE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether `strict` mode's resource filtering is enforced on this platform. Every engine ships
+/// a filter — WebView2 interception on Windows, a WebKitGTK content filter on Linux, a
+/// `WKContentRuleList` on macOS — so `strict` is offered and enforced everywhere; only a filter
+/// that failed to install withdraws it (see [`note_resource_filter_unavailable`]).
+pub fn resource_filter_supported() -> bool {
+    !RESOURCE_FILTER_UNAVAILABLE.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// How far the allowlist reaches. `strict` checks every origin; `trusted-site` lets an allowed
 /// page load its resources from anywhere but never relaxes the navigation gate.
@@ -60,15 +75,74 @@ impl Policy {
         should_block(url, allowed, false)
     }
 
-    /// Only `strict` blocks resources; `trusted-site` leaves them to the engine. Only Windows
-    /// enforces this at all (see [`RESOURCE_FILTER_SUPPORTED`]).
-    #[cfg_attr(not(windows), allow(dead_code))]
+    /// Only `strict` blocks resources; `trusted-site` leaves them to the engine.
     pub fn blocks_resource(self, url: &str, allowed: &[String]) -> bool {
         match self {
             Self::Strict => should_block(url, allowed, true),
             Self::TrustedSite => false,
         }
     }
+}
+
+/// The WebKit content-blocker rule set that enforces `strict` on the engines without a
+/// per-request hook: WebKitGTK compiles it into a user content filter, macOS into a
+/// `WKContentRuleList`. It is the JSON form of `should_block(url, allowed, /* resource */
+/// true)`: the catch-all block comes first and the exempt rules after it, because an
+/// `ignore-previous-rules` action undoes every rule above it in the list — a URL an exempt
+/// rule matches keeps loading, everything else is refused.
+///
+/// The triggers are written in the restricted dialect WebKit's content-extension compiler
+/// accepts: no alternation, no non-capturing groups, no bounded repetition, and no pattern
+/// that can only match the empty string. The forms used here are the ones WebKit itself
+/// generates for domain conditions — `([^/]*\\.)` for subdomains, `[:/]` after the host — plus
+/// one rule per scheme where a disjunction would be the natural spelling.
+pub fn strict_filter_json(allowed: &[String]) -> String {
+    let mut rules: Vec<serde_json::Value> = Vec::new();
+    // Everything — every scheme, every host — is blocked first, exactly as `should_block`
+    // refuses whatever is not explicitly let through. Every URL contains a lowercase letter
+    // (its parsed scheme), and a bare `.*` is rejected by the compiler as a pattern that
+    // matches everything, so the class is the catch-all.
+    rules.push(serde_json::json!({"trigger": {"url-filter": "[a-z]"}, "action": {"type": "block"}}));
+    // Engine-internal documents pass as subresources; a top-level data:/blob: navigation is
+    // refused by the navigation gate, not by the filter.
+    for scheme in ["data", "blob", "about"] {
+        rules.push(exempt_rule(format!("^{scheme}:")));
+    }
+    for host in allowed {
+        // One rule per scheme: the dialect has no alternation. The host matches itself and any
+        // dot-separated subdomain, and `[:/]` covers the path separator or a port after it.
+        // A URL with userinfo before the host is not exempted (the pattern requires the host
+        // right after the scheme or a subdomain dot); that is more refusal than the policy
+        // asks for, which is the safe direction.
+        for scheme in ["https", "wss"] {
+            rules.push(exempt_rule(format!(
+                "^{scheme}://([^/]*\\.)*{}[:/]",
+                escape_host_pattern(host)
+            )));
+        }
+    }
+    serde_json::to_string(&rules).expect("the rule set is plain JSON")
+}
+
+/// One `ignore-previous-rules` rule with the given trigger.
+fn exempt_rule(url_filter: String) -> serde_json::Value {
+    serde_json::json!({"trigger": {"url-filter": url_filter}, "action": {"type": "ignore-previous-rules"}})
+}
+
+/// Escape an already-normalized host for the trigger dialect: everything but hostname
+/// characters is backslash-escaped, so a literal dot or an IPv6 bracket cannot change what the
+/// pattern matches.
+fn escape_host_pattern(host: &str) -> String {
+    let mut escaped = String::with_capacity(host.len() * 2);
+    for character in host.chars() {
+        if character.is_ascii_alphanumeric() || character == '-' {
+            escaped.push(character);
+        } else {
+            escaped.push('\\');
+            escaped.push(character);
+        }
+    }
+    escaped
 }
 
 /// Last saved allowlist, so the resource-request hot path never touches the store.
@@ -248,7 +322,7 @@ pub fn seed_policy(app: &AppHandle) -> Policy {
 
 /// Whether the cached policy refuses this resource request. Reads no store, so it is safe on
 /// the request hot path and follows a Settings change without reopening the page.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn blocks_resource(url: &str, allowed: &[String]) -> bool {
     cached_policy().blocks_resource(url, allowed)
 }
@@ -527,5 +601,93 @@ mod tests {
         assert!(parse_stored_policy(Some(serde_json::json!(""))).is_err());
         assert!(parse_stored_policy(Some(serde_json::json!(true))).is_err());
         assert!(Policy::parse("nonsense").is_err());
+    }
+
+    #[test]
+    fn strict_filter_json_is_the_allowlist_in_content_blocker_form() {
+        // The exact document: the internal-scheme exemptions, two exempt rules per allowed host
+        // (one per scheme — the dialect has no alternation), and the trailing catch-all. Any
+        // change here changes what the engines compile.
+        // The block comes first; the exemptions after it, because an `ignore-previous-rules`
+        // action only undoes the rules above it in the list.
+        let expected = serde_json::json!([
+            {"trigger": {"url-filter": "[a-z]"}, "action": {"type": "block"}},
+            {"trigger": {"url-filter": "^data:"}, "action": {"type": "ignore-previous-rules"}},
+            {"trigger": {"url-filter": "^blob:"}, "action": {"type": "ignore-previous-rules"}},
+            {"trigger": {"url-filter": "^about:"}, "action": {"type": "ignore-previous-rules"}},
+            {"trigger": {"url-filter": "^https://([^/]*\\.)*example\\.com[:/]"}, "action": {"type": "ignore-previous-rules"}},
+            {"trigger": {"url-filter": "^wss://([^/]*\\.)*example\\.com[:/]"}, "action": {"type": "ignore-previous-rules"}},
+        ]);
+        let actual: serde_json::Value =
+            serde_json::from_str(&strict_filter_json(&hosts(&["example.com"]))).expect("the filter is valid JSON");
+        assert_eq!(actual, expected);
+        // An empty allowlist is the three scheme exemptions and one catch-all: strict blocks
+        // every resource.
+        let empty: serde_json::Value = serde_json::from_str(&strict_filter_json(&[])).unwrap();
+        assert_eq!(empty.as_array().map(Vec::len), Some(4));
+        // Two hosts, four exempt rules, in the stored order.
+        let two: serde_json::Value = serde_json::from_str(&strict_filter_json(&hosts(&["a.example", "b.example"]))).unwrap();
+        let filters: Vec<&str> = two
+            .as_array()
+            .expect("the rule set is an array")
+            .iter()
+            .filter_map(|rule| rule["trigger"]["url-filter"].as_str())
+            .collect();
+        assert_eq!(filters.len(), 8);
+        assert!(filters.contains(&"^https://([^/]*\\.)*a\\.example[:/]"));
+        assert!(filters.contains(&"^wss://([^/]*\\.)*b\\.example[:/]"));
+    }
+
+    #[test]
+    fn the_filter_json_mirrors_the_resource_decision() {
+        // The exempt triggers must let through exactly what `should_block(url, allowed, true)`
+        // lets through, so the compiled engines refuse what the Windows handler refuses. The
+        // engine matches the URL the parser produced, so the test re-parses each URL first.
+        let allowed = hosts(&["example.com"]);
+        let rules: Vec<serde_json::Value> =
+            serde_json::from_str(&strict_filter_json(&allowed)).expect("the filter is valid JSON");
+        let exempt: Vec<regex::Regex> = rules
+            .iter()
+            .filter(|rule| rule["action"]["type"] == "ignore-previous-rules")
+            .filter_map(|rule| rule["trigger"]["url-filter"].as_str())
+            .map(|pattern| regex::Regex::new(pattern).expect("the trigger is a valid regex"))
+            .collect();
+        let catch_all: Vec<&str> = rules
+            .iter()
+            .filter(|rule| rule["action"]["type"] == "block")
+            .filter_map(|rule| rule["trigger"]["url-filter"].as_str())
+            .collect();
+        assert_eq!(catch_all, vec!["[a-z]"]);
+        let urls = [
+            "https://example.com/room/1",
+            "https://example.com",
+            "https://meet.example.com:8443/room",
+            "wss://meet.example.com/socket",
+            "data:text/plain,hi",
+            "blob:https://example.com/abc",
+            "about:blank",
+            "http://example.com/app.js",
+            "ws://meet.example.com/socket",
+            "https://notexample.com/x",
+            "https://example.com.evil.test/x",
+            "https://evil-example.com/x",
+            "https://cdn.other.test/app.js",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "zoommtg://zoom.us/join?confno=1",
+            "not a url",
+        ];
+        for raw in urls {
+            let normalized = Url::parse(raw)
+                .ok()
+                .map(|parsed| parsed.to_string())
+                .unwrap_or_else(|| raw.to_string());
+            let blocked = !exempt.iter().any(|pattern| pattern.is_match(&normalized));
+            assert_eq!(
+                blocked,
+                should_block(raw, &allowed, true),
+                "{raw:?}: the filter and the decision function disagree"
+            );
+        }
     }
 }

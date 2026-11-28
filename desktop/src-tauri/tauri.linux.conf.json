@@ -3,7 +3,11 @@
   "bundle": {
     "linux": {
       "deb": {
-        "depends": ["ffmpeg", "libxdo-dev"]
+        "depends": ["ffmpeg", "libxdo-dev"],
+        "postRemoveScript": "deb-postrm.sh"
+      },
+      "rpm": {
+        "postRemoveScript": "rpm-postun.sh"
       }
     }
   }

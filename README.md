@@ -28,6 +28,8 @@
 
 Vibe is a fork of the original [Vibe](https://github.com/thewh1teagle/vibe) by [@thewh1teagle](https://github.com/thewh1teagle). The engine, the app and the community this project builds on are that author's work — thank you. This fork continues it with its own changes and is not affiliated with or endorsed by the original author.
 
+Everything this build stands on — every dependency and every model it distributes or downloads, each with its upstream address and license — is listed in the [acknowledgments](https://kisev.github.io/vibe/acknowledgments) on the website.
+
 ## Screenshots
 
 <p align="center">

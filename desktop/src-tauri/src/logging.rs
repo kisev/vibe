@@ -11,18 +11,16 @@ use crate::config;
 
 pub fn get_log_path(app: &AppHandle) -> Result<PathBuf> {
     let config_path = app.path().app_config_dir()?;
-
-    let current_datetime = Local::now();
-    let formatted_datetime = current_datetime.format("%Y-%m-%d").to_string();
-    let log_filename = format!(
-        "{}_{}{}",
-        config::LOG_FILENAME_PREFIX,
-        formatted_datetime,
-        config::LOG_FILENAME_SUFFIX
-    );
+    let log_filename = log_filename(&Local::now().format("%Y-%m-%d").to_string());
     let log_path = config_path.join(log_filename);
 
     Ok(log_path)
+}
+
+/// The log file's name for one day, kept next to the prefix and suffix so a
+/// second consumer (the clean-install enumeration) cannot drift from it.
+pub fn log_filename(day: &str) -> String {
+    format!("{}_{}{}", config::LOG_FILENAME_PREFIX, day, config::LOG_FILENAME_SUFFIX)
 }
 
 pub fn setup_logging(app: &AppHandle, _store: Arc<Store<Wry>>) -> Result<()> {

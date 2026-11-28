@@ -30,7 +30,11 @@ export default function Footer({ onOpenPrivacyPolicy }: FooterProps) {
 					<p className="max-w-[36ch] text-start text-xs text-muted-foreground">
 						{m.creditUpstream({ project: 'Vibe', author: m.creditAuthor() })}
 					</p>
+					{/* The brief credit's links: the full acknowledgments, then the original project and its author. */}
 					<div className="flex items-center gap-3 text-xs">
+						<Link to="/acknowledgments" className="underline hover:text-foreground">
+							{m.acknowledgments()}
+						</Link>
 						<a className="underline hover:text-foreground" href={upstreamRepoURL} target="_blank" rel="noreferrer">
 							Vibe
 						</a>

@@ -26,6 +26,8 @@ function statusLabel(job: Job) {
 		case 'running':
 			return `${Math.round(job.progress)}%`
 		case 'done': {
+			// A refused save outranks the trivia: the transcript is here but nothing was persisted.
+			if (job.saveError) return job.saveError
 			const took = job.seconds != null ? m.transcribeTook({ total: String(job.seconds) }) : m.transcribed()
 			const exported = job.exported
 			if (!exported) return took
@@ -103,7 +105,11 @@ export default function FileQueue() {
 								)}
 							</div>
 
-							<p className={cn('mt-1 ps-6 truncate text-[11px]', job.status === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
+							<p
+								className={cn(
+									'mt-1 ps-6 truncate text-[11px]',
+									job.status === 'error' || job.saveError ? 'text-destructive' : 'text-muted-foreground',
+								)}>
 								{statusLabel(job)}
 							</p>
 

@@ -142,5 +142,15 @@
   "creditBy": "project by",
   "creditThanks": "Thank you for the original work.",
   "creditAuthor": "@thewh1teagle",
-  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work."
+  "creditUpstream": "Vibe is based on the original {project} project by {author}. Thank you for the original work.",
+  "acknowledgments": "Poděkování",
+  "acknowledgments-eyebrow": "Zásluhy",
+  "acknowledgments-description": "Vše, na čem toto sestavení stojí: původní projekt, ze kterého vychází, každý projekt, na kterém aplikace závisí, a každý model, který šíří nebo stahuje — každý se svou upstream adresou a licencí.",
+  "acknowledgments-note": "Seznam se generuje z lockfiles repozitáře a z katalogu modelů, takže sleduje kód, nikoli ručně udržovanou kopii.",
+  "acknowledgments-upstream": "Původní projekt",
+  "acknowledgments-rust": "Projekty v Rustu",
+  "acknowledgments-javascript": "Projekty v JavaScriptu",
+  "acknowledgments-python": "Projekty v Pythonu",
+  "acknowledgments-models": "Modely",
+  "acknowledgments-load-failed": "Poděkování se nepodařilo načíst."
 }

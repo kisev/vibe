@@ -13,6 +13,14 @@ task docs:models:check    # fail when the generated page is stale
 
 The model catalog itself is refreshed and checked with `task sync:catalog` and `task sync:catalog:check`.
 
+The acknowledgments data is generated the same way, but locally and committed — the deploy job has no Rust toolchain, so crate licenses cannot be resolved at build time. After any dependency or catalog change, regenerate it before the website suite will pass:
+
+```console
+uv run scripts/acknowledgments.py   # rewrite website/public/acknowledgments.json
+```
+
+The website test re-derives the expected set from the same locks and catalogs, so a stale file fails `task website:test` the way a stale models page fails `docs:models:check`.
+
 ## Read the site and its development channel
 
 The Pages deploy at <https://kisev.github.io> publishes one build from `main` at `/vibe/`, with path routing (`/vibe/roadmap`). The header carries every section — features, docs, changelog, roadmap and development — and collapses them into a menu at phone width. The footer holds only the licence, the repository, contact and the privacy policy; it repeats none of the section links.

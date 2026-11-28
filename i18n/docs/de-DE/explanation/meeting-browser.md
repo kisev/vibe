@@ -1,4 +1,4 @@
-<!-- source: 6737f12a1fc7 -->
+<!-- source: 9c31096c83bd -->
 
 # Besprechungsbrowser
 
@@ -26,9 +26,9 @@ Die Leiste bietet Adresse, Zurück, Vorwärts, Neu laden, Schließen und **Im Sy
 
 Der eingebettete Browser lud ursprünglich, was auch immer eine Seite anforderte; die Besprechungs-Host-Liste entschied nur, welche Links die Aufnahmeleiste erhielten. Jetzt ist er eine echte Grenze: Nur erlaubte Domains und ihre Subdomains dürfen über https geladen werden, sowohl für Top-Level-Seiten als auch für jede Ressource, die sie anfordern. Eine abgelehnte Ressource erhält eine Fehlerantwort, damit die Seite diesen Ursprung als nicht verfügbar behandelt, statt endlos erneut zu versuchen.
 
-Strenge hat einen Preis: Eine Seite, die Schriftarten oder Skripte von einem CDN lädt, bricht, bis dieses CDN zugelassen ist. Die Liste der blockierten Hosts ist das Gegenmittel — eindeutige Hosts, neueste zuerst, jeweils mit einer Aktion **Zulassen**, die die Domain hinzufügt und die Seite neu lädt. Die Liste wird innerhalb der Leiste gezeichnet, und die Leiste wächst, um sie aufzunehmen, weil ein Popup in einer 104-Pixel-Webview von der Seite darunter abgeschnitten würde. Die Leiste macht dasselbe Angebot, wenn sie eine Navigation ablehnt. Windows erzwingt das Blockieren von Ressourcen mit `WebResourceRequested` von WebView2; Linux und macOS blockieren derzeit nur die Top-Level-Navigation.
+Strenge hat einen Preis: Eine Seite, die Schriftarten oder Skripte von einem CDN lädt, bricht, bis dieses CDN zugelassen ist. Die Liste der blockierten Hosts ist das Gegenmittel — eindeutige Hosts, neueste zuerst, jeweils mit einer Aktion **Zulassen**, die die Domain hinzufügt und die Seite neu lädt. Die Liste wird innerhalb der Leiste gezeichnet, und die Leiste wächst, um sie aufzunehmen, weil ein Popup in einer 104-Pixel-Webview von der Seite darunter abgeschnitten würde. Die Leiste macht dasselbe Angebot, wenn sie eine Navigation ablehnt. Jede Engine erzwingt das Blockieren von Ressourcen mit ihrem eigenen Mechanismus: `WebResourceRequested` von WebView2 unter Windows, ein kompilierter WebKitGTK-Inhaltsfilter unter Linux und eine `WKContentRuleList` unter macOS. Eine Engine, deren Filter sich nicht installieren lässt, meldet die Lücke und zieht `strict` für diesen Lauf zurück, statt still auf reine Navigationsblockierung zurückzufallen.
 
-Der Modus wird zwischengespeichert und nicht pro Fenster gelesen, und der Ressourcenfilter wird in beiden Modi installiert, sodass ein Wechsel zwischen `strict` und `trusted-site` eine bereits geöffnete Seite bei ihrer nächsten Anfrage erreicht, statt ein erneutes Öffnen zu verlangen.
+Der Modus wird zwischengespeichert und nicht pro Fenster gelesen, sodass ein Wechsel zwischen `strict` und `trusted-site` eine bereits geöffnete Seite bei ihrer nächsten Anfrage erreicht, statt ein erneutes Öffnen zu verlangen: Der Windows-Handler fragt die zwischengespeicherte Richtlinie pro Anfrage ab, und die kompilierten Engines tauschen die Regelliste aus, wenn die Richtlinie gespeichert wird.
 
 ## Warum die Aufnahme manuell bleibt
 

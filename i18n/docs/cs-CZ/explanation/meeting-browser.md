@@ -1,4 +1,4 @@
-<!-- source: 6737f12a1fc7 -->
+<!-- source: 9c31096c83bd -->
 
 # Prohlížeč schůzek
 
@@ -26,9 +26,9 @@ Lišta nabízí adresu, zpět, vpřed, obnovení, zavření a **Otevřít v syst
 
 Vestavěný prohlížeč původně načítal, co stránka požadovala; seznam hostitelů schůzek jen rozhodoval, které odkazy dostanou lištu nahrávání. Nyní je to skutečná hranice: přes https se mohou načíst jen povolené domény a jejich subdomény, a to jak pro stránky nejvyšší úrovně, tak pro každý prostředek, který požadují. Odmítnutý prostředek dostane chybovou odpověď, takže stránka považuje tento zdroj za nedostupný, místo aby to zkoušela donekonečna.
 
-Striktnost má svou cenu: stránka tahající písma nebo skripty z CDN se rozbije, dokud tato CDN není povolena. Řešením je seznam blokovaných — jedineční hostitelé, nejnovější první, každý s akcí **Povolit**, která přidá doménu a znovu načte stránku. Seznam se vykresluje uvnitř lišty a lišta roste, aby se do něj vešla, protože vyskakovací okno ve webview o velikosti 104 pixelů by stránka pod ním ořízla. Stejnou nabídku lišta zobrazí, když odmítne navigaci. Windows vynucuje blokování prostředků pomocí `WebResourceRequested` WebView2; Linux a macOS zatím blokují jen navigaci nejvyšší úrovně.
+Striktnost má svou cenu: stránka tahající písma nebo skripty z CDN se rozbije, dokud tato CDN není povolena. Řešením je seznam blokovaných — jedineční hostitelé, nejnovější první, každý s akcí **Povolit**, která přidá doménu a znovu načte stránku. Seznam se vykresluje uvnitř lišty a lišta roste, aby se do něj vešla, protože vyskakovací okno ve webview o velikosti 104 pixelů by stránka pod ním ořízla. Stejnou nabídku lišta zobrazí, když odmítne navigaci. Každé jádro vynucuje blokování prostředků vlastním mechanismem: `WebResourceRequested` WebView2 ve Windows, kompilovaný filtr obsahu WebKitGTK v Linuxu a `WKContentRuleList` v macOS. Jádro, jehož filtr nelze nainstalovat, nahlásí mezeru a pro dané spuštění odvolá `strict`, místo aby se tiše zhoršilo na blokování pouze navigace.
 
-Režim se ukládá do mezipaměti, místo aby se četl pro každé okno, a filtr prostředků je nainstalovaný v obou režimech, takže přepnutí mezi `strict` a `trusted-site` se do již otevřené stránky promítne při jejím dalším požadavku, aniž by bylo nutné ji znovu otevírat.
+Režim se ukládá do mezipaměti, místo aby se četl pro každé okno, takže přepnutí mezi `strict` a `trusted-site` se do již otevřené stránky promítne při jejím dalším požadavku, aniž by bylo nutné ji znovu otevírat: obslužná rutina ve Windows se při každém požadavku ptá na zásady v mezipaměti a kompilovaná jádra vymění seznam pravidel, když se zásady uloží.
 
 ## Proč nahrávání zůstává ruční
 

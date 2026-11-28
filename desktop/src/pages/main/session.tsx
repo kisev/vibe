@@ -11,7 +11,14 @@ import { pathToNamedPath } from '~/lib/fs'
 import { cleanupPartialDownloads, listInstalledModels, type InstalledModel } from '~/lib/model'
 import { autoProjectName } from '~/lib/project-name'
 import { ensureMeeting, attachMeetingVideo } from '~/lib/meeting-store'
-import { notifyTranscriptsChanged, readTranscript, saveTranscript, TRANSCRIPT_VERSION, type TranscriptRecord } from '~/lib/transcripts-store'
+import {
+	notifyTranscriptsChanged,
+	isSaveTranscriptFailure,
+	readTranscript,
+	saveTranscript,
+	TRANSCRIPT_VERSION,
+	type TranscriptRecord,
+} from '~/lib/transcripts-store'
 import type { NamedPath, ProjectSource } from '~/lib/types'
 import { useConfirmExit } from '~/lib/use-confirm-exit'
 import { RECORDING_STATE_EVENT, VIDEO_RECORDING_STATE_EVENT, type RecordingStatePayload, type VideoRecordingState } from '~/lib/meeting-browser'
@@ -371,7 +378,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				modelPath: current.modelPath,
 				createdAt,
 			})
-			if (!saved) {
+			// An empty recording has no speakers, so a refusal cannot happen here; the guard only
+			// keeps the save's answer narrowed for the paths below.
+			if (!saved || isSaveTranscriptFailure(saved)) {
 				const message = `Failed to save recording project; the recording remains at ${payload.path}`
 				console.error(message)
 				toast.error(m.error(), { description: message, position: 'bottom-center' })

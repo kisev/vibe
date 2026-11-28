@@ -1,4 +1,4 @@
-<!-- source: 52048910e2bb -->
+<!-- source: c290420a1e5b -->
 
 # Prohlížeč schůzek
 
@@ -29,7 +29,7 @@ Okno obsahuje dvě podřízená webview: lištu vlastněnou aplikací, která m�
 
 Vestavěný prohlížeč je seznam povolených domén. Načíst se mohou jen hostitelé v `browser.allowedHosts` (upravuje se v **Nastavení → Nahrávání → Povolené domény**) a hostitel přes https pokrývá i své subdomény; URL `http` se nikdy nenačte. Neexistují žádné přednastavené výchozí hodnoty: seznam začíná prázdný a dřívější hodnota `meeting.browserHosts` se do něj při spuštění jednou přenese.
 
-Každá navigace nejvyšší úrovně a každý požadavek na prostředek z neuvedeného původu se odmítne a původ se jednou zaznamená v části **Blokováno**, nejnovější první. Povolení blokovaného hostitele jej přidá do seznamu, odebere z části **Blokováno** a znovu načte otevřené stránky. Windows vynucuje blokování prostředků pomocí `WebResourceRequested` WebView2; Linux a macOS zatím vynucují jen navigaci nejvyšší úrovně. Filtr je nainstalovaný v obou režimech a ptá se na uložené zásady v mezipaměti, takže o každém požadavku rozhoduje režim, nikoli stáří okna.
+Každá navigace nejvyšší úrovně a každý požadavek na prostředek z neuvedeného původu se odmítne a původ se jednou zaznamená v části **Blokováno**, nejnovější první. Povolení blokovaného hostitele jej přidá do seznamu, odebere z části **Blokováno** a znovu načte otevřené stránky. Každé jádro vynucuje prostředkovou část vlastním mechanismem – `WebResourceRequested` WebView2 ve Windows, kompilovaný filtr obsahu WebKitGTK v Linuxu, `WKContentRuleList` v macOS – a jádro, jehož filtr nelze nainstalovat, nahlásí mezeru a pro dané spuštění odvolá `strict`. Obslužná rutina ve Windows se při každém požadavku ptá na zásady v mezipaměti a kompilovaná jádra vymění svůj seznam pravidel, když se zásady uloží, takže o každém požadavku rozhoduje režim, nikoli stáří okna.
 
 Dva režimy rozhodují, jak daleko to sahá, pod `browser.policy` (**Nastavení → Nahrávání → Zásady blokování**). `strict` je výchozí: každý původ, ať jde o navigaci nebo prostředek, musí být v seznamu. `trusted-site` umožní stránce otevřené na povoleném hostiteli načítat prostředky odkudkoli – hodí se, když web stahuje skripty a písma z CDN – zatímco odkazy na jiné domény se stále odmítají. Navigace je omezena v obou režimech; neexistuje režim, který by seznam povolených domén opustil. Režim se ukládá do mezipaměti při spuštění a nahrazuje se, když jej nastavení uloží, takže změna se projeví u již otevřeného okna při jeho dalším požadavku – bez zavření a opětovného otevření. Když striktní režim něco zablokoval, jedno tlačítko v liště lištu zvětší, aby zobrazilo blokované hostitele, a umožní povolit kterýkoli z nich na místě, bez návštěvy nastavení. Seznam je součástí webview lišty, nikoli vyskakovací okno: stránka se pod ním zmenší, takže se žádná položka nikdy neořízne.
 

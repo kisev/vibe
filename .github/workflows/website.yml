@@ -21,6 +21,7 @@ on:
             - "openspec/changes/**"
             - "scripts/roadmap.py"
             - "scripts/dev_manifest.py"
+            - "scripts/acknowledgments.py"
             - "scripts/website_build.sh"
             - "scripts/website_links.py"
             # The phone job runs these two from the main tree.

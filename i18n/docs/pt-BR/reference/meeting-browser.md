@@ -1,4 +1,4 @@
-<!-- source: 52048910e2bb -->
+<!-- source: c290420a1e5b -->
 
 # Navegador de reuniões
 
@@ -29,7 +29,7 @@ A janela contém dois webviews filhos: a barra de propriedade do app, que tem as
 
 O navegador incorporado é uma lista de permitidos. Só podem carregar os hosts em `browser.allowedHosts` (editados em **Configurações → Gravação → Domínios permitidos**), e um host cobre seus subdomínios via https; uma URL `http` nunca carrega. Não há padrões iniciais: a lista começa vazia e o valor anterior de `meeting.browserHosts` é migrado para ela uma única vez na inicialização.
 
-Toda navegação de nível superior e toda solicitação de recurso de uma origem não listada é recusada, e a origem é registrada uma vez em **Bloqueados**, mais recentes primeiro. Permitir um host bloqueado o adiciona à lista, o remove de **Bloqueados** e recarrega as páginas abertas. O Windows aplica o bloqueio de recursos com o `WebResourceRequested` do WebView2; o Linux e o macOS atualmente bloqueiam apenas a navegação de nível superior. O filtro é instalado nos dois modos e consulta a política em cache, então o modo decide cada solicitação, não a idade da janela.
+Toda navegação de nível superior e toda solicitação de recurso de uma origem não listada é recusada, e a origem é registrada uma vez em **Bloqueados**, mais recentes primeiro. Permitir um host bloqueado o adiciona à lista, o remove de **Bloqueados** e recarrega as páginas abertas. Cada motor aplica a parte de recursos com seu próprio mecanismo — o `WebResourceRequested` do WebView2 no Windows, um filtro de conteúdo compilado do WebKitGTK no Linux, uma `WKContentRuleList` no macOS — e um motor cujo filtro não pode ser instalado reporta a lacuna e retira `strict` durante essa execução. O manipulador do Windows consulta a política em cache a cada solicitação e os motores compilados trocam a lista de regras quando a política é salva, então o modo decide cada solicitação, não a idade da janela.
 
 Dois modos decidem até onde isso chega, em `browser.policy` (**Configurações → Gravação → Política de bloqueio**). `strict` é o padrão: toda origem, seja uma navegação ou um recurso, precisa estar na lista. `trusted-site` permite que uma página aberta em um host permitido carregue seus recursos de qualquer lugar — útil quando um site busca scripts e fontes de um CDN — enquanto links para outros domínios continuam sendo recusados. A navegação é controlada nos dois modos; não há modo que abandone a lista de permitidos. O modo é armazenado em cache na inicialização e substituído quando Configurações o salva, então uma alteração se aplica a uma janela já aberta na próxima solicitação dela — sem fechar e reabrir. Enquanto o modo estrito tiver bloqueado algo, um botão na barra faz a barra crescer para mostrar os hosts bloqueados e permite qualquer um deles ali mesmo, sem visitar Configurações. A lista faz parte do webview da barra, não é um popup: a página encolhe abaixo dela, então nenhuma entrada é cortada.
 

@@ -7,6 +7,8 @@ mod cli;
 mod cmd;
 mod config;
 mod config_watcher;
+mod data_roots;
+mod data_roots_cmd;
 mod diagnostics;
 mod dictation_indicator;
 mod error;

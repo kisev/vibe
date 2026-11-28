@@ -58,6 +58,14 @@ pub async fn run(app_handle: &AppHandle) -> Result<()> {
     // Forward all args after the executable name to server
     let args: Vec<String> = std::env::args().skip(1).collect();
 
+    // The clean-install command is the app's own, not the server's: it has to
+    // read the settings that name the exclusions before anything is deleted.
+    if args.first().is_some_and(|arg| arg == crate::data_roots::CLEAN_DATA_COMMAND) {
+        let code = crate::data_roots::run_clean_data_command(app_handle, args.get(1).map(String::as_str));
+        app_handle.cleanup_before_exit();
+        process::exit(code);
+    }
+
     let mut cmd = std::process::Command::new(&server_binary);
     cmd.args(&args)
         .stdout(std::process::Stdio::piped())
