@@ -311,13 +311,13 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 			diarizationSweepDone.current = true
 			// With the current model in place no replacement download ever runs, so the leftovers
 			// would stay forever. Best effort: a failed sweep must not disturb startup.
-			void sweepLegacyDiarizationFiles().catch((error) => {
+			void sweepLegacyDiarizationFiles(diarizationModelId).catch((error) => {
 				console.error('failed to sweep superseded diarization artifacts:', error)
 			})
 		}
 		if (diarizationMigrationDone.current || !diarizeEnabled || persistedDiarize !== true) return
 		diarizationMigrationDone.current = true
-		void runDiarizationMigration(diarizeEnabled, () => setDiarizeEnabled(false)).catch((error) => {
+		void runDiarizationMigration(diarizeEnabled, diarizationModelId, () => setDiarizeEnabled(false)).catch((error) => {
 			// A revalidation that throws would otherwise leave the switch on with no model behind
 			// it; turn it off the same way a declined download does.
 			console.error('failed to migrate the diarization preference:', error)

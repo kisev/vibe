@@ -94,13 +94,28 @@ describe('diarization section', () => {
 		expect(mocks.setDiarizationModelId).toHaveBeenCalledWith('diar_streaming_sortformer_4spk-v2.1')
 	})
 
+	it('marks the default entry active when the stored id names no catalog entry', async () => {
+		// The request falls back to the default entry; the page must mark that same file, or the
+		// one in use would look unselected and stay deletable.
+		mocks.preference.diarizationModelId = 'retired-model'
+		mocks.isUsable.mockResolvedValue(true)
+		renderSection()
+
+		expect(await screen.findByText(m.catalogActive())).toBeTruthy()
+		const remove = screen.getByRole('button', { name: m.catalogActive() }) as HTMLButtonElement
+		expect(remove.disabled).toBe(true)
+	})
+
 	it('keeps a missing selected file marked and offers its download', async () => {
 		mocks.isUsable.mockResolvedValue(false)
 		mocks.downloadModel.mockResolvedValue(`C:/models/${nemotronFile}`)
 		const user = userEvent.setup()
 		renderSection()
 
-		expect(await screen.findByText(m.catalogActive())).toBeTruthy()
+		// The selection is named, but "Active" waits for the file: missing and active at once
+		// is the contradiction the first manual run reported.
+		expect(await screen.findByText(m.catalogSelectedNotDownloaded())).toBeTruthy()
+		expect(screen.queryByText(m.catalogActive())).toBeNull()
 		expect(screen.queryByRole('button', { name: m.catalogUse() })).toBeNull()
 
 		// The active row sorts first, so the first download is the selected Nemotron file.

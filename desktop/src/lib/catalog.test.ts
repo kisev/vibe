@@ -3,6 +3,7 @@ import {
 	CATALOG,
 	asrCatalog,
 	availability,
+	catalogFileOf,
 	defaultQuant,
 	engineAtLeast,
 	identityKey,
@@ -124,6 +125,14 @@ describe('presentation helpers', () => {
 		expect(defaultQuant(multi)).toBe('Q8_0')
 		const single = vibeTwins[0]
 		expect(defaultQuant(single)).toBe('Q4_K_M')
+	})
+
+	it('names the file an entry means, preferring the shipped quantization', () => {
+		const multi = CATALOG.models.find((m) => Object.keys(m.files).includes('Q8_0'))!
+		expect(catalogFileOf(multi)).toBe(multi.files[defaultQuant(multi)])
+		const embedding = CATALOG.models.find((m) => m.role === 'embedding')!
+		// Embeddings prefer F16 for fidelity, not the catalog-wide Q8_0.
+		expect(catalogFileOf(embedding)?.filename).toBe('titanet-large-F16.gguf')
 	})
 
 	it('renders sizes in megabytes', () => {

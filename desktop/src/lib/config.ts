@@ -99,8 +99,6 @@ export const defaultEmbeddingModelId = 'nvidia-titanet-large'
 export const defaultDiarizationModelId = 'nemotron-3-diarization'
 export const defaultAutoNameAt = 75
 export const defaultAskAt = 50
-export const diarizeModelUrl =
-	'https://huggingface.co/vibe-app/nemotron-3-diarization-gguf/resolve/d14499eb418d31d9a6d02f585705d4787f42243d/nemotron-3-diarization-Q8_0.gguf'
 /** Superseded diarization artifacts the migration cleans up once the replacement above downloads.
  * Listed here also keeps the old GGUFs from showing up as transcription models meanwhile. */
 export const legacyDiarizationFilenames = [
@@ -111,10 +109,6 @@ export const legacyDiarizationFilenames = [
 	'wespeaker_en_voxceleb_CAM++.onnx',
 	'segmentation-3.0.onnx',
 ]
-export const diarizeModelIntegrity: ModelIntegrity = {
-	size: 108541632,
-	sha256: 'a25f026847d765c8661fd5095c73a0e5f20d310dcb8249c654e3828592a2fc73',
-}
 export const vadModelFilename = 'ggml-silero-v6.2.0.bin'
 export const vadModelUrl = 'https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin'
 

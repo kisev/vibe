@@ -3,6 +3,7 @@ import { join } from '@tauri-apps/api/path'
 import { ask } from '@tauri-apps/plugin-dialog'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
+import { catalogFileOf, diarizationEntryFor, fileUrl } from '~/lib/catalog'
 import * as config from '~/lib/config'
 import { deleteModelFile, downloadModel, isModelFileUsable } from '~/lib/model'
 
@@ -18,9 +19,12 @@ export type DiarizationMigration =
  * speaker-separation preference says: the files are dead weight with the switch on or off, and
  * only the current model being absent makes them the thing the app might still need.
  */
-export async function sweepLegacyDiarizationFiles(): Promise<void> {
+export async function sweepLegacyDiarizationFiles(diarizationModelId: string): Promise<void> {
+	const entry = diarizationEntryFor(diarizationModelId)
+	const file = entry ? catalogFileOf(entry) : undefined
+	if (!file) return
 	const modelsFolder = await invoke<string>('get_models_folder')
-	const modelPath = await join(modelsFolder, config.diarizeModelFilename)
+	const modelPath = await join(modelsFolder, file.filename)
 	if (await isModelFileUsable(modelPath)) await cleanupLegacyDiarizationFiles(modelsFolder)
 }
 
@@ -31,10 +35,19 @@ export async function sweepLegacyDiarizationFiles(): Promise<void> {
  * revalidates the persisted preference at startup: one download offer, keep the preference on
  * success, disable it with a notice when the user declines.
  */
-export async function runDiarizationMigration(diarizeEnabled: boolean, disable: () => void): Promise<DiarizationMigration> {
+export async function runDiarizationMigration(diarizeEnabled: boolean, diarizationModelId: string, disable: () => void): Promise<DiarizationMigration> {
 	if (!diarizeEnabled) return 'not-needed'
+	// The selection is resolved as the request resolves it: a switched entry's own file is what
+	// gets revalidated, so this never replaces a working selection with the default entry.
+	const entry = diarizationEntryFor(diarizationModelId)
+	const file = entry ? catalogFileOf(entry) : undefined
+	if (!entry || !file) {
+		disable()
+		toast.info(m.diarizationMigratedOff())
+		return 'declined'
+	}
 	const modelsFolder = await invoke<string>('get_models_folder')
-	const modelPath = await join(modelsFolder, config.diarizeModelFilename)
+	const modelPath = await join(modelsFolder, file.filename)
 	if (await isModelFileUsable(modelPath)) {
 		// The replacement is already in place — a fresh install, or the download gate ran
 		// before this migration. The superseded artifacts are still dead weight; sweep them.
@@ -53,8 +66,8 @@ export async function runDiarizationMigration(diarizeEnabled: boolean, disable: 
 	let failure: string | null = null
 	try {
 		downloaded = await downloadModel(
-			{ url: config.diarizeModelUrl, ...config.diarizeModelIntegrity },
-			{ displayName: config.diarizeModelFilename },
+			{ url: fileUrl(entry, file), size: file.size, sha256: file.sha256 },
+			{ displayName: file.filename },
 		)
 	} catch (error) {
 		// A thrown download (network, disk) must land in the same branch as a refusal: otherwise

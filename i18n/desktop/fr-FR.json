@@ -37,6 +37,7 @@
   "catalogNotInstalled": "Non téléchargé",
   "catalogOpenOnHuggingFace": "Ouvrir sur Hugging Face",
   "catalogSearch": "Rechercher des modèles…",
+  "catalogSelectedNotDownloaded": "Sélectionné · non téléchargé",
   "catalogUse": "Utiliser",
   "catalogModels": "Catalogue de modèles",
   "catalogProvider": "Fournisseur",
@@ -1145,7 +1146,7 @@
   "speakerEmbeddingMissing": "Manquant",
   "speakerEmbeddingDownload": "Télécharger",
   "speakerEmbeddingReveal": "Afficher dans le dossier",
-  "speakerEmbeddingFailed": "Échec du téléchargement",
+  "modelDownloadFailed": "Échec du téléchargement",
   "privacyVoiceProfiles": "Profils vocaux",
   "privacyVoiceProfilesBody": "Les profils vocaux sont stockés dans speaker-profiles.json, dans le dossier de configuration de l'application. Un profil contient un nom et des vecteurs vocaux, jamais d'audio. Tout est calculé et mis en correspondance sur cet appareil ; rien n'est envoyé nulle part. La suppression d'un profil supprime ses vecteurs. Les courts extraits de locuteur résident dans le dossier temporaire de l'application et sont nettoyés avec lui."
 }

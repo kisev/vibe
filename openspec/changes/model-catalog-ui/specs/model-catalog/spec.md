@@ -48,6 +48,82 @@ The model list SHALL show one row per model with its name, a one-line role note,
 - **WHEN** the speech-to-text catalog holds many entries
 - **THEN** the page stays scannable and the diarization and voice-profile sections remain reachable without scrolling past a card per entry
 
+### Requirement: A quantization chooser appears only where the file is a choice
+
+A catalog entry SHALL show its quantization and size as plain text when only one file is published, and when the role selects a model by id — such a role always requests the entry's preferred file, so an expander would offer files it never uses. The expansion control appears only for the path-selected speech-to-text role, and only when the entry publishes more than one file.
+
+#### Scenario: One file
+
+- **WHEN** an entry ships a single file
+- **THEN** its row shows the quantization and size as text and offers no expander
+
+#### Scenario: A role that selects by id
+
+- **WHEN** a diarization or voice-profile entry ships several quantizations
+- **THEN** its row states the quantization the role requests, and its download action installs that file
+
+#### Scenario: A file left from an older pick
+
+- **WHEN** a quantization other than the requested one is already on disk
+- **THEN** the row still offers the delete action for that file, even while the requested file is missing
+
+### Requirement: One resolution per role selection
+
+Every path that checks, installs or removes a role's model — the transcription request, the models page, the first-run install, the diarization toggle and the startup migration — SHALL resolve the stored selection the same way: the chosen id, or the default entry when the diarization id names none, with an unknown embedding id naming no model at all.
+
+#### Scenario: A stale diarization id
+
+- **WHEN** the stored diarization id names no catalog entry
+- **THEN** the request, the models page and every install use the default entry's file
+
+#### Scenario: A switched entry
+
+- **WHEN** the selected diarization entry is not the default one
+- **THEN** the toggle and the startup migration check and install that entry's own file, never the default's
+
+#### Scenario: Several quantizations
+
+- **WHEN** a speech-to-text entry ships more than one file
+- **THEN** the row's control expands the list, and picking a file updates the size and the download target
+
+### Requirement: The active mark means the file is installed
+
+The catalog SHALL mark an entry active only when the role's active selection names that entry and its selected file is installed and passes the integrity check. A selected entry whose file is missing SHALL NOT read as active: it SHALL show a selected-but-not-downloaded state and the verified download, and SHALL keep leading the list.
+
+#### Scenario: The selected file is missing
+
+- **WHEN** the active selection names an entry whose file is absent
+- **THEN** its row says it is selected but not downloaded, never shows the active badge, and offers the download
+
+#### Scenario: The download lands
+
+- **WHEN** the missing selected file finishes downloading
+- **THEN** the row switches to the active badge without a restart, and the role uses that model on the next transcription
+
+### Requirement: The first run installs the default set
+
+The first-run setup SHALL install the default models of every role: after the speech-to-text model, the default diarization and voice-profile models SHALL download through the shared progress registry, without a separate confirmation, so every role's default selection is on disk when the models page first opens. A failed optional download SHALL NOT block the app.
+
+#### Scenario: A fresh install
+
+- **WHEN** setup downloads the speech-to-text model on a fresh install
+- **THEN** the default diarization and voice-profile models download too, and the models page shows all three roles without a download action
+
+#### Scenario: Verified bytes
+
+- **WHEN** the support models download during setup
+- **THEN** each one carries the size and hash the catalog lists, and lands under its canonical file name
+
+#### Scenario: A role is switched off
+
+- **WHEN** speaker recognition or voice memory is off
+- **THEN** setup does not download that role's model
+
+#### Scenario: An optional download fails
+
+- **WHEN** the diarization or voice-profile download fails during setup
+- **THEN** setup still opens the app, and that role's row shows the selected-but-not-downloaded state with a download action
+
 ## MODIFIED Requirements
 
 ### Requirement: One model surface

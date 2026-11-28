@@ -19,9 +19,19 @@ vi.mock('~/lib/model', () => ({
 }))
 
 import { runDiarizationMigration, sweepLegacyDiarizationFiles } from './diarization-migration'
+import { catalogFileOf, diarizationEntryFor, fileUrl } from '~/lib/catalog'
 import * as config from '~/lib/config'
 
 const disable = vi.fn()
+const DEFAULT_ID = config.defaultDiarizationModelId
+
+/** The catalog's own file and integrity for an entry: the migration downloads exactly this. */
+function fileOf(id: string) {
+	const entry = diarizationEntryFor(id)
+	const file = entry ? catalogFileOf(entry) : undefined
+	if (!entry || !file) throw new Error(`no file for ${id}`)
+	return { entry, file }
+}
 
 beforeEach(() => {
 	vi.clearAllMocks()
@@ -32,7 +42,7 @@ describe('sweepLegacyDiarizationFiles', () => {
 	it('sweeps the superseded artifacts when the current model is in place', async () => {
 		isUsableMock.mockResolvedValue(true)
 
-		await sweepLegacyDiarizationFiles()
+		await sweepLegacyDiarizationFiles(DEFAULT_ID)
 
 		expect(deleteMock).toHaveBeenCalledTimes(config.legacyDiarizationFilenames.length)
 		for (const filename of config.legacyDiarizationFilenames) {
@@ -46,7 +56,7 @@ describe('sweepLegacyDiarizationFiles', () => {
 		// could use, so the sweep must not touch them.
 		isUsableMock.mockResolvedValue(false)
 
-		await sweepLegacyDiarizationFiles()
+		await sweepLegacyDiarizationFiles(DEFAULT_ID)
 
 		expect(deleteMock).not.toHaveBeenCalled()
 	})
@@ -54,13 +64,13 @@ describe('sweepLegacyDiarizationFiles', () => {
 
 describe('runDiarizationMigration', () => {
 	it('does nothing when speaker detection is off', async () => {
-		expect(await runDiarizationMigration(false, disable)).toBe('not-needed')
+		expect(await runDiarizationMigration(false, DEFAULT_ID, disable)).toBe('not-needed')
 		expect(invokeMock).not.toHaveBeenCalled()
 	})
 
 	it('keeps the current model and sweeps the superseded artifacts', async () => {
 		isUsableMock.mockResolvedValue(true)
-		expect(await runDiarizationMigration(true, disable)).toBe('installed')
+		expect(await runDiarizationMigration(true, DEFAULT_ID, disable)).toBe('installed')
 		expect(askMock).not.toHaveBeenCalled()
 		expect(downloadMock).not.toHaveBeenCalled()
 		expect(deleteMock).toHaveBeenCalledTimes(config.legacyDiarizationFilenames.length)
@@ -70,7 +80,7 @@ describe('runDiarizationMigration', () => {
 	it('disables the preference with a notice when the download is declined', async () => {
 		isUsableMock.mockResolvedValue(false)
 		askMock.mockResolvedValue(false)
-		expect(await runDiarizationMigration(true, disable)).toBe('declined')
+		expect(await runDiarizationMigration(true, DEFAULT_ID, disable)).toBe('declined')
 		expect(downloadMock).not.toHaveBeenCalled()
 		expect(disable).toHaveBeenCalledOnce()
 	})
@@ -79,8 +89,17 @@ describe('runDiarizationMigration', () => {
 		isUsableMock.mockResolvedValue(false)
 		askMock.mockResolvedValue(true)
 		downloadMock.mockResolvedValue(null)
-		expect(await runDiarizationMigration(true, disable)).toBe('declined')
+		expect(await runDiarizationMigration(true, DEFAULT_ID, disable)).toBe('declined')
 		expect(disable).toHaveBeenCalledOnce()
+	})
+
+	it('revalidates a switched selection against its own file, not the default entry', async () => {
+		const switched = 'diar_streaming_sortformer_4spk-v2.1'
+		const { file } = fileOf(switched)
+		isUsableMock.mockImplementation(async (path: string) => path.endsWith(file.filename))
+		expect(await runDiarizationMigration(true, switched, disable)).toBe('installed')
+		expect(askMock).not.toHaveBeenCalled()
+		expect(isUsableMock).toHaveBeenCalledWith(`C:/models/${file.filename}`)
 	})
 
 	it('disables the preference when the download rejects instead of returning', async () => {
@@ -88,7 +107,7 @@ describe('runDiarizationMigration', () => {
 		isUsableMock.mockResolvedValue(false)
 		askMock.mockResolvedValue(true)
 		downloadMock.mockRejectedValue(new Error('offline'))
-		expect(await runDiarizationMigration(true, disable)).toBe('declined')
+		expect(await runDiarizationMigration(true, DEFAULT_ID, disable)).toBe('declined')
 		expect(disable).toHaveBeenCalledOnce()
 	})
 
@@ -96,10 +115,11 @@ describe('runDiarizationMigration', () => {
 		isUsableMock.mockResolvedValue(false)
 		askMock.mockResolvedValue(true)
 		downloadMock.mockResolvedValue('C:/models/nemotron-3-diarization-Q8_0.gguf')
-		expect(await runDiarizationMigration(true, disable)).toBe('migrated')
+		expect(await runDiarizationMigration(true, DEFAULT_ID, disable)).toBe('migrated')
+		const { entry, file } = fileOf(DEFAULT_ID)
 		expect(downloadMock).toHaveBeenCalledWith(
-			{ url: config.diarizeModelUrl, ...config.diarizeModelIntegrity },
-			{ displayName: config.diarizeModelFilename },
+			{ url: fileUrl(entry, file), size: file.size, sha256: file.sha256 },
+			{ displayName: file.filename },
 		)
 		expect(deleteMock).toHaveBeenCalledTimes(config.legacyDiarizationFilenames.length)
 		for (const filename of config.legacyDiarizationFilenames) {
@@ -113,6 +133,6 @@ describe('runDiarizationMigration', () => {
 		askMock.mockResolvedValue(true)
 		downloadMock.mockResolvedValue('C:/models/nemotron-3-diarization-Q8_0.gguf')
 		deleteMock.mockRejectedValue(new Error('refused'))
-		expect(await runDiarizationMigration(true, disable)).toBe('migrated')
+		expect(await runDiarizationMigration(true, DEFAULT_ID, disable)).toBe('migrated')
 	})
 })

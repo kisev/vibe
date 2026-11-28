@@ -4,7 +4,7 @@ import { join } from '@tauri-apps/api/path'
 import { Check, ChevronDown, Download, ExternalLink, FolderOpen, Link as LinkIcon, Loader2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
-import { asrCatalog, availability, baseLanguage, defaultQuant, fileUrl, providerOf, sizeMb, type CatalogFileEntry, type CatalogModel } from '~/lib/catalog'
+import { asrCatalog, availability, baseLanguage, catalogFileOf, defaultQuant, fileUrl, providerOf, sizeMb, type CatalogFileEntry, type CatalogModel } from '~/lib/catalog'
 import { downloadSnapshot, subscribeDownloads } from '~/lib/downloads'
 import { deleteModelFile, downloadModel, getModelDisplayName, isModelFileUsable } from '~/lib/model'
 import { cn } from '~/lib/style'
@@ -149,6 +149,7 @@ function CompactModelRow({
 	active,
 	activePath,
 	checked,
+	selectsByPath,
 	onSelect,
 	onDownload,
 	onDelete,
@@ -159,6 +160,8 @@ function CompactModelRow({
 	active: boolean
 	activePath: string | null
 	checked: boolean
+	/** A path-selected role can use any installed quantization; an id-selected one always requests the preferred file. */
+	selectsByPath: boolean
 	onSelect: (model: CatalogModel, entry: NamedPath) => void
 	onDownload: (model: CatalogModel, file: CatalogFileEntry) => void
 	onDelete: (paths: string[]) => void
@@ -167,14 +170,24 @@ function CompactModelRow({
 	const [quant, setQuant] = useState(defaultQuant(model))
 	const [expanded, setExpanded] = useState(false)
 	const [detailsOpen, setDetailsOpen] = useState(false)
-	const file = model.files[quant] ?? Object.values(model.files)[0]
+	const quants = Object.entries(model.files)
+	// An id-selected role's request always names the entry's preferred file, so the row mirrors
+	// that file here too: otherwise "Selected · not downloaded" could have no download behind it
+	// while another quantization sits installed.
+	const requested = catalogFileOf(model)
+	const file = selectsByPath ? (model.files[quant] ?? requested) : requested
+	const shownQuant = selectsByPath ? quant : defaultQuant(model)
+	const choosable = selectsByPath && quants.length > 1
 	const entry = file ? installed.get(file.filename) : undefined
-	const status = availability(model, quant)
+	// A path selection already matched an installed file; an id selection names the requested file.
+	const activeInstalled = selectsByPath ? active : entry !== undefined
+	const status = availability(model, shownQuant)
 	const installedPaths = Object.values(model.files)
 		.map((candidate) => installed.get(candidate.filename)?.path)
 		.filter((path): path is string => path !== undefined)
 	const deletablePaths = installedPaths.filter((path) => path !== activePath)
 	const note = model.description || (model.role === 'diarize' ? m.catalogDiarizeNote() : '')
+	const fileLabel = `${shownQuant}${file ? ` · ${sizeMb(file.size)} MB` : ''}`
 	// The entry's honest metadata: base language codes, capped like the docs page caps them.
 	const languageCodes = [...new Set(model.languages.map(baseLanguage))]
 	const languagesLabel = languageCodes.length <= 5 ? languageCodes.join(', ') : `${languageCodes.slice(0, 5).join(', ')} +${languageCodes.length - 5}`
@@ -188,9 +201,12 @@ function CompactModelRow({
 				<div className="min-w-0 flex-1">
 					<div className="flex min-w-0 items-center gap-2">
 						<span className="truncate text-sm font-medium text-foreground">{model.name}</span>
-						{active && <Badge>{m.catalogActive()}</Badge>}
+						{/* "Active" claims the model can run, so it waits for the file; a selection that
+						names a missing file says so instead of reading as a contradiction. */}
+						{active && activeInstalled && <Badge>{m.catalogActive()}</Badge>}
+						{active && !activeInstalled && checked && <Badge variant="outline">{m.catalogSelectedNotDownloaded()}</Badge>}
 						{!active && installedPaths.length > 0 && <Badge variant="outline">{m.catalogInstalled()}</Badge>}
-						{checked && installedPaths.length === 0 && <span className="text-xs text-muted-foreground">{m.catalogNotInstalled()}</span>}
+						{checked && !active && installedPaths.length === 0 && <span className="text-xs text-muted-foreground">{m.catalogNotInstalled()}</span>}
 						<a
 							href={repoUrl(model)}
 							target="_blank"
@@ -213,50 +229,63 @@ function CompactModelRow({
 					</div>
 				</div>
 
-				<button
-					type="button"
-					aria-label={m.catalogQuantization()}
-					aria-expanded={expanded}
-					onClick={() => setExpanded((value) => !value)}
-					className={cn(
-						'flex shrink-0 items-center gap-1 rounded-lg border border-input px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground',
-						expanded && 'text-foreground',
-					)}>
-					<span>
-						{quant}
-						{file ? ` · ${sizeMb(file.size)} MB` : ''}
-					</span>
-					<ChevronDown className={cn('h-3.5 w-3.5 transition-transform', expanded && 'rotate-180')} />
-				</button>
+				{choosable ? (
+					<button
+						type="button"
+						aria-label={m.catalogQuantization()}
+						aria-expanded={expanded}
+						onClick={() => setExpanded((value) => !value)}
+						className={cn(
+							'flex shrink-0 items-center gap-1 rounded-lg border border-input px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground',
+							expanded && 'text-foreground',
+						)}>
+						<span>
+							{fileLabel}
+						</span>
+						<ChevronDown className={cn('h-3.5 w-3.5 transition-transform', expanded && 'rotate-180')} />
+					</button>
+				) : (
+					/* One file is a fact, not a choice: an expander that opens the same single option
+					is noise, so the entry states its quantization and size as plain text. */
+					<span className="shrink-0 rounded-lg px-2 py-1 text-xs text-muted-foreground">{fileLabel}</span>
+				)}
 
 				<div className="flex shrink-0 items-center gap-1.5">
 					{!checked ? (
 						<Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-					) : entry ? (
-						<>
-							{!active && <IconAction label={m.catalogUse()} icon={<Check className="h-4 w-4" />} onClick={() => onSelect(model, entry)} />}
-							<IconAction variant="outline" label={m.showInFolder()} icon={<FolderOpen className="h-4 w-4" />} onClick={() => onReveal(entry)} />
-							<DeleteAction
-								label={m.catalogDeleteModel()}
-								disabled={deletablePaths.length === 0}
-								disabledReason={m.catalogActive()}
-								onConfirm={() => onDelete(deletablePaths)}
-							/>
-						</>
 					) : (
-						<IconAction
-							label={m.downloadModel()}
-							icon={<Download className="h-4 w-4" />}
-							disabled={!status.ok || !file}
-							onClick={() => file && onDownload(model, file)}
-						/>
+						<>
+							{entry ? (
+								<>
+									{!active && <IconAction label={m.catalogUse()} icon={<Check className="h-4 w-4" />} onClick={() => onSelect(model, entry)} />}
+									<IconAction variant="outline" label={m.showInFolder()} icon={<FolderOpen className="h-4 w-4" />} onClick={() => onReveal(entry)} />
+								</>
+							) : (
+								<IconAction
+									label={m.downloadModel()}
+									icon={<Download className="h-4 w-4" />}
+									disabled={!status.ok || !file}
+									onClick={() => file && onDownload(model, file)}
+								/>
+							)}
+							{/* A quantization left from an older pick is still a file on disk: keep a delete
+							action even when the requested file is the one that is missing. */}
+							{installedPaths.length > 0 && (
+								<DeleteAction
+									label={m.catalogDeleteModel()}
+									disabled={deletablePaths.length === 0}
+									disabledReason={m.catalogActive()}
+									onConfirm={() => onDelete(deletablePaths)}
+								/>
+							)}
+						</>
 					)}
 				</div>
 			</div>
 
-			{expanded && (
+			{expanded && choosable && (
 				<div className="mt-2 flex flex-wrap gap-1.5">
-					{Object.entries(model.files).map(([candidate, candidateFile]) => {
+					{quants.map(([candidate, candidateFile]) => {
 						const isInstalled = installed.has(candidateFile.filename)
 						const isSelected = candidate === quant
 						return (
@@ -361,6 +390,8 @@ export interface ModelsCatalogSectionProps {
 	activeId?: string | null
 	/** Selection by installed path (speech to text). */
 	activePath?: string | null
+	/** A path-selected role can use any installed quantization; an id-selected one always uses the preferred file. */
+	selectsByPath?: boolean
 	checked?: boolean
 	extras?: NamedPath[]
 	/** Show the search, capability, language and provider filters. */
@@ -388,6 +419,7 @@ export function ModelsCatalogSection({
 	installed,
 	activeId,
 	activePath,
+	selectsByPath = false,
 	checked = true,
 	extras = [],
 	filters = false,
@@ -492,6 +524,7 @@ export function ModelsCatalogSection({
 						active={active}
 						activePath={activePath ?? null}
 						checked={checked}
+						selectsByPath={selectsByPath}
 						onSelect={onSelect}
 						onDownload={onDownload}
 						onDelete={onDelete}
@@ -554,6 +587,7 @@ export function ModelsAsrSection({ vm }: { vm: SettingsViewModel }) {
 			models={models}
 			installed={installed}
 			activePath={vm.preference.modelPath}
+			selectsByPath
 			extras={extra}
 			filters
 			onSelect={(_, entry) => void vm.selectModel(entry.path)}

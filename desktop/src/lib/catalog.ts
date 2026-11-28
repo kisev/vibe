@@ -6,6 +6,7 @@
 // re-mirror never duplicates.
 import handyFile from '~/data/handy-catalog.json'
 import vibeFile from '~/data/catalog-vibe.json'
+import { defaultDiarizationModelId } from './config'
 
 export interface CatalogFileEntry {
 	filename: string
@@ -210,6 +211,31 @@ const EMBEDDING_QUANT_PREFERENCE = ['F16', 'Q8_0', 'F32']
 export function defaultQuant(model: CatalogModel): string {
 	const preference = model.role === 'embedding' ? EMBEDDING_QUANT_PREFERENCE : QUANT_PREFERENCE
 	return preference.find((quant) => model.files[quant]) ?? Object.keys(model.files)[0] ?? model.quant
+}
+
+/**
+ * The file an entry means when no quantization is chosen: its preferred shipped one. One helper
+ * keeps the row's badge, the role's request and the first-run download reading the same entry.
+ */
+export function catalogFileOf(model: CatalogModel): CatalogFileEntry | undefined {
+	// An entry with no files at all names none; every real entry's preferred quant ships.
+	return model.files[defaultQuant(model)]
+}
+
+/**
+ * The diarization entry a selection names: the chosen id, or the default entry when the stored
+ * id names nothing. The transcription request, the models page, the first-run install, the
+ * toggle gate and the startup migration all resolve through this, so the file that is checked,
+ * installed or deleted is always the one a run will ask for.
+ */
+export function diarizationEntryFor(id: string | null | undefined, models: readonly CatalogModel[] = diarizeCatalog()): CatalogModel | undefined {
+	const wanted = id || defaultDiarizationModelId
+	return models.find((model) => model.id === wanted) ?? models.find((model) => model.id === defaultDiarizationModelId)
+}
+
+/** The embedding entry a selection names. An unknown id names no model, and the request sends none. */
+export function embeddingEntryFor(id: string | null | undefined, models: readonly CatalogModel[] = embeddingCatalog()): CatalogModel | undefined {
+	return models.find((model) => model.id === id)
 }
 
 /** Short language code from a BCP-47 tag — `en-US` → `en`. The UI shows no regional precision. */

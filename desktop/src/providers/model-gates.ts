@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import * as config from '~/lib/config'
 import type { ModelIntegrity } from '~/lib/config'
+import { catalogFileOf, diarizationEntryFor, fileUrl } from '~/lib/catalog'
 import { errorMessage } from '~/lib/errors'
 import { isModelFileUsable } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
@@ -46,19 +47,24 @@ export function useModelGates() {
 		[progressToast],
 	)
 
-	/** True once the diarization model is on disk, asking to download it when it is not. */
-	const ensureDiarizeModel = useCallback(
-		() =>
-			ensureModel({
-				filename: config.diarizeModelFilename,
-				url: config.diarizeModelUrl,
-				integrity: config.diarizeModelIntegrity,
-				title: m.diarization(),
-				question: m.downloadDiarizeModel(),
-				downloading: m.downloadingDiarizeModel(),
-			}),
-		[ensureModel],
-	)
+	/**
+	 * True once the selected diarization model is on disk, asking to download it when it is not.
+	 * The selection is resolved as the request resolves it, so toggling the switch on installs the
+	 * file a run will actually ask for instead of the default entry.
+	 */
+	const ensureDiarizeModel = useCallback(() => {
+		const entry = diarizationEntryFor(preference.diarizationModelId)
+		const file = entry ? catalogFileOf(entry) : undefined
+		if (!entry || !file) return Promise.resolve(false)
+		return ensureModel({
+			filename: file.filename,
+			url: fileUrl(entry, file),
+			integrity: { size: file.size, sha256: file.sha256 },
+			title: m.diarization(),
+			question: m.downloadDiarizeModel(),
+			downloading: m.downloadingDiarizeModel(),
+		})
+	}, [ensureModel, preference.diarizationModelId])
 
 	const toggleDiarization = useCallback(
 		async (checked: boolean) => {

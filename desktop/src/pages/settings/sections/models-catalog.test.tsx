@@ -75,6 +75,7 @@ function renderCatalog({
 	filters = false,
 	activeId,
 	activePath,
+	selectsByPath = false,
 	onSelect = vi.fn(),
 	onDownload = vi.fn(),
 	onDelete = vi.fn(),
@@ -85,6 +86,7 @@ function renderCatalog({
 	filters?: boolean
 	activeId?: string | null
 	activePath?: string | null
+	selectsByPath?: boolean
 	onSelect?: ModelsCatalogSectionProps['onSelect']
 	onDownload?: ModelsCatalogSectionProps['onDownload']
 	onDelete?: ModelsCatalogSectionProps['onDelete']
@@ -100,6 +102,7 @@ function renderCatalog({
 				filters={filters}
 				activeId={activeId}
 				activePath={activePath}
+				selectsByPath={selectsByPath}
 				onSelect={onSelect}
 				onDownload={onDownload}
 				onDelete={onDelete}
@@ -111,7 +114,7 @@ function renderCatalog({
 
 describe('compact catalog rows', () => {
 	it('renders one dense row with the name, note, size and quant', () => {
-		renderCatalog({ models: [fixture()] })
+		renderCatalog({ models: [fixture()], selectsByPath: true })
 
 		expect(screen.getByText('Fixture Model')).toBeTruthy()
 		expect(screen.getByText('A fixture model')).toBeTruthy()
@@ -125,7 +128,7 @@ describe('compact catalog rows', () => {
 
 	it('expands the quants under the row and switches the row size', async () => {
 		const user = userEvent.setup()
-		renderCatalog({ models: [fixture()] })
+		renderCatalog({ models: [fixture()], selectsByPath: true })
 
 		await user.click(screen.getByRole('button', { name: m.catalogQuantization() }))
 		const q4 = screen.getByRole('button', { name: /Q4_K_M · 485 MB/ })
@@ -135,6 +138,79 @@ describe('compact catalog rows', () => {
 		const toggle = screen.getByRole('button', { name: m.catalogQuantization() })
 		expect(toggle.textContent).toContain('Q4_K_M · 485 MB')
 		expect(toggle.textContent).not.toContain('Q8_0')
+	})
+
+	it('states a single quantization as a label, with no expander to open', () => {
+		renderCatalog({
+			models: [
+				fixture({
+					id: 'single',
+					name: 'Single File Model',
+					files: { Q8_0: { filename: 'single-Q8_0.gguf', size: 108_541_632, sha256: 'hash-single' } },
+					quant: 'Q8_0',
+				}),
+			],
+		})
+
+		expect(screen.getByText('Q8_0 · 109 MB')).toBeTruthy()
+		// One file is a fact, not a choice.
+		expect(screen.queryByRole('button', { name: m.catalogQuantization() })).toBeNull()
+	})
+
+	it('states the requested file for a role that selects by id, and downloads it', async () => {
+		const user = userEvent.setup()
+		const onDownload = vi.fn()
+		renderCatalog({
+			models: [
+				fixture({
+					id: 'titanet',
+					name: 'Embedding Model',
+					role: 'embedding',
+					files: {
+						F16: { filename: 'titanet-F16.gguf', size: 44_486_752, sha256: 'hash-f16' },
+						Q8_0: { filename: 'titanet-Q8_0.gguf', size: 23_965_792, sha256: 'hash-q8' },
+					},
+				}),
+			],
+			activeId: 'titanet',
+			onDownload,
+		})
+
+		// The embedding role prefers F16, and that is the file its request names.
+		expect(screen.getByText('F16 · 44 MB')).toBeTruthy()
+		expect(screen.queryByRole('button', { name: m.catalogQuantization() })).toBeNull()
+
+		await user.click(screen.getByRole('button', { name: m.downloadModel() }))
+		expect(onDownload).toHaveBeenCalledWith(expect.objectContaining({ id: 'titanet' }), expect.objectContaining({ filename: 'titanet-F16.gguf' }))
+	})
+
+	it('keeps a stale non-preferred file deletable while the requested one is missing', async () => {
+		const user = userEvent.setup()
+		const stale = { name: 'titanet-Q8_0.gguf', path: '/models/titanet-Q8_0.gguf' }
+		const onDelete = vi.fn()
+		renderCatalog({
+			models: [
+				fixture({
+					id: 'titanet',
+					name: 'Embedding Model',
+					role: 'embedding',
+					files: {
+						F16: { filename: 'titanet-F16.gguf', size: 44_486_752, sha256: 'hash-f16' },
+						Q8_0: { filename: 'titanet-Q8_0.gguf', size: 23_965_792, sha256: 'hash-q8' },
+					},
+				}),
+			],
+			activeId: 'titanet',
+			installed: new Map([[stale.name, stale]]),
+			onDelete,
+		})
+
+		// The role requests F16, which is missing: download it, and still remove the stale Q8_0.
+		expect(screen.getByText(m.catalogSelectedNotDownloaded())).toBeTruthy()
+		expect(screen.getByRole('button', { name: m.downloadModel() })).toBeTruthy()
+		await user.click(screen.getByRole('button', { name: m.catalogDeleteModel() }))
+		await user.click(await screen.findByRole('button', { name: m.catalogConfirmDelete() }))
+		expect(onDelete).toHaveBeenCalledWith([stale.path])
 	})
 
 	it('marks an installed entry and selects it with Use', async () => {
@@ -160,7 +236,7 @@ describe('compact catalog rows', () => {
 	it('downloads the selected quant with its url, size and hash', async () => {
 		const user = userEvent.setup()
 		const onDownload = vi.fn()
-		renderCatalog({ models: [fixture()], onDownload })
+		renderCatalog({ models: [fixture()], selectsByPath: true, onDownload })
 
 		await user.click(screen.getByRole('button', { name: m.downloadModel() }))
 		expect(onDownload).toHaveBeenCalledWith(
@@ -274,12 +350,22 @@ describe('entry details under the row', () => {
 })
 
 describe('the selected file is missing', () => {
-	it('keeps the selection marked and offers the download instead of failing', () => {
+	it('marks a selected model whose file is missing without reading as active', () => {
 		renderCatalog({ models: [fixture()], activeId: 'fixture-model' })
 
-		expect(screen.getByText(m.catalogActive())).toBeTruthy()
+		// "Active" beside "Not downloaded" reads as a contradiction: the badge waits for the file.
+		expect(screen.getByText(m.catalogSelectedNotDownloaded())).toBeTruthy()
+		expect(screen.queryByText(m.catalogActive())).toBeNull()
 		expect(screen.getByRole('button', { name: m.downloadModel() })).toBeTruthy()
 		expect(screen.queryByRole('button', { name: m.catalogUse() })).toBeNull()
+	})
+
+	it('marks the selection active once its file is installed', () => {
+		const entry = { name: 'fixture-Q8_0.gguf', path: '/models/fixture-Q8_0.gguf' }
+		renderCatalog({ models: [fixture()], installed: new Map([[entry.name, entry]]), activeId: 'fixture-model' })
+
+		expect(screen.getByText(m.catalogActive())).toBeTruthy()
+		expect(screen.queryByText(m.catalogSelectedNotDownloaded())).toBeNull()
 	})
 })
 

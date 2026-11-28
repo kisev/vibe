@@ -37,6 +37,7 @@
   "catalogNotInstalled": "No descargado",
   "catalogOpenOnHuggingFace": "Abrir en Hugging Face",
   "catalogSearch": "Buscar modelos…",
+  "catalogSelectedNotDownloaded": "Seleccionado · no descargado",
   "catalogUse": "Usar",
   "catalogModels": "Catálogo de modelos",
   "catalogProvider": "Proveedor",
@@ -1145,7 +1146,7 @@
   "speakerEmbeddingMissing": "No instalado",
   "speakerEmbeddingDownload": "Descargar",
   "speakerEmbeddingReveal": "Mostrar en la carpeta",
-  "speakerEmbeddingFailed": "No se pudo descargar",
+  "modelDownloadFailed": "No se pudo descargar",
   "privacyVoiceProfiles": "Perfiles de voz",
   "privacyVoiceProfilesBody": "Los perfiles de voz se guardan en speaker-profiles.json, en la carpeta de configuración de la aplicación. Un perfil contiene un nombre y vectores de voz, nunca audio. Todo se calcula y se compara en este dispositivo; nada se envía a ningún sitio. Eliminar un perfil quita sus vectores. Las muestras breves de cada hablante se guardan en la carpeta temporal de la aplicación y se borran con ella."
 }

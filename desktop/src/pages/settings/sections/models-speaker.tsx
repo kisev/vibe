@@ -7,11 +7,11 @@ import { join } from '@tauri-apps/api/path'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import { openPath } from '~/lib/app'
-import { defaultQuant, diarizeCatalog, embeddingCatalog, fileUrl, type CatalogFileEntry, type CatalogModel } from '~/lib/catalog'
-import * as config from '~/lib/config'
+import { catalogFileOf, diarizationEntryFor, diarizeCatalog, embeddingCatalog, embeddingEntryFor, fileUrl, type CatalogFileEntry, type CatalogModel } from '~/lib/catalog'
 import { downloadSnapshot, subscribeDownloads } from '~/lib/downloads'
 import { deleteModelFile, downloadModel, isModelFileUsable } from '~/lib/model'
 import { errorMessage } from '~/lib/errors'
+import type { NamedPath } from '~/lib/types'
 import { usePreferenceProvider } from '~/providers/preference'
 import { ModelsCatalogSection, useCatalogFiles } from './models-catalog'
 
@@ -31,13 +31,24 @@ function announceDiarizeModelChanged() {
 	window.dispatchEvent(new Event(DIARIZE_MODEL_CHANGED_EVENT))
 }
 
-/** The active diarization entry, falling back to the default if the persisted id is unknown. */
-function activeDiarization(models: CatalogModel[], id: string | null | undefined) {
-	return (
-		models.find((model) => model.id === (id || config.defaultDiarizationModelId)) ??
-		models.find((model) => model.id === config.defaultDiarizationModelId) ??
-		models[0]
-	)
+/**
+ * The active entry of a role and the installed path behind it, resolved exactly as the
+ * transcription request resolves it. Both role sections read their selection through this, so a
+ * stale or empty id marks the entry the request actually falls back to.
+ */
+function useActiveEntry(
+	models: CatalogModel[],
+	id: string | null | undefined,
+	resolve: (id: string | null | undefined, models: readonly CatalogModel[]) => CatalogModel | undefined,
+	installed: Map<string, NamedPath>,
+) {
+	const selected = useMemo(() => resolve(id, models), [resolve, id, models])
+	const activeId = selected?.id ?? null
+	const activePath = useMemo(() => {
+		const file = selected ? catalogFileOf(selected) : undefined
+		return file ? (installed.get(file.filename)?.path ?? null) : null
+	}, [selected, installed])
+	return { selected, activeId, activePath }
 }
 
 /**
@@ -49,9 +60,8 @@ export function useDiarizationModel(): DiarizationModel {
 	const preference = usePreferenceProvider()
 	const [state, setState] = useState<Omit<DiarizationModel, 'refresh'>>({ path: null, installed: false, checked: false })
 	const filename = useMemo(() => {
-		const model = activeDiarization(diarizeCatalog(), preference.diarizationModelId)
-		const file = model ? model.files[defaultQuant(model)] : undefined
-		return file?.filename ?? null
+		const entry = diarizationEntryFor(preference.diarizationModelId)
+		return entry ? (catalogFileOf(entry)?.filename ?? null) : null
 	}, [preference.diarizationModelId])
 
 	const refresh = useCallback(async () => {
@@ -105,12 +115,7 @@ export function ModelsDiarizationSection() {
 	const preference = usePreferenceProvider()
 	const models = useMemo(() => diarizeCatalog(), [])
 	const { installed, checked, refresh } = useCatalogFiles(models)
-	const activeId = preference.diarizationModelId || config.defaultDiarizationModelId
-	const activePath = useMemo(() => {
-		const model = models.find((candidate) => candidate.id === activeId)
-		const file = model ? model.files[defaultQuant(model)] : undefined
-		return file ? (installed.get(file.filename)?.path ?? null) : null
-	}, [models, activeId, installed])
+	const { activeId, activePath } = useActiveEntry(models, preference.diarizationModelId, diarizationEntryFor, installed)
 
 	async function download(model: CatalogModel, file: CatalogFileEntry) {
 		try {
@@ -165,12 +170,9 @@ export function ModelsVoiceProfilesSection() {
 	const preference = usePreferenceProvider()
 	const models = useMemo(() => embeddingCatalog(), [])
 	const { installed, checked, refresh } = useCatalogFiles(models)
-	const activeId = preference.embeddingModelId || config.defaultEmbeddingModelId
-	const activePath = useMemo(() => {
-		const model = models.find((candidate) => candidate.id === activeId)
-		const file = model ? model.files[defaultQuant(model)] : undefined
-		return file ? (installed.get(file.filename)?.path ?? null) : null
-	}, [models, activeId, installed])
+	// The embedding request has no default fallback: an unknown id sends nothing, so nothing is
+	// marked active either.
+	const { activeId, activePath } = useActiveEntry(models, preference.embeddingModelId, embeddingEntryFor, installed)
 
 	async function download(model: CatalogModel, file: CatalogFileEntry) {
 		try {

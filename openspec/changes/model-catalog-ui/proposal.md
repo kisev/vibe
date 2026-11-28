@@ -13,6 +13,8 @@ The models page also mixes roles into one large catalog. Cards are big, the same
 - The active diarization model becomes a preference (`diarizationModelId`) instead of `config.diarizeModelFilename`; the old constant remains only as the migration default and download source.
 - The catalog layout becomes compact: denser rows with name, role note, size, quant and install state, and the action that applies to that state.
 - The embedding section keeps its selection and gains room for a second model without a layout change.
+- The first run installs the whole default set, not just the speech-to-text model: the default diarization and voice-profile models download with it, so no role opens on an "active" model that is not on disk.
+- A row whose entry ships a single quantization shows it as a label instead of a chooser, and the active mark only appears when the selected file is installed.
 
 ## Capabilities
 

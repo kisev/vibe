@@ -6,7 +6,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import successSound from '~/assets/success.mp3'
 import { m } from '~/paraglide/messages.js'
-import { CATALOG, defaultQuant } from '~/lib/catalog'
+import { catalogFileOf, diarizationEntryFor, embeddingEntryFor } from '~/lib/catalog'
 import * as config from '~/lib/config'
 import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
 import { validPath } from '~/lib/media'
@@ -381,11 +381,8 @@ export async function buildSharedOptions(preference: Preference) {
  */
 async function resolveDiarizationModel(preference: Preference, modelsFolder: string | null): Promise<string | null> {
 	if (!preference.diarizeEnabled || !modelsFolder) return null
-	const wanted = preference.diarizationModelId || config.defaultDiarizationModelId
-	const entry =
-		CATALOG.models.find((model) => model.id === wanted && model.role === 'diarize') ??
-		CATALOG.models.find((model) => model.id === config.defaultDiarizationModelId && model.role === 'diarize')
-	const file = entry ? entry.files[defaultQuant(entry)] : undefined
+	const entry = diarizationEntryFor(preference.diarizationModelId)
+	const file = entry ? catalogFileOf(entry) : undefined
 	if (!file) return null
 	const path = `${modelsFolder}/${file.filename}`
 	return (await isModelFileUsable(path).catch(() => true)) ? path : null
@@ -398,8 +395,8 @@ async function resolveDiarizationModel(preference: Preference, modelsFolder: str
  */
 async function resolveEmbeddingModel(preference: Preference, modelsFolder: string | null): Promise<string | null> {
 	if (!preference.voiceMemoryEnabled || !preference.diarizeEnabled || !modelsFolder) return null
-	const entry = CATALOG.models.find((model) => model.id === preference.embeddingModelId && model.role === 'embedding')
-	const file = entry ? entry.files[defaultQuant(entry)] : undefined
+	const entry = embeddingEntryFor(preference.embeddingModelId)
+	const file = entry ? catalogFileOf(entry) : undefined
 	if (!file) return null
 	const path = `${modelsFolder}/${file.filename}`
 	return (await isModelFileUsable(path).catch(() => true)) ? path : null
