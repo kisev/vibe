@@ -39,4 +39,30 @@ describe('the site names the fork', () => {
 
 		expect(offenders).toEqual([])
 	})
+
+	it('keeps upstream in the two credit constants and nowhere else in their file', () => {
+		const upstreamLines = readFileSync(join(ROOT, 'src/lib/site.ts'), 'utf8')
+			.split('\n')
+			.filter((line) => UPSTREAM.test(line))
+
+		expect(upstreamLines).toEqual([
+			"export const upstreamRepoURL = 'https://github.com/thewh1teagle/vibe'",
+			"export const upstreamAuthorURL = 'https://github.com/thewh1teagle'",
+		])
+	})
+})
+
+describe('the site publishes one fork identity', () => {
+	const SITE = 'https://kisev.github.io/vibe/'
+
+	it('names the same fork address in the canonical URL, og:url and structured data', () => {
+		const index = readFileSync(join(ROOT, 'index.html'), 'utf8')
+		const structured = JSON.parse(readFileSync(join(ROOT, 'public/structured-data.jsonld'), 'utf8')) as {
+			'@graph': Array<{ '@type': string; url?: string }>
+		}
+
+		expect(index).toContain(`<link rel="canonical" href="${SITE}"`)
+		expect(index).toContain(`<meta property="og:url" content="${SITE}"`)
+		expect(structured['@graph'].find((node) => node['@type'] === 'WebSite')?.url).toBe(SITE)
+	})
 })

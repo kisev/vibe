@@ -51,7 +51,7 @@ function PlatformOption({ platform }: { platform: AiPlatform }) {
  * A base URL that only commits when its host is loopback. The draft stays visible so the person
  * can correct a typo, while a remote address is refused and explained instead of being saved.
  */
-function LocalEndpointRow({
+export function LocalEndpointRow({
 	label,
 	hint,
 	description,

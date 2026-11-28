@@ -12,11 +12,11 @@ Work through these checks before filing a bug. Each one narrows whether the prob
 **Settings → Prepare debug bundle** lists what the archive will contain, then writes one `.zip` into the app's config folder and reveals it. It contains:
 
 - `info.txt` — app and server versions, platform, and the model catalog digest.
-- `settings.json` — preferences with secrets reduced to their presence and paths to file names. A setting that is not on the allowlist is left out.
+- `settings.json` — preferences with secrets reduced to their presence and paths to file names. A setting that is not on the allowlist is left out, except a key that names itself a secret, which is reduced to whether it is set.
 - `log.txt` — the full current log.
 - `README.txt` — the same description, so the file explains itself.
 
-The archive never leaves the machine on its own. Review it and attach it to an issue when a maintainer asks for the full log; it contains no audio, video, transcripts, or paths to your media.
+The archive never leaves the machine on its own. Review it and attach it to an issue when a maintainer asks for the full log; it contains no audio, video or transcripts, and the only media paths it can carry are the ones the log already recorded.
 
 ## Run with logs
 

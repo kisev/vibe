@@ -4,7 +4,7 @@
 
 ### Requirement: Sequential runs with timing
 
-The comparison SHALL transcribe the same input on each selected model one after another, loading one model at a time, and SHALL report the wall-clock processing time of every completed run. Runs of one comparison SHALL use identical transcription options — the language preference, the selected VAD model for models that cannot plan their input without one (Nemotron-3 by default), and the same speaker separation when the user enabled it — so the difference between results is the model, not the settings.
+The comparison SHALL transcribe the same input on each selected model one after another, one model loaded at a time, and SHALL report the wall-clock processing time of every completed run. Every run of one comparison SHALL use identical transcription options — language, the selected VAD model, and the same speaker separation when enabled — so only the model differs.
 
 #### Scenario: Order of runs
 

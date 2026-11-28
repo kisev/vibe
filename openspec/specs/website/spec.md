@@ -2,13 +2,13 @@
 
 ## Purpose
 
-How the public site is built and deployed: which refs may publish it, what a release event does, and whether the phone handoff is part of the artifact.
+How the public site is built, deployed and navigated: which refs may publish it, whose addresses and identity it publishes, what a release event does, whether the phone handoff is part of the artifact, how the dev channel is surfaced, and how every section is reached.
 
 ## Requirements
 
 ### Requirement: Only `main` deploys the public site
 
-The Deploy Website workflow SHALL run for pushes to `main` that touch site inputs and for explicit manual dispatches, and SHALL NOT run because of a release or a `dev` push. A run on a ref other than `main` SHALL fail instead of reporting a skipped deploy as a success. The release site SHALL be built from `main`; the dev preview SHALL be built from the `dev` tree inside that deploy.
+The Deploy Website workflow SHALL run for pushes to `main` that touch site inputs, for explicit manual dispatches, and for the dev-build workflow's automated dev-manifest refresh dispatch. It SHALL NOT run because of a release push or a `dev` push. A run on a ref other than `main` SHALL fail instead of reporting a skipped deploy as a success. The release site SHALL be built from `main` only — no dev preview is built or published by any deploy.
 
 #### Scenario: A dev release is published
 
@@ -25,7 +25,6 @@ The Deploy Website workflow SHALL run for pushes to `main` that touch site input
 
 - **WHEN** a commit touching site inputs is pushed to `dev`
 - **THEN** no Deploy Website run is created for that push
-- **AND** the dev preview under `/vibe/dev/` updates on the next deploy from `main`
 
 #### Scenario: A dispatch on another ref fails
 
@@ -35,7 +34,13 @@ The Deploy Website workflow SHALL run for pushes to `main` that touch site input
 #### Scenario: Someone needs a deployment without a push
 
 - **WHEN** the workflow is dispatched manually on `main`
-- **THEN** it builds and deploys the release site and the current dev preview
+- **THEN** it builds and deploys the release site from `main` only
+
+#### Scenario: The dev-build workflow refreshes the dev manifest
+
+- **WHEN** a dev build finishes and the dev-build workflow dispatches the Deploy Website workflow to refresh the dev channel manifest
+- **THEN** the dispatch runs on `main` and the deploy updates only the served dev updater manifest
+- **AND** no dev preview is built or published
 
 ### Requirement: The phone handoff is optional
 
@@ -51,30 +56,6 @@ The site SHALL publish without `/phone/` when the release line (`main`) does not
 - **WHEN** `main` contains `handoff/`
 - **THEN** the phone PWA is built and deployed with the site
 
-### Requirement: The site publishes a dev twin from dev
-
-The deployed site SHALL serve the production build at `/vibe/` and a build of `dev` at `/vibe/dev/`, published together by one deploy. The dev build SHALL use hash routing so every dev route stays within its own base, and SHALL identify itself as a development preview.
-
-#### Scenario: A dev change reaches the dev site
-
-- **WHEN** a website change lands on `dev`
-- **THEN** the next deploy from `main`, or a manual dispatch, publishes the production site from `main` and the dev site from `dev` together
-
-#### Scenario: A dev deep link
-
-- **WHEN** the dev site is opened at `/vibe/dev/#/roadmap`
-- **THEN** the dev app renders its roadmap inside the dev base, without falling back to the production app
-
-#### Scenario: A dev page that keeps its own anchor state
-
-- **WHEN** the dev preview opens a documentation page or a swept `-dev.` changelog version
-- **THEN** its navigation stays inside `/vibe/dev/#/` and the address bar is never rewritten to a path outside the dev base
-
-#### Scenario: The production site is unaffected
-
-- **WHEN** the production site is opened at `/vibe/roadmap`
-- **THEN** its path routing, language switch and 404 fallback behave exactly as before
-
 ### Requirement: The site carries no upstream support surfaces
 
 The website SHALL NOT show donation dialogs, supporter walls, funding links or other references to the original project's support channel. The privacy policy SHALL describe the local-only behaviour.
@@ -88,3 +69,61 @@ The website SHALL NOT show donation dialogs, supporter walls, funding links or o
 
 - **WHEN** the user opens the privacy page
 - **THEN** it states that no telemetry is collected and nothing is transmitted automatically
+
+### Requirement: The dev channel is linked, not rebuilt
+
+The site SHALL expose the repository's dev channel as links to files in the `dev` branch on GitHub — the unreleased changelog, the OpenSpec changes that back the roadmap, and the branch's recent commits — plus the dev updater manifest at its served address, and SHALL NOT build, assemble or serve a second bundle for it. The links SHALL show the branch's current content without a site deploy.
+
+#### Scenario: A visitor reads the unreleased notes
+
+- **WHEN** a visitor follows the dev changelog entry
+- **THEN** GitHub opens `dev`'s `i18n/changelog/unreleased.md` as it stands at that moment
+
+#### Scenario: A dev change lands
+
+- **WHEN** a change is pushed to `dev`
+- **THEN** the linked page shows it without any site build or deploy
+
+#### Scenario: A deploy runs
+
+- **WHEN** the deploy workflow runs
+- **THEN** it publishes content built from `main` only, and no `/vibe/dev/` path exists in the artifact
+
+### Requirement: The site publishes the fork's addresses
+
+Every address the site publishes — its canonical URL and social metadata, its sitemap and robots file, its machine-readable summary, its repository and download links, its installer's release URLs and its structured data — SHALL name the fork. The addresses SHALL agree with each other. Upstream SHALL appear only where the fork credits it: the brief footer credit (which links to the full acknowledgments section) and the documentation that explains the upstream relationship.
+
+#### Scenario: A visitor follows the repository link
+
+- **WHEN** a visitor opens the repository link in the footer or the call to action
+- **THEN** it opens the fork's repository
+
+#### Scenario: A crawler reads the site's identity
+
+- **WHEN** a crawler reads the canonical URL, `og:url` and the structured data
+- **THEN** all three name the same fork address
+
+#### Scenario: Someone installs from the installer
+
+- **WHEN** the published installer fetches a package
+- **THEN** it downloads the fork's release, not upstream's
+
+#### Scenario: A future edit reintroduces upstream
+
+- **WHEN** a site source or served asset mentions an upstream host outside the deliberate credits
+- **THEN** the attribution test fails and names the file
+
+### Requirement: The header carries the site's navigation
+
+Every site section SHALL be reachable from the header at every viewport width: at phone width the header SHALL present its links through a collapsed menu rather than hiding them. The footer SHALL NOT repeat those links.
+
+#### Scenario: A visitor on a phone
+
+- **WHEN** a visitor opens any page at phone width
+- **THEN** the header offers features, docs, changelog, roadmap, development and the download entry
+- **AND** the footer repeats none of them
+
+#### Scenario: A section is added
+
+- **WHEN** a new site section is introduced
+- **THEN** its link is added in the header's entry list only, and the footer needs no change

@@ -4,7 +4,7 @@
 
 ### Requirement: Browser hosts are configurable
 
-Settings SHALL list the hosts the embedded browser may load and SHALL let the user add and remove hosts. Matching SHALL be by host name over https, an entry covering its subdomains: a page loads only when its host, or a subdomain of it, is in the allowlist, and navigation to every other host SHALL be refused and the host recorded as blocked. The list SHALL start empty — no seeded defaults — with the previous `meeting.browserHosts` value migrated once. A blocked host SHALL be recorded once, however many of its requests are refused, and under the strict policy every resource request from a host outside the list SHALL be refused as well. Settings SHALL also show the unique blocked hosts, each with an Allow action that adds the host to the allowlist and reloads the page. While any browser window is open, Vibe SHALL suppress its own external call prompt.
+Settings SHALL list the hosts the browser may load and let the user add and remove them. Matching is by host name over https, an entry covering its subdomains; any other host is refused and recorded blocked. The list starts empty; `meeting.browserHosts` migrates once. A blocked host is recorded once, and under strict every resource from an unlisted host is refused too. Settings SHALL show blocked hosts with an Allow action and suppress Vibe's external call prompt while a browser window is open.
 
 #### Scenario: An allowlisted host
 
@@ -38,7 +38,7 @@ Settings SHALL list the hosts the embedded browser may load and SHALL let the us
 
 ### Requirement: A policy change applies to open windows
 
-The policy SHALL have two strictness modes, `strict` and `trusted-site`, with `strict` as the default. Under `strict`, every origin, navigation and resource alike, must be on the allowlist. Under `trusted-site`, a page opened on an allowlisted host may load its resources from anywhere, while navigation still requires the allowlist. No mode SHALL drop the navigation allowlist. Changing the policy SHALL affect the window that is already open, without closing and reopening it: the next request follows the new mode.
+The policy SHALL have two modes, `strict` (the default) and `trusted-site`. Under `strict`, every origin — navigation and resource alike — must be on the allowlist; under `trusted-site`, a page on an allowed host may load resources from anywhere, while navigation still requires the allowlist. Changing the mode SHALL affect an open window on its next request, without reopening it.
 
 #### Scenario: The default is strict
 
@@ -62,7 +62,7 @@ The policy SHALL have two strictness modes, `strict` and `trusted-site`, with `s
 
 ### Requirement: The blocked list grows the chrome instead of a popup
 
-The chrome SHALL show blocked hosts in a region that is part of the chrome webview: pressing the shield grows the chrome by one fixed blocked-list region height and shrinks the page below it, and pressing again restores the toolbar. The region is tall enough for a handful of hosts and scrolls past that, so the list SHALL never be clipped by the page. While the strict policy is blocking a host, the region SHALL offer each blocked host an Allow action of its own, so unblocking never requires a trip to Settings; allowing a host adds it to the allowlist and reloads the page. The region SHALL be hidden when nothing is blocked or the policy is not strict.
+The chrome SHALL show blocked hosts inside the chrome webview: pressing the shield grows it by one fixed blocked-list region height and shrinks the page below, and pressing again restores the toolbar. The region SHALL scroll past a handful of hosts so the list is never clipped. It SHALL offer an Allow action per blocked host while strict is active, and SHALL be hidden when nothing is blocked or the policy is trusted-site.
 
 #### Scenario: Opening the blocked list
 
