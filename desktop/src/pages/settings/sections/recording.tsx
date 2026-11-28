@@ -19,12 +19,7 @@ import {
 	type MeetingDetectionStatus,
 	type MeetingSource,
 } from '~/lib/meeting-prompt'
-import {
-	clampLongSilenceMinutes,
-	DEFAULT_LONG_SILENCE_MINUTES,
-	MAX_LONG_SILENCE_MINUTES,
-	MIN_LONG_SILENCE_MINUTES,
-} from '~/lib/recording-limits'
+import { clampLongSilenceMinutes, DEFAULT_LONG_SILENCE_MINUTES, MAX_LONG_SILENCE_MINUTES, MIN_LONG_SILENCE_MINUTES } from '~/lib/recording-limits'
 import type { PermissionStatus } from '~/lib/permissions'
 import { m } from '~/paraglide/messages.js'
 import { useRecordingShortcut } from '~/providers/recording-shortcut'
@@ -48,7 +43,7 @@ export function normalizePermissionStatus(value: PermissionStatus | boolean): Pe
 	return value
 }
 
-function PermissionRow({ kind, label, description }: { kind: PermissionKind; label: string; description: string }) {
+function PermissionRow({ kind, label, hint, description }: { kind: PermissionKind; label: string; hint: string; description: string }) {
 	const [status, setStatus] = useState<PermissionStatus | null>(null)
 	const [checking, setChecking] = useState(true)
 	const statusCommand = kind === 'microphone' ? 'get_microphone_permission_status' : 'get_system_audio_permission_status'
@@ -101,7 +96,7 @@ function PermissionRow({ kind, label, description }: { kind: PermissionKind; lab
 	const showRequest = status === 'not_determined' || status === null || (kind === 'system_audio' && status === 'denied')
 
 	return (
-		<SettingsRow label={label} description={description}>
+		<SettingsRow label={label} hint={hint} description={description}>
 			<span className="text-xs text-muted-foreground">
 				{checking ? m.permissionChecking() : status ? statusLabels[status]() : m.permissionCheckFailed()}
 			</span>
@@ -155,7 +150,7 @@ function MeetPermissionRow({ enabled }: { enabled: boolean }) {
 	if (!enabled || status === null || status === 'granted' || status === 'not_applicable') return null
 
 	return (
-		<SettingsRow label={m.meetPermission()} description={m.meetPermissionInfo()}>
+		<SettingsRow label={m.meetPermission()} hint={m.meetPermissionInfo()} description={m.meetPermissionExplanation()}>
 			<button
 				type="button"
 				onClick={() => void invoke('open_screen_recording_settings')}
@@ -178,9 +173,7 @@ const MEETING_SOURCE_NAMES: Record<MeetingSource, string> = {
 function observationText(status: MeetingDetectionStatus): string {
 	const observed = status.lastObservation
 	if (!observed) return m.meetingDetectionNothingYet()
-	const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(
-		new Date(observed.atMs),
-	)
+	const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(observed.atMs))
 	const source = observed.source ? MEETING_SOURCE_NAMES[observed.source] : null
 	return source ? m.meetingDetectionLastSaw({ source, time }) : m.meetingDetectionLastObserved({ time })
 }
@@ -221,15 +214,9 @@ function DetectionStatusRow({ enabled }: { enabled: boolean }) {
 	return (
 		<SettingsRow
 			label={m.meetingDetectionStatus()}
-			description={
-				status
-					? `${observationText(status)}${status.approximate ? ` ${m.meetingDetectionApproximate()}` : ''}`
-					: m.meetingDetectionNothingYet()
-			}>
+			hint={status ? `${observationText(status)}${status.approximate ? ` ${m.meetingDetectionApproximate()}` : ''}` : m.meetingDetectionNothingYet()}>
 			<div className="flex items-center gap-2">
-				<span className="text-xs text-muted-foreground">
-					{enabled && status?.running ? m.meetingDetectionRunning() : m.meetingDetectionStopped()}
-				</span>
+				<span className="text-xs text-muted-foreground">{enabled && status?.running ? m.meetingDetectionRunning() : m.meetingDetectionStopped()}</span>
 				<Button variant="outline" size="sm" onClick={() => void invoke('show_log_path')}>
 					{m.meetingDetectionShowLog()}
 				</Button>
@@ -267,10 +254,13 @@ export function RecordingSection() {
 			<VideoRecordingSettings />
 
 			<SettingsGroup title={m.meetingDetection()}>
-				<SettingsRow label={<MeetingServiceIcons label={m.supportedMeetingServices()} />} description={m.meetingDetectionInfo()}>
+				<SettingsRow
+					label={<MeetingServiceIcons label={m.supportedMeetingServices()} />}
+					hint={m.meetingDetectionInfo()}
+					description={m.meetingDetectionExplanation()}>
 					<Switch checked={meetingDetectionEnabled} onCheckedChange={setMeetingDetectionEnabled} aria-label={m.meetingDetection()} />
 				</SettingsRow>
-				<SettingsRow label={m.meetingDetectionDelay()} description={m.meetingDetectionDelayInfo()}>
+				<SettingsRow label={m.meetingDetectionDelay()} hint={m.meetingDetectionDelayInfo()} description={m.meetingDetectionDelayExplanation()}>
 					<Input
 						type="number"
 						min={MIN_MEETING_PROMPT_DELAY_SECONDS}
@@ -287,18 +277,21 @@ export function RecordingSection() {
 			</SettingsGroup>
 
 			<SettingsGroup title={m.recordingControls()}>
-				<SettingsRow label={m.autoTranscribeAfterRecording()} description={m.autoTranscribeAfterRecordingInfo()}>
+				<SettingsRow
+					label={m.autoTranscribeAfterRecording()}
+					hint={m.autoTranscribeAfterRecordingInfo()}
+					description={m.autoTranscribeAfterRecordingExplanation()}>
 					<Switch
 						checked={autoTranscribeAfterRecording}
 						onCheckedChange={setAutoTranscribeAfterRecording}
 						aria-label={m.autoTranscribeAfterRecording()}
 					/>
 				</SettingsRow>
-				<SettingsRow label={m.recordingShortcutEnabled()} description={m.recordingShortcutEnabledInfo()}>
+				<SettingsRow label={m.recordingShortcutEnabled()} hint={m.recordingShortcutEnabledInfo()} description={m.recordingShortcutEnabledExplanation()}>
 					<Switch checked={shortcut.recordingShortcutEnabled} onCheckedChange={shortcut.setRecordingShortcutEnabled} />
 				</SettingsRow>
 				{shortcut.recordingShortcutEnabled && (
-					<SettingsRow label={m.recordingShortcut()} description={m.recordingShortcutInfo()}>
+					<SettingsRow label={m.recordingShortcut()} hint={m.recordingShortcutInfo()} description={m.recordingShortcutExplanation()}>
 						<ShortcutRecorder
 							value={shortcut.recordingShortcut}
 							onChange={shortcut.setRecordingShortcut}
@@ -307,7 +300,7 @@ export function RecordingSection() {
 						/>
 					</SettingsRow>
 				)}
-				<SettingsRow label={m.recordingSilenceMinutes()} description={m.recordingSilenceMinutesInfo()}>
+				<SettingsRow label={m.recordingSilenceMinutes()} hint={m.recordingSilenceMinutesInfo()} description={m.recordingSilenceMinutesExplanation()}>
 					<Input
 						type="number"
 						min={MIN_LONG_SILENCE_MINUTES}
@@ -323,8 +316,18 @@ export function RecordingSection() {
 
 			{isMacOS && (
 				<SettingsGroup title={m.recordingPermissions()}>
-					<PermissionRow kind="microphone" label={m.microphonePermission()} description={m.microphonePermissionInfo()} />
-					<PermissionRow kind="system_audio" label={m.systemAudioPermission()} description={m.systemAudioPermissionInfo()} />
+					<PermissionRow
+						kind="microphone"
+						label={m.microphonePermission()}
+						hint={m.microphonePermissionInfo()}
+						description={m.microphonePermissionExplanation()}
+					/>
+					<PermissionRow
+						kind="system_audio"
+						label={m.systemAudioPermission()}
+						hint={m.systemAudioPermissionInfo()}
+						description={m.systemAudioPermissionExplanation()}
+					/>
 				</SettingsGroup>
 			)}
 		</div>

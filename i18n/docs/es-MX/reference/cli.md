@@ -1,4 +1,4 @@
-<!-- source: 82b1f22a4618 -->
+<!-- source: 462496c24eeb -->
 
 # Línea de comandos
 
@@ -33,7 +33,7 @@ El binario del servidor es `vibe-server`; un checkout de desarrollo puede llamar
 | `--cache-dir <dir>` | Conserva los fragmentos terminados para que una ejecución interrumpida se reanude |
 | `--chunk-seconds <n>` | Longitud planificada del fragmento, limitada por la ventana del modelo |
 
-`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--max-segment-len`, `--best-of` y `--beam-size` ajustan el motor; ejecuta `--help` para ver sus valores predeterminados.
+`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--best-of` y `--beam-size` ajustan el motor; ejecuta `--help` para ver sus valores predeterminados. `--max-segment-len` se acepta para scripts antiguos y el motor unificado la ignora; los segmentos por oración se devuelven siempre, y `--word-timestamps` selecciona la granularidad.
 
 ## Opciones de serve
 

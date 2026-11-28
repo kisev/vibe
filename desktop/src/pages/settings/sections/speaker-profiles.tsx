@@ -55,21 +55,13 @@ export function SpeakerProfilesSection({ vm }: { vm: SettingsViewModel }) {
 	return (
 		<div className="space-y-6">
 			<SettingsGroup title={m.voiceProfiles()} description={m.voiceProfilesDescription()}>
-				<SettingsRow label={m.voiceMemoryEnabled()} description={m.voiceMemoryEnabledInfo()}>
+				<SettingsRow label={m.voiceMemoryEnabled()} hint={m.voiceMemoryEnabledInfo()} description={m.voiceMemoryEnabledExplanation()}>
 					<Switch checked={preference.voiceMemoryEnabled} onCheckedChange={preference.setVoiceMemoryEnabled} />
 				</SettingsRow>
-				<SettingsRow label={m.speakerAutoNameAt()} description={m.speakerAutoNameAtInfo()}>
-					<NumberField
-						value={thresholds.autoNameAt}
-						min={0}
-						max={100}
-						step={5}
-						suffix="%"
-						aria-label={m.speakerAutoNameAt()}
-						onChange={setAuto}
-					/>
+				<SettingsRow label={m.speakerAutoNameAt()} hint={m.speakerAutoNameAtInfo()} description={m.speakerAutoNameAtExplanation()}>
+					<NumberField value={thresholds.autoNameAt} min={0} max={100} step={5} suffix="%" aria-label={m.speakerAutoNameAt()} onChange={setAuto} />
 				</SettingsRow>
-				<SettingsRow label={m.speakerAskAt()} description={m.speakerAskAtInfo()}>
+				<SettingsRow label={m.speakerAskAt()} hint={m.speakerAskAtInfo()} description={m.speakerAskAtExplanation()}>
 					<NumberField
 						value={thresholds.askAt}
 						min={0}
@@ -135,9 +127,7 @@ export function SpeakerProfilesSection({ vm }: { vm: SettingsViewModel }) {
 									</Button>
 									{others.length > 0 && (
 										<>
-											<Select
-												value={target}
-												onValueChange={(value) => setMergeTargets({ ...mergeTargets, [profile.id]: value })}>
+											<Select value={target} onValueChange={(value) => setMergeTargets({ ...mergeTargets, [profile.id]: value })}>
 												<SelectTrigger className="h-8 w-36 rounded-lg text-[12px]" aria-label={m.voiceProfileMerge()}>
 													<SelectValue placeholder={m.voiceProfileMerge()} />
 												</SelectTrigger>

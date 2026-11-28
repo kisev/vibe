@@ -59,7 +59,11 @@ function RunStatus({ run }: { run: ComparisonRun }) {
 		)
 	}
 	if (run.status === 'error') {
-		return <span className="text-xs text-destructive">{m.error()}: {run.error}</span>
+		return (
+			<span className="text-xs text-destructive">
+				{m.error()}: {run.error}
+			</span>
+		)
 	}
 	return (
 		<span className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -228,7 +232,7 @@ export function ModelsComparisonSection({ vm }: { vm: SettingsViewModel }) {
 	return (
 		<SettingsGroup title={m.compareModels()}>
 			<SettingsRow
-				description={m.infoCompareRecord()}
+				hint={m.infoCompareRecord()}
 				label={
 					input ? (
 						<span className="flex items-center gap-1.5">
@@ -247,7 +251,12 @@ export function ModelsComparisonSection({ vm }: { vm: SettingsViewModel }) {
 				) : phase === 'recording' ? (
 					<>
 						<span className="text-xs text-muted-foreground">{m.compareRecording()}</span>
-						<IconAction label={m.compareStopRecording()} icon={<Square className="h-4 w-4" />} disabled={busy} onClick={() => void stopRecording()} />
+						<IconAction
+							label={m.compareStopRecording()}
+							icon={<Square className="h-4 w-4" />}
+							disabled={busy}
+							onClick={() => void stopRecording()}
+						/>
 					</>
 				) : input ? (
 					<IconAction label={m.cancel()} icon={<X className="h-4 w-4" />} disabled={busy} onClick={resetInput} />
@@ -263,7 +272,7 @@ export function ModelsComparisonSection({ vm }: { vm: SettingsViewModel }) {
 			</SettingsRow>
 
 			{diarization.installed && (
-				<SettingsRow label={m.diarization()} description={m.infoDiarization()}>
+				<SettingsRow label={m.diarization()} hint={m.infoDiarization()} description={m.diarizationExplanation()}>
 					<Switch
 						checked={diarize}
 						disabled={busy}
@@ -275,7 +284,7 @@ export function ModelsComparisonSection({ vm }: { vm: SettingsViewModel }) {
 				</SettingsRow>
 			)}
 
-			<SettingsField label={m.comparePickModels()} description={m.infoComparePickModels()}>
+			<SettingsField label={m.comparePickModels()} hint={m.infoComparePickModels()} description={m.comparePickModelsExplanation()}>
 				<div className="space-y-1">
 					{selectableModels.map((entry) => {
 						const active = selected.has(entry.path)
@@ -322,9 +331,7 @@ export function ModelsComparisonSection({ vm }: { vm: SettingsViewModel }) {
 				</SettingsRow>
 			))}
 
-			{input && (
-				<ModelsComparisonResults input={input} runs={runs} open={showResults} onOpenChange={setShowResults} />
-			)}
+			{input && <ModelsComparisonResults input={input} runs={runs} open={showResults} onOpenChange={setShowResults} />}
 		</SettingsGroup>
 	)
 }

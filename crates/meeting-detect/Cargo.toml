@@ -8,7 +8,6 @@ license = "MIT"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sysinfo = "0.40"
 tracing = "0.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -22,6 +21,10 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSRunningApplication", "NSWorkspace"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+# sysinfo is used only inside the windows-gated platform module (mapping audio
+# sessions to executable paths); declaring it unconditionally left every Linux
+# and macOS build carrying an unused dependency.
+sysinfo = "0.40"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Media_Audio",

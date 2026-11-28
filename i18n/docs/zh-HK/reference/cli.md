@@ -1,4 +1,4 @@
-<!-- source: 82b1f22a4618 -->
+<!-- source: 462496c24eeb -->
 
 # 命令列
 
@@ -33,7 +33,7 @@
 | `--cache-dir <dir>` | 保留已完成的分塊，令中斷的執行可以繼續 |
 | `--chunk-seconds <n>` | 計劃的分塊長度，受模型視窗上限限制 |
 
-`--enhance-audio`、`--temperature`、`--max-text-ctx`、`--max-segment-len`、`--best-of` 和 `--beam-size` 會調整引擎；執行 `--help` 查看其預設值。
+`--enhance-audio`、`--temperature`、`--max-text-ctx`、`--best-of` 和 `--beam-size` 會調整引擎；執行 `--help` 查看其預設值。`--max-segment-len` 只是為兼容舊指令稿而接受，統一引擎會忽略它；一律傳回句子分段，粒度由 `--word-timestamps` 選擇。
 
 ## 服務選項
 

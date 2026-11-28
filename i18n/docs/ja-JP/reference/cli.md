@@ -1,4 +1,4 @@
-<!-- source: 82b1f22a4618 -->
+<!-- source: 462496c24eeb -->
 
 # コマンドライン
 
@@ -33,7 +33,7 @@
 | `--cache-dir <dir>` | 完了したチャンクを保持し、中断した実行を再開できるようにする |
 | `--chunk-seconds <n>` | 計画するチャンク長。モデルのウィンドウが上限 |
 
-`--enhance-audio`、`--temperature`、`--max-text-ctx`、`--max-segment-len`、`--best-of`、`--beam-size` はエンジンを調整します。デフォルト値は `--help` を実行して確認してください。
+`--enhance-audio`、`--temperature`、`--max-text-ctx`、`--best-of`、`--beam-size` はエンジンを調整します。デフォルト値は `--help` を実行して確認してください。`--max-segment-len` は古いスクリプトとの互換性のために受け付けられますが、統合エンジンでは無視されます。文単位のセグメントは常に返され、粒度は `--word-timestamps` で選択します。
 
 ## serve のオプション
 

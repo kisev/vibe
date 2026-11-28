@@ -44,11 +44,19 @@ export const settingsNav = (page: Page) => page.getByRole('navigation')
 export const settingsSurface = (page: Page) => settingsNav(page).locator('xpath=../..')
 
 /**
- * The active section's title. It must stay scoped to the settings sheet: the main page
- * remains in the accessibility tree behind the overlay and renders its own h2
- * ("Recording ready"), so a document-wide lookup can match two elements.
+ * The section column: the sheet half beside the sidebar, where the active section and its
+ * title render. Reached through the nav — the nearest landmark to it — so call sites keep
+ * handing the page.
  */
-export const sectionHeading = (page: Page) => settingsSurface(page).getByRole('heading', { level: 2 })
+const settingsSection = (page: Page) => settingsNav(page).locator('xpath=../following-sibling::div[1]')
+
+/**
+ * The active section's title, matched inside the section column only. The main page stays
+ * in the accessibility tree behind the overlay and renders its own h2 ("Recording ready"),
+ * and the sidebar column shares the sheet with the section, so a lookup any wider can match
+ * a heading this section never rendered and pass the assertion for the wrong reason.
+ */
+export const sectionHeading = (page: Page) => settingsSection(page).getByRole('heading', { level: 2 })
 
 export async function goToSection(page: Page, label: string): Promise<void> {
 	await settingsNav(page).getByRole('button', { name: label, exact: true }).click()

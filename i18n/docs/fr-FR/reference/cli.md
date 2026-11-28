@@ -1,4 +1,4 @@
-<!-- source: 82b1f22a4618 -->
+<!-- source: 462496c24eeb -->
 
 # Ligne de commande
 
@@ -33,7 +33,7 @@ Le binaire serveur est `vibe-server` ; un checkout de développement peut l’ap
 | `--cache-dir <dir>` | Conserver les fragments terminés pour qu’une exécution interrompue reprenne |
 | `--chunk-seconds <n>` | Longueur de fragment planifiée, plafonnée par la fenêtre du modèle |
 
-`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--max-segment-len`, `--best-of` et `--beam-size` règlent le moteur ; exécutez `--help` pour connaître leurs valeurs par défaut.
+`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--best-of` et `--beam-size` règlent le moteur ; exécutez `--help` pour connaître leurs valeurs par défaut. `--max-segment-len` est accepté pour les anciens scripts et ignoré par le moteur unifié ; les segments de phrase sont toujours renvoyés, et `--word-timestamps` sélectionne la granularité.
 
 ## Options de serve
 

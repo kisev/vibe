@@ -549,6 +549,7 @@ fn settings_device_names(app: &AppHandle) -> Vec<String> {
 
 /// Parses device names out of a raw settings JSON — the shape `settings_device_names`
 /// reads from the live store. Exposed for the settings-shape test.
+#[cfg(test)]
 fn device_names_from_settings(raw: &str) -> Vec<String> {
     let Ok(parsed) = serde_json::from_str::<serde_json::Value>(raw) else {
         if !raw.trim().is_empty() {

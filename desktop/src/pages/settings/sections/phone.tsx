@@ -265,11 +265,15 @@ export function PhoneSection({ pairingOpen, onPairingChange }: { pairingOpen: bo
 					<h3 className="text-[13px] font-medium">{m.phoneConnection()}</h3>
 				</div>
 				<SettingsGroup>
-					<SettingsRow label={m.allowPhoneRecordings()} description={m.phoneHandoffToggleInfo()} clampDescription={false}>
+					<SettingsRow
+						label={m.allowPhoneRecordings()}
+						hint={m.phoneHandoffToggleInfo()}
+						description={m.phoneHandoffToggleExplanation()}
+						clampHint={false}>
 						<Switch aria-label={m.allowPhoneRecordings()} checked={status.enabled} disabled={busy} onCheckedChange={toggle} />
 					</SettingsRow>
 					{status.enabled && (
-						<SettingsRow label={m.pairAPhone()} description={m.phonePairDescription()} clampDescription={false}>
+						<SettingsRow label={m.pairAPhone()} hint={m.phonePairDescription()} description={m.phonePairExplanation()} clampHint={false}>
 							<Button size="sm" variant="outline" className="font-medium" onClick={() => onPairingChange(true)} disabled={busy}>
 								<QrCodeIcon aria-hidden="true" />
 								{m.phoneShowCode()}

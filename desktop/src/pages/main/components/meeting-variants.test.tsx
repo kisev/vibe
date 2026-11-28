@@ -2,7 +2,7 @@
 
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { m } from '~/paraglide/messages.js'
 import { TooltipProvider } from '~/components/ui/tooltip'
 import type { Job } from '../hooks/use-transcribe-queue'
@@ -13,9 +13,12 @@ const queue = vi.hoisted(() => ({
 	deleteVariant: vi.fn(async () => true),
 	rerunMeeting: vi.fn(async () => true),
 }))
+const ask = vi.hoisted(() => vi.fn(async () => false))
+const toastError = vi.hoisted(() => vi.fn())
 
 vi.mock('../session', () => ({ useSession: () => ({ queue }) }))
-vi.mock('@tauri-apps/plugin-dialog', () => ({ ask: vi.fn(async () => false) }))
+vi.mock('@tauri-apps/plugin-dialog', () => ({ ask }))
+vi.mock('sonner', () => ({ toast: { error: toastError } }))
 vi.mock('~/providers/preference', () => ({
 	usePreferenceProvider: () => ({ modelDisplayNames: {}, modelPath: '/models/ggml-base.bin', modelOptions: { lang: 'en' } }),
 }))
@@ -33,6 +36,12 @@ beforeAll(() => {
 	Element.prototype.releasePointerCapture ??= () => {}
 	Element.prototype.setPointerCapture ??= () => {}
 	Element.prototype.scrollIntoView ??= () => {}
+})
+
+beforeEach(() => {
+	ask.mockReset().mockResolvedValue(false)
+	queue.deleteVariant.mockReset().mockResolvedValue(true)
+	toastError.mockClear()
 })
 
 afterEach(cleanup)
@@ -87,5 +96,41 @@ describe('meeting variants bar', () => {
 		)
 		expect((screen.getByRole('button', { name: m.rerunMeeting() }) as HTMLButtonElement).disabled).toBe(false)
 		expect((screen.getByRole('combobox') as HTMLButtonElement).disabled).toBe(false)
+	})
+
+	it('confirms the variant delete and names the failure when the removal is refused', async () => {
+		render(
+			<TooltipProvider>
+				<MeetingVariantsBar job={job()} onCompare={vi.fn()} />
+			</TooltipProvider>,
+		)
+
+		ask.mockResolvedValue(true)
+		queue.deleteVariant.mockResolvedValue(false)
+		await userEvent.click(screen.getByRole('button', { name: m.deleteVariant() }))
+
+		// The dialog promises exactly a variant delete, and the refused removal is named.
+		expect(ask).toHaveBeenCalledWith(m.deleteVariantBody(), { title: m.deleteVariant(), kind: 'warning' })
+		expect(queue.deleteVariant).toHaveBeenCalledWith('job-1', 'v2')
+		expect(toastError).toHaveBeenCalledWith(
+			m.deleteTranscriptionFailed({ name: 'Standup' }),
+			expect.objectContaining({
+				description: m.deleteFailedInUse(),
+			}),
+		)
+	})
+
+	it('deletes the confirmed variant silently when the removal succeeds', async () => {
+		render(
+			<TooltipProvider>
+				<MeetingVariantsBar job={job()} onCompare={vi.fn()} />
+			</TooltipProvider>,
+		)
+
+		ask.mockResolvedValue(true)
+		await userEvent.click(screen.getByRole('button', { name: m.deleteVariant() }))
+
+		expect(queue.deleteVariant).toHaveBeenCalledWith('job-1', 'v2')
+		expect(toastError).not.toHaveBeenCalled()
 	})
 })

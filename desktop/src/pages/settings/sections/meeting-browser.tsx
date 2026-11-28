@@ -173,7 +173,7 @@ export function MeetingBrowserSettings() {
 		<div className="space-y-6">
 			{/* Taking a scheme from the application that owns it is opt-in and reversible. */}
 			<SettingsGroup title={m.meetingHandlers()} description={handlers && !handlers.supported ? m.meetingHandlersUnavailable() : m.meetingHandlersInfo()}>
-				<SettingsRow label={m.meetingHandlers()} description={m.infoMeetingHandlers()}>
+				<SettingsRow label={m.meetingHandlers()} hint={m.infoMeetingHandlers()} description={m.meetingHandlersExplanation()}>
 					<Switch
 						checked={handlers?.enabled ?? false}
 						disabled={!handlers?.supported}
@@ -185,7 +185,7 @@ export function MeetingBrowserSettings() {
 
 			{/* Two modes only; navigation is always gated. */}
 			<SettingsGroup>
-				<SettingsRow label={m.browserPolicy()} description={m.browserPolicyInfo()}>
+				<SettingsRow label={m.browserPolicy()} hint={m.browserPolicyInfo()} description={m.browserPolicyExplanation()}>
 					<select
 						aria-label={m.browserPolicy()}
 						value={policy}
@@ -208,7 +208,8 @@ export function MeetingBrowserSettings() {
 				))}
 				<SettingsField
 					label={m.browserAllowedHostAdd()}
-					description={m.infoMeetingHostAdd()}
+					hint={m.infoMeetingHostAdd()}
+					description={m.meetingHostAddExplanation()}
 					footer={error ? <span className="text-destructive">{error}</span> : undefined}>
 					<div className="flex gap-2">
 						<Input
@@ -251,7 +252,7 @@ export function MeetingBrowserSettings() {
 			)}
 
 			<SettingsGroup title={m.openInVibe()} description={m.openInVibeInfo()}>
-				<SettingsField label={m.openInVibeUrlLabel()} description={m.infoOpenInVibeLink()}>
+				<SettingsField label={m.openInVibeUrlLabel()} hint={m.infoOpenInVibeLink()} description={m.openInVibeLinkExplanation()}>
 					<div className="flex gap-2">
 						<Input
 							type="text"

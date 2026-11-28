@@ -11,6 +11,7 @@ import { PlaybackRateButton } from '~/components/playback-rate-button'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '~/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
 import { usePlaybackRate } from '~/lib/playback-rate'
+import { PLAYBACK_RELEASE_EVENT } from '~/lib/transcripts-store'
 import { cn } from '~/lib/style'
 import type { NamedPath } from '~/lib/types'
 import type { Job, PlaybackTrack } from '../hooks/use-transcribe-queue'
@@ -136,6 +137,27 @@ export default function PlayerBar({ job }: { job: Job }) {
 		}
 	}, [broadcast, sourcePath])
 	const { playbackRate, cyclePlaybackRate } = usePlaybackRate(audioRef, sourcePath)
+
+	// A deletion of this meeting asks the player to let go of its files first: an open audio
+	// element keeps the file locked on Linux and Windows, and the app must never be the reason
+	// its own removal fails. The element is released, not just paused — the handle has to close.
+	useEffect(() => {
+		const onRelease = (event: Event) => {
+			const folder = (event as CustomEvent<{ folder?: string }>).detail?.folder
+			if (!folder || job.meeting?.folder !== folder) return
+			const audio = audioRef.current
+			if (audio) {
+				audio.pause()
+				audio.removeAttribute('src')
+				audio.load()
+			}
+			setPlaying(false)
+			setCurrentTime(0)
+			broadcast(0, false)
+		}
+		window.addEventListener(PLAYBACK_RELEASE_EVENT, onRelease)
+		return () => window.removeEventListener(PLAYBACK_RELEASE_EVENT, onRelease)
+	}, [broadcast, job.meeting?.folder])
 
 	// `timeupdate` only fires ~4x/second which makes the fill step visibly; while playing, the
 	// position is sampled every animation frame instead so the bar glides.

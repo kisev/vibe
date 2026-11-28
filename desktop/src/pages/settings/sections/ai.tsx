@@ -53,12 +53,16 @@ function PlatformOption({ platform }: { platform: AiPlatform }) {
  */
 function LocalEndpointRow({
 	label,
+	hint,
 	description,
 	value,
 	placeholder,
 	onCommit,
 }: {
 	label: string
+	/** Short visible description under the label. */
+	hint: string
+	/** Longer explanation behind the info icon. */
 	description: string
 	value: string
 	placeholder?: string
@@ -68,7 +72,7 @@ function LocalEndpointRow({
 	useEffect(() => setDraft(value), [value])
 	const local = isLocalEndpoint(draft)
 	return (
-		<SettingsRow label={label} description={local ? description : <span className="text-destructive">{m.localEndpointRequired()}</span>}>
+		<SettingsRow label={label} hint={local ? hint : <span className="text-destructive">{m.localEndpointRequired()}</span>} description={description}>
 			<Input
 				value={draft}
 				onChange={(event) => {
@@ -148,7 +152,7 @@ function AssistantSettingsGroup({ vm }: { vm: SettingsViewModel }) {
 
 	return (
 		<SettingsGroup title={m.assistantSettingsTitle()} description={m.assistantSettingsInfo()}>
-			<SettingsRow label={m.assistantEnable()} description={liveModelDescription}>
+			<SettingsRow label={m.assistantEnable()} hint={liveModelDescription}>
 				{streaming.state.status === 'missing' && missingModel && (
 					<Button variant="outline" size="sm" className="rounded-lg" onClick={() => void downloadLiveModel()} disabled={downloading}>
 						{downloading ? <Spinner className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
@@ -161,7 +165,7 @@ function AssistantSettingsGroup({ vm }: { vm: SettingsViewModel }) {
 				<span className="italic">{m.assistantLiveModelInfo()}</span>
 			</SettingsNote>
 
-			<SettingsRow label={m.assistantMaxRequests()} description={m.assistantMaxRequestsInfo()}>
+			<SettingsRow label={m.assistantMaxRequests()} hint={m.assistantMaxRequestsInfo()} description={m.assistantMaxRequestsExplanation()}>
 				<NumberField
 					aria-label={m.assistantMaxRequests()}
 					value={settings.maxRequests}
@@ -172,7 +176,7 @@ function AssistantSettingsGroup({ vm }: { vm: SettingsViewModel }) {
 				/>
 			</SettingsRow>
 
-			<SettingsRow label={m.assistantTimeout()} description={m.assistantTimeoutInfo()}>
+			<SettingsRow label={m.assistantTimeout()} hint={m.assistantTimeoutInfo()} description={m.assistantTimeoutExplanation()}>
 				<NumberField
 					aria-label={m.assistantTimeout()}
 					value={settings.timeoutSeconds}
@@ -191,7 +195,7 @@ function AssistantSettingsGroup({ vm }: { vm: SettingsViewModel }) {
 
 			<SettingsRow
 				label={m.assistantTestConnection()}
-				description={
+				hint={
 					test?.status === 'ok' ? (
 						<span className="text-success">{m.aiTestOk({ ms: String(test.ms) })}</span>
 					) : test?.status === 'error' ? (
@@ -237,18 +241,18 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 	return (
 		<div className="space-y-6">
 			<SettingsGroup title={m.aiTasks()}>
-				<SettingsRow label={m.aiSummaryTask()} description={presetLabel(tasks.summary.preset)}>
+				<SettingsRow label={m.aiSummaryTask()} hint={presetLabel(tasks.summary.preset)}>
 					<Button variant="outline" size="sm" className="rounded-lg" onClick={() => onOpenPrompt('summary')}>
 						{m.aiEditPrompt()}
 					</Button>
 					<Switch checked={tasks.summary.enabled} onCheckedChange={(enabled) => setTask('summary', { enabled })} />
 				</SettingsRow>
 				{tasks.summary.enabled && (
-					<SettingsRow label={m.autoSummarizeOnFinish()} description={m.autoSummarizeOnFinishInfo()}>
+					<SettingsRow label={m.autoSummarizeOnFinish()} hint={m.autoSummarizeOnFinishInfo()} description={m.autoSummarizeOnFinishExplanation()}>
 						<Switch checked={tasks.summary.autoOnFinish} onCheckedChange={(autoOnFinish) => setTask('summary', { autoOnFinish })} />
 					</SettingsRow>
 				)}
-				<SettingsRow label={m.aiDictationTask()} description={presetLabel(tasks.dictation.preset)}>
+				<SettingsRow label={m.aiDictationTask()} hint={presetLabel(tasks.dictation.preset)}>
 					<Button variant="outline" size="sm" className="rounded-lg" onClick={() => onOpenPrompt('dictation')}>
 						{m.aiEditPrompt()}
 					</Button>
@@ -257,7 +261,7 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 			</SettingsGroup>
 
 			<SettingsGroup title={m.connection()}>
-				<SettingsRow label={m.llmPlatform()} description={m.infoLlmPlatform()}>
+				<SettingsRow label={m.llmPlatform()} hint={m.infoLlmPlatform()} description={m.llmPlatformExplanation()}>
 					<Select value={connection.platform} onValueChange={(platform: AiPlatform) => setConnection({ platform, model: defaultModel(platform) })}>
 						<SelectTrigger className={`w-52 ${rowControlClass}`}>
 							<SelectValue />
@@ -276,7 +280,8 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 					<>
 						<LocalEndpointRow
 							label={m.ollamaBaseUrl()}
-							description={m.infoOllamaBaseUrl()}
+							hint={m.infoOllamaBaseUrl()}
+							description={m.ollamaBaseUrlExplanation()}
 							value={connection.ollamaBaseUrl}
 							onCommit={(ollamaBaseUrl) => setConnection({ ollamaBaseUrl })}
 						/>
@@ -288,7 +293,8 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 									onClick={() => openUrl(`https://ollama.com/library/${connection.model}`)}
 								/>
 							}
-							description={m.infoLlmModel()}>
+							hint={m.infoLlmModel()}
+							description={m.llmModelExplanation()}>
 							<Input
 								value={connection.model}
 								onChange={(e) => setConnection({ model: e.target.value })}
@@ -303,12 +309,13 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 					<>
 						<LocalEndpointRow
 							label={m.baseUrl()}
-							description={m.infoBaseUrl()}
+							hint={m.infoBaseUrl()}
+							description={m.baseUrlExplanation()}
 							value={connection.openaiBaseUrl}
 							placeholder="http://localhost:11434/v1"
 							onCommit={(openaiBaseUrl) => setConnection({ openaiBaseUrl })}
 						/>
-						<SettingsRow label={m.apiKey()} description={m.infoApiKey()}>
+						<SettingsRow label={m.apiKey()} hint={m.infoApiKey()} description={m.apiKeyExplanation()}>
 							<Input
 								value={connection.openaiApiKey}
 								onChange={(e) => setConnection({ openaiApiKey: e.target.value })}
@@ -317,7 +324,7 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 								className={`w-64 ${rowControlClass}`}
 							/>
 						</SettingsRow>
-						<SettingsRow label={m.llmModel()} description={m.infoLlmModel()}>
+						<SettingsRow label={m.llmModel()} hint={m.infoLlmModel()} description={m.llmModelExplanation()}>
 							<Input
 								value={connection.model}
 								onChange={(e) => setConnection({ model: e.target.value })}
@@ -328,7 +335,7 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 					</>
 				)}
 
-				<SettingsRow label={m.contextSize()} description={m.infoContextSize()}>
+				<SettingsRow label={m.contextSize()} hint={m.infoContextSize()} description={m.contextSizeExplanation()}>
 					<NumberField
 						aria-label={m.contextSize()}
 						value={connection.contextTokens}
@@ -347,7 +354,7 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 
 				<SettingsRow
 					label={m.aiTestConnection()}
-					description={
+					hint={
 						test?.status === 'ok' ? (
 							<span className="text-success">{m.aiTestOk({ ms: String(test.ms) })}</span>
 						) : test?.status === 'error' ? (
@@ -385,7 +392,7 @@ export function AiTaskLink({ label, enabled, onClick }: { label: string; enabled
 	return (
 		<ActionRow
 			label={label}
-			description={enabled ? m.on() : m.off()}
+			hint={enabled ? m.on() : m.off()}
 			icon={<ChevronRight className="h-4 w-4 rtl:rotate-180" />}
 			onClick={onClick}
 			activateOnClick

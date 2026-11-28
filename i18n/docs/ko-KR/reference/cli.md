@@ -1,4 +1,4 @@
-<!-- source: 82b1f22a4618 -->
+<!-- source: 462496c24eeb -->
 
 # 명령줄
 
@@ -33,7 +33,7 @@
 | `--cache-dir <dir>` | 완료된 청크를 보관해 중단된 실행 재개 |
 | `--chunk-seconds <n>` | 계획된 청크 길이, 모델 윈도우로 제한 |
 
-`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--max-segment-len`, `--best-of`, `--beam-size`는 엔진을 조정합니다. 기본값은 `--help`를 실행하세요.
+`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--best-of`, `--beam-size`는 엔진을 조정합니다. 기본값은 `--help`를 실행하세요. `--max-segment-len`은 이전 스크립트와의 호환을 위해 허용되지만 통합 엔진에서는 무시됩니다. 문장 구간은 항상 반환되며, `--word-timestamps`가 세분화 수준을 선택합니다.
 
 ## Serve 옵션
 

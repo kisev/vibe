@@ -194,6 +194,85 @@ describe('compact catalog rows', () => {
 	})
 })
 
+describe('entry details under the row', () => {
+	it('expands the languages, streaming and translation availability under the row', async () => {
+		const user = userEvent.setup()
+		renderCatalog({ models: [fixture()] })
+
+		await user.click(screen.getByRole('button', { name: m.catalogDetails() }))
+
+		expect(screen.getByText(`${m.catalogLanguages()}: en`)).toBeTruthy()
+		// The fixture streams and translates: the positive facts, not limitation notes.
+		expect(screen.getByText(m.catalogStreaming())).toBeTruthy()
+		expect(screen.getByText(m.catalogTranslation())).toBeTruthy()
+		expect(screen.queryByText(m.modelLimitationStreaming())).toBeNull()
+		expect(screen.queryByText(m.modelLimitationTranslation())).toBeNull()
+		// Single language without detection: the language limitation is named too.
+		expect(screen.getByText(m.modelLimitationLanguage({ language: 'en' }))).toBeTruthy()
+	})
+
+	it('states the missing streaming and translation as limitations', async () => {
+		const user = userEvent.setup()
+		renderCatalog({
+			models: [
+				fixture({
+					id: 'plain',
+					name: 'Plain Model',
+					capabilities: { streaming: false, translate: false, languageDetection: false, timestamps: true },
+				}),
+			],
+		})
+
+		await user.click(screen.getByRole('button', { name: m.catalogDetails() }))
+
+		expect(screen.getByText(m.modelLimitationStreaming())).toBeTruthy()
+		expect(screen.getByText(m.modelLimitationTranslation())).toBeTruthy()
+		expect(screen.queryByText(m.catalogStreaming())).toBeNull()
+		expect(screen.queryByText(m.catalogTranslation())).toBeNull()
+	})
+
+	it('shows no limitation notes for a fully capable entry', async () => {
+		const user = userEvent.setup()
+		renderCatalog({
+			models: [
+				fixture({
+					id: 'capable',
+					name: 'Capable Model',
+					languages: ['en', 'de', 'es', 'fr', 'it', 'pt', 'ru'],
+					capabilities: { streaming: true, translate: true, languageDetection: true, timestamps: true },
+				}),
+			],
+		})
+
+		await user.click(screen.getByRole('button', { name: m.catalogDetails() }))
+
+		expect(screen.getByText(m.catalogStreaming())).toBeTruthy()
+		expect(screen.getByText(m.catalogTranslation())).toBeTruthy()
+		expect(screen.queryByText(m.modelLimitationStreaming())).toBeNull()
+		expect(screen.queryByText(m.modelLimitationTranslation())).toBeNull()
+		expect(screen.queryByText(m.modelLimitationLanguage({ language: 'en' }))).toBeNull()
+	})
+
+	it('caps a long language list like the models docs do', async () => {
+		const user = userEvent.setup()
+		renderCatalog({
+			models: [
+				fixture({
+					id: 'polyglot',
+					name: 'Polyglot Model',
+					languages: ['en-US', 'en-GB', 'de', 'es', 'fr', 'it', 'pt', 'ru'],
+					capabilities: { streaming: true, translate: true, languageDetection: true, timestamps: true },
+				}),
+			],
+		})
+
+		await user.click(screen.getByRole('button', { name: m.catalogDetails() }))
+
+		// Base codes, deduplicated, capped at five with a count of the rest.
+		expect(screen.getByText(`${m.catalogLanguages()}: en, de, es, fr, it +2`)).toBeTruthy()
+	})
+})
+
 describe('the selected file is missing', () => {
 	it('keeps the selection marked and offers the download instead of failing', () => {
 		renderCatalog({ models: [fixture()], activeId: 'fixture-model' })
@@ -287,9 +366,7 @@ describe('the speech-to-text section', () => {
 
 		// The catalog's own one-click download comes before the paste-a-URL row.
 		await user.click(screen.getAllByRole('button', { name: m.downloadModel() })[0]!)
-		expect(mocks.downloadModel).toHaveBeenCalledWith(
-			expect.objectContaining({ size: expect.any(Number), sha256: expect.any(String) }),
-		)
+		expect(mocks.downloadModel).toHaveBeenCalledWith(expect.objectContaining({ size: expect.any(Number), sha256: expect.any(String) }))
 		expect(mocks.loadModels).toHaveBeenCalled()
 	})
 })

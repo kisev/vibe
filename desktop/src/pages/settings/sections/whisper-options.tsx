@@ -27,7 +27,7 @@ export function WhisperOptionsSection({ vm }: { vm: SettingsViewModel }) {
 				{hidesDecoding && <SettingsNote>{m.whisperOnlyOptionsNote()}</SettingsNote>}
 				{!hidesTranslation && (
 					<>
-						<SettingsRow label={m.translateToEnglish()} description={m.infoTranslateToEnglish()}>
+						<SettingsRow label={m.translateToEnglish()} hint={m.infoTranslateToEnglish()} description={m.translateToEnglishExplanation()}>
 							<Switch
 								checked={Boolean(vm.preference.modelOptions.translate)}
 								onCheckedChange={(checked) => vm.preference.setModelOptions({ ...vm.preference.modelOptions, translate: checked })}
@@ -38,7 +38,7 @@ export function WhisperOptionsSection({ vm }: { vm: SettingsViewModel }) {
 				)}
 
 				{!hidesDecoding && (
-					<SettingsRow label={m.useWordTimestamps()} description={m.infoUseWordTimestamps()}>
+					<SettingsRow label={m.useWordTimestamps()} hint={m.infoUseWordTimestamps()} description={m.useWordTimestampsExplanation()}>
 						<Switch
 							checked={Boolean(vm.preference.modelOptions.word_timestamps)}
 							onCheckedChange={(checked) => vm.preference.setModelOptions({ ...vm.preference.modelOptions, word_timestamps: checked })}
@@ -49,7 +49,8 @@ export function WhisperOptionsSection({ vm }: { vm: SettingsViewModel }) {
 				{!hidesPrompts && (
 					<SettingsField
 						label={m.prompt()}
-						description={m.infoPrompt()}
+						hint={m.infoPrompt()}
+						description={m.promptExplanation()}
 						footer={promptLength > 0 ? `${1024 - promptLength} ${m.characters()} ${m.leftover().toLowerCase()}` : undefined}>
 						<Textarea
 							value={vm.preference.modelOptions?.init_prompt}
@@ -65,7 +66,7 @@ export function WhisperOptionsSection({ vm }: { vm: SettingsViewModel }) {
 			<SettingsGroup title={m.advanced()}>
 				{!hidesDecoding && (
 					<>
-						<SettingsRow label={m.temperature()} description={m.infoTemperature()}>
+						<SettingsRow label={m.temperature()} hint={m.infoTemperature()} description={m.temperatureExplanation()}>
 							<NumberField
 								aria-label={m.temperature()}
 								value={vm.preference.modelOptions.temperature ?? 0}
@@ -76,7 +77,7 @@ export function WhisperOptionsSection({ vm }: { vm: SettingsViewModel }) {
 							/>
 						</SettingsRow>
 
-						<SettingsRow label={m.maxTextCtx()} description={m.infoMaxTextCtx()}>
+						<SettingsRow label={m.maxTextCtx()} hint={m.infoMaxTextCtx()} description={m.maxTextCtxExplanation()}>
 							<NumberField
 								aria-label={m.maxTextCtx()}
 								value={vm.preference.modelOptions.max_text_ctx ?? 0}
@@ -89,7 +90,7 @@ export function WhisperOptionsSection({ vm }: { vm: SettingsViewModel }) {
 					</>
 				)}
 
-				<SettingsRow label={m.threads()} description={m.infoThreads()}>
+				<SettingsRow label={m.threads()} hint={m.infoThreads()} description={m.threadsExplanation()}>
 					<NumberField
 						aria-label={m.threads()}
 						value={vm.preference.modelOptions.n_threads ?? 1}

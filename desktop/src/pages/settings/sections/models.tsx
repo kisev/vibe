@@ -18,12 +18,12 @@ export function ModelsSection({ vm }: { vm: SettingsViewModel }) {
 	return (
 		<div className="space-y-6">
 			<SettingsGroup title={m.settingsHardware()}>
-				<SettingsRow label={m.transcribeOnCpu()} description={m.transcribeOnCpuInfo()}>
+				<SettingsRow label={m.transcribeOnCpu()} hint={m.transcribeOnCpuInfo()} description={m.transcribeOnCpuExplanation()}>
 					<Switch checked={vm.preference.noGpu} onCheckedChange={vm.preference.setNoGpu} aria-label={m.transcribeOnCpu()} />
 				</SettingsRow>
 
 				{!vm.isMacOS && !vm.preference.noGpu && (
-					<SettingsRow label={m.gpuDevice()} description={m.infoGpuDevice()}>
+					<SettingsRow label={m.gpuDevice()} hint={m.infoGpuDevice()} description={m.gpuDeviceExplanation()}>
 						{vm.gpuDevices.length > 0 ? (
 							<Select
 								value={vm.preference.gpuDevice != null ? String(vm.preference.gpuDevice) : 'auto'}
@@ -60,10 +60,7 @@ export function ModelsSection({ vm }: { vm: SettingsViewModel }) {
 			{vm.corruptModels.length > 0 && (
 				<SettingsGroup title={m.modelFileCorrupt()}>
 					{vm.corruptModels.map((model) => (
-						<SettingsRow
-							key={model.path}
-							label={getModelDisplayName(model.name)}
-							description={m.modelFileCorruptDescription({ name: model.name })}>
+						<SettingsRow key={model.path} label={getModelDisplayName(model.name)} hint={m.modelFileCorruptDescription({ name: model.name })}>
 							<IconAction label={m.reDownload()} icon={<Download className="h-4 w-4" />} onClick={() => vm.redownloadModel(model)} />
 							<IconAction label={m.showInFolder()} icon={<FolderOpen className="h-4 w-4" />} onClick={() => vm.openSelectedModel(model.path)} />
 						</SettingsRow>

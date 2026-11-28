@@ -20,7 +20,7 @@
 
 ## 2. CI
 
-- [ ] 2.1 Add a thin `.github/workflows/security.yml`: `schedule` daily, `workflow_dispatch`, and `push` to main filtered to lockfiles; the step is `mise exec -- task security`; verify with actionlint and a manual dispatch
+- [ ] 2.1 Add a thin `.github/workflows/security.yml`: `schedule` daily, `workflow_dispatch`, and `push` to main filtered to lockfiles; the step is `mise exec -- task security`; verify with actionlint and a manual dispatch — 2026-11-28: the workflow is in place (daily cron, dispatch, main-push paths over the eight lockfiles and the scan configs, one `mise exec -- task security` step) and `actionlint` is green across every workflow; the manual dispatch waits on the push alongside 4.4's live run, so it stays open with them
 
   The workflow is in place: daily `17 5 * * *`, dispatch, and a `main` push limited to the eight lockfiles plus the scan/config files; checkout uses `fetch-depth: 0` for the history scan, and the only scan step is `mise exec -- task security`. `mise exec -- actionlint` is clean. The manual dispatch itself needs a push to a remote, which this session cannot do — still pending.
 

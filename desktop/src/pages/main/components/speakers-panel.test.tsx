@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { m } from '~/paraglide/messages.js'
 import type { SpeakerMemory } from '~/lib/speaker-memory'
 import { encodeEmbedding, type SpeakerProfile } from '~/lib/speaker-profiles'
+import { PLAYBACK_RELEASE_EVENT } from '~/lib/transcripts-store'
 import type { Segment } from '~/lib/transcript'
 import { SpeakersPanel } from './speakers-panel'
 
@@ -215,6 +216,10 @@ describe('excerpt playback', () => {
 				duration: Number.NaN,
 				play: vi.fn(async () => {}),
 				pause: vi.fn(() => {}),
+				removeAttribute: vi.fn(function (this: { src: string }, name: string) {
+					if (name === 'src') this.src = ''
+				}),
+				load: vi.fn(() => {}),
 				addEventListener: target.addEventListener.bind(target),
 				removeEventListener: target.removeEventListener.bind(target),
 				dispatch: (type: string) => target.dispatchEvent(new Event(type)),
@@ -333,6 +338,53 @@ describe('excerpt playback', () => {
 		await userEvent.click(screen.getByRole('button', { name: m.speakerPlayExcerpt() }))
 		expect(created).toHaveLength(1)
 		expect(created[0].src).toBe('/tmp/excerpt-1.wav')
+	})
+
+	it('stops and releases the excerpt when the meeting is being deleted', async () => {
+		const { created, createAudio } = fakeAudioFactory()
+		renderPanel({
+			speakers: [1],
+			speakerNames: { 1: 'Анна' },
+			memory: memory({ 1: { confidence: 90, band: 75, state: 'auto' } }),
+			...withSpan,
+			hydrated: true,
+			meetingFolder: '/media/meeting',
+			createAudio,
+		})
+
+		await userEvent.click(screen.getByRole('button', { name: m.speakerPlayExcerpt() }))
+		expect(created).toHaveLength(1)
+
+		act(() => {
+			window.dispatchEvent(new CustomEvent(PLAYBACK_RELEASE_EVENT, { detail: { folder: '/media/meeting' } }))
+		})
+
+		// The excerpt's file — the media copy it played from — is let go of before the removal.
+		expect(created[0].pause).toHaveBeenCalled()
+		expect(created[0].src).toBe('')
+		expect(screen.getByRole('button', { name: m.speakerPlayExcerpt() })).toBeTruthy()
+	})
+
+	it('keeps the excerpt playing when another meeting is deleted', async () => {
+		const { created, createAudio } = fakeAudioFactory()
+		renderPanel({
+			speakers: [1],
+			speakerNames: { 1: 'Анна' },
+			memory: memory({ 1: { confidence: 90, band: 75, state: 'auto' } }),
+			...withSpan,
+			hydrated: true,
+			meetingFolder: '/media/meeting',
+			createAudio,
+		})
+
+		await userEvent.click(screen.getByRole('button', { name: m.speakerPlayExcerpt() }))
+
+		act(() => {
+			window.dispatchEvent(new CustomEvent(PLAYBACK_RELEASE_EVENT, { detail: { folder: '/media/other' } }))
+		})
+
+		expect(created[0].pause).not.toHaveBeenCalled()
+		expect(screen.getByRole('button', { name: m.speakerStopExcerpt() })).toBeTruthy()
 	})
 
 	it('disables play when the speaker has no usable span or excerpt', () => {

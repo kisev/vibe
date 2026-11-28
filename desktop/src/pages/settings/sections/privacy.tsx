@@ -9,7 +9,7 @@ export function PrivacySection({ vm }: { vm: SettingsViewModel }) {
 	return (
 		<div className="space-y-6">
 			<SettingsGroup>
-				<SettingsRow label={m.saveProjects()} description={m.saveProjectsInfo()}>
+				<SettingsRow label={m.saveProjects()} hint={m.saveProjectsInfo()} description={m.saveProjectsExplanation()}>
 					<Switch checked={vm.preference.saveTranscripts} onCheckedChange={vm.preference.setSaveTranscripts} />
 				</SettingsRow>
 				<ActionRow label={m.privacyPolicy()} icon={<LinkIcon className="h-4 w-4" />} onClick={() => openUrl(config.privacyPolicyURL)} />

@@ -496,7 +496,12 @@ tasks:
         for manifest in Cargo.toml server/Cargo.toml handoff/wasm/Cargo.toml handoff/probe/Cargo.toml; do
           echo
           echo "== cargo: $manifest =="
-          mise exec -- cargo outdated --workspace --manifest-path "$manifest" || status=1
+          # `cargo outdated` re-resolves the graph from scratch, and the newest tauri
+          # line (webkit2gtk ^3) cannot resolve beside the deliberate webkit2gtk =2.0.2
+          # pin, so the report dies on a gtk-sys links conflict instead of reporting.
+          # The dry-run of `cargo update` is the honest report anyway: it lists exactly
+          # the in-range moves `deps:update` would make, resolved against the real graph.
+          mise exec -- cargo update --dry-run --manifest-path "$manifest" || status=1
         done
         for dir in desktop website handoff/pwa; do
           echo
@@ -523,7 +528,9 @@ tasks:
         for dir in desktop website handoff/pwa; do
           echo
           echo "== pnpm update: $dir =="
-          pnpm --dir "$dir" update
+          # --no-save keeps the manifest ranges untouched: the update lands in the lockfile
+          # only, so a clean tree stays clean apart from lockfiles.
+          pnpm --dir "$dir" update --no-save
         done
         echo
         echo "== uv lock --upgrade =="

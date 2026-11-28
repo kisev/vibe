@@ -31,9 +31,16 @@ Speaker names, match memory, and voice excerpts belong to one variant, and the s
 
 ## What deletion removes
 
-- **Deleting a meeting** (the row menu, or Settings → Saved projects) removes its project folder and everything in it: every variant record, the meeting's copy of the audio, the device tracks, and the video.
-- **Deleting one variant** removes that record and the temporary speaker excerpts it referenced; the meeting, its other variants, the shared audio, the tracks and the video stay. Deleting the last variant keeps the recording too: the meeting stays in the list and opens ready to be transcribed again.
-- The speaker voice profiles are shared and are not part of a meeting, so deleting a meeting never removes a profile.
+The row menu (the three-dot menu of a meeting) offers the two deletions separately, and each confirmation names exactly what goes:
+
+- **Delete transcription** removes the meeting's active variant record and the temporary speaker excerpts it referenced. The meeting row, its other transcriptions, the shared audio, the device tracks and the video stay. Deleting the last transcription keeps the recording too: the meeting stays in the list and opens ready to be transcribed again. The item is disabled when the meeting has no transcriptions left.
+- **Delete meeting** removes the meeting's project folder and everything in it: every transcription, the meeting's copy of the audio, the device tracks, and the video. For a recording without transcriptions the confirmation is titled "Delete recording" and removes the same folder.
+
+The delete button in the variant bar does the first of these — it removes the variant it is on, with its own confirmation and the same behavior. Deleting all projects in Settings (Settings → Transcription → Projects folder → **Delete all projects**) removes every meeting the way **Delete meeting** does, and reports how many could not be removed.
+
+Deleting right after listening works: the app stops its own playback first — the player bar's audio element and any speaker excerpt playing from that meeting — and tries the removal a second time after a short wait, so its own open files cannot block the delete. When a removal still fails, usually because another program holds a file of the meeting open, a visible error names the failure, nothing is removed, the row stays in the list, and you can retry the same action. Deleting the meeting that is currently open in the session closes its view; the session returns to the empty start screen with nothing left to play.
+
+The speaker voice profiles are shared and are not part of a meeting, so deleting a meeting never removes a profile.
 
 ## Storage
 

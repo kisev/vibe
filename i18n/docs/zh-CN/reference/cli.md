@@ -1,4 +1,4 @@
-<!-- source: 82b1f22a4618 -->
+<!-- source: 462496c24eeb -->
 
 # 命令行
 
@@ -33,7 +33,7 @@
 | `--cache-dir <dir>` | 保留完成的分块，使中断的运行可以恢复 |
 | `--chunk-seconds <n>` | 计划的分块长度，受模型窗口上限约束 |
 
-`--enhance-audio`、`--temperature`、`--max-text-ctx`、`--max-segment-len`、`--best-of` 和 `--beam-size` 用于调整引擎；运行 `--help` 查看它们的默认值。
+`--enhance-audio`、`--temperature`、`--max-text-ctx`、`--best-of` 和 `--beam-size` 用于调整引擎；运行 `--help` 查看它们的默认值。`--max-segment-len` 仅为兼容旧脚本而保留，统一引擎会忽略它；始终返回句子分段，`--word-timestamps` 决定时间戳的粒度。
 
 ## Serve 选项
 

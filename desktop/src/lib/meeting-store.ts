@@ -577,7 +577,10 @@ export async function deleteMeetingVariant(folder: string, variantId: string): P
 		if (!index || !variant) return false
 		const path = await variantRecordPath(folder, variant)
 		await removeExcerpts(path)
-		await fs.remove(path)
+		// An unavailable variant has no record file on disk; its index entry is what is being
+		// deleted, so the removal succeeds rather than reporting a failure for a file that is
+		// already gone.
+		if (await fs.exists(path)) await fs.remove(path)
 		const variants = index.variants.filter((candidate) => candidate.id !== variantId)
 		// Deleting the last transcription leaves the recording: the folder, the media copy, the
 		// device tracks and the video are the meeting, not the transcript.

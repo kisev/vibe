@@ -1,4 +1,4 @@
-<!-- source: 82b1f22a4618 -->
+<!-- source: 462496c24eeb -->
 
 # Příkazový řádek
 
@@ -33,7 +33,7 @@ Serverová binárka je `vibe-server`; vývojový checkout ji může volat přím
 | `--cache-dir <dir>` | Uchová dokončené úseky, aby přerušené spuštění pokračovalo |
 | `--chunk-seconds <n>` | Plánovaná délka úseku, omezená oknem modelu |
 
-`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--max-segment-len`, `--best-of` a `--beam-size` ladí jádro; jejich výchozí hodnoty vypíše `--help`.
+`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--best-of` a `--beam-size` ladí jádro; jejich výchozí hodnoty vypíše `--help`. `--max-segment-len` se kvůli starším skriptům přijímá a jednotné jádro jej ignoruje; větné segmenty se vracejí vždy a `--word-timestamps` určuje jemnost časování.
 
 ## Přepínače příkazu serve
 

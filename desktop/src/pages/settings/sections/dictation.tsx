@@ -65,21 +65,27 @@ export function DictationSection({ vm, onOpenCleanup }: { vm: SettingsViewModel;
 	return (
 		<div className="space-y-6">
 			<SettingsGroup title={m.settingsDictationActivation()}>
-				<SettingsRow label={m.globalHotkeyEnabled()} description={m.infoGlobalHotkey()}>
+				<SettingsRow label={m.globalHotkeyEnabled()} hint={m.infoGlobalHotkey()} description={m.globalHotkeyExplanation()}>
 					<Switch checked={hotkey.hotkeyEnabled} onCheckedChange={hotkey.setHotkeyEnabled} />
 				</SettingsRow>
 
 				{hotkey.hotkeyEnabled && (
 					<>
-						<SettingsRow label={m.dictationIndicatorSetting()} description={m.dictationIndicatorSettingInfo()}>
+						<SettingsRow
+							label={m.dictationIndicatorSetting()}
+							hint={m.dictationIndicatorSettingInfo()}
+							description={m.dictationIndicatorSettingExplanation()}>
 							<Switch checked={indicatorEnabled} onCheckedChange={changeIndicatorEnabled} />
 						</SettingsRow>
 
-						<SettingsRow label={m.hotkeyActivationMode()} description={activationDescriptions[hotkey.hotkeyActivationMode]()}>
+						<SettingsRow
+							label={m.hotkeyActivationMode()}
+							hint={activationDescriptions[hotkey.hotkeyActivationMode]()}
+							description={m.hotkeyActivationModeExplanation()}>
 							<SegmentedControl value={hotkey.hotkeyActivationMode} options={activationOptions} onChange={hotkey.setHotkeyActivationMode} />
 						</SettingsRow>
 
-						<SettingsRow label={m.globalHotkeyShortcut()} description={m.globalHotkeyDescription()}>
+						<SettingsRow label={m.globalHotkeyShortcut()} hint={m.globalHotkeyDescription()} description={m.globalHotkeyShortcutExplanation()}>
 							<ShortcutRecorder
 								value={hotkey.hotkeyShortcut}
 								onChange={hotkey.setHotkeyShortcut}
@@ -102,11 +108,11 @@ export function DictationSection({ vm, onOpenCleanup }: { vm: SettingsViewModel;
 
 			{hotkey.hotkeyEnabled && (
 				<SettingsGroup title={m.settingsDictationOutput()}>
-					<SettingsRow label={m.hotkeyOutputMode()} description={m.infoHotkeyOutputMode()}>
+					<SettingsRow label={m.hotkeyOutputMode()} hint={m.infoHotkeyOutputMode()} description={m.hotkeyOutputModeExplanation()}>
 						<SegmentedControl value={hotkey.hotkeyOutputMode} options={outputOptions} onChange={hotkey.setHotkeyOutputMode} />
 					</SettingsRow>
 
-					<SettingsRow label={m.normalizeHotkeyOutput()} description={m.normalizeHotkeyOutputInfo()}>
+					<SettingsRow label={m.normalizeHotkeyOutput()} hint={m.normalizeHotkeyOutputInfo()} description={m.normalizeHotkeyOutputExplanation()}>
 						<Switch checked={hotkey.hotkeyNormalizeOutput} onCheckedChange={hotkey.setHotkeyNormalizeOutput} />
 					</SettingsRow>
 

@@ -697,6 +697,37 @@ export function notifyTranscriptsChanged() {
 }
 
 /**
+ * Fired on `window` with `{ folder }` before a meeting's files are removed. The player bar's
+ * audio element and the speaker-excerpt player listen and let go of that meeting's files: on
+ * Linux and Windows an open media element keeps the file locked, which would make the removal
+ * fail even though the app itself is the only holder.
+ */
+export const PLAYBACK_RELEASE_EVENT = 'vibe:playback-release'
+
+/** Ask every playback surface in this window to let go of one meeting's files. */
+export function releasePlaybackHolds(meetingFolder: string) {
+	if (typeof window === 'undefined') return
+	window.dispatchEvent(new CustomEvent(PLAYBACK_RELEASE_EVENT, { detail: { folder: meetingFolder } }))
+}
+
+/** How long a retried removal waits for the released file handles to actually close. */
+export const PLAYBACK_RELEASE_SETTLE_MS = 250
+
+/**
+ * Remove a meeting's files with the app's own playback holds released first. An audio element
+ * gives up its file handle asynchronously, so a first removal can still race it: wait a beat,
+ * release again, and retry exactly once. A removal that fails twice is reported as false —
+ * the caller keeps the row and names the failure instead of pretending the delete worked.
+ */
+export async function deleteWithPlaybackHoldsReleased(meetingFolder: string, remove: () => Promise<boolean>): Promise<boolean> {
+	releasePlaybackHolds(meetingFolder)
+	if (await remove()) return true
+	await new Promise((resolve) => setTimeout(resolve, PLAYBACK_RELEASE_SETTLE_MS))
+	releasePlaybackHolds(meetingFolder)
+	return remove()
+}
+
+/**
  * Remove one transcript: the whole project folder (media copy included) for project saves, the
  * single file for legacy ones. Returns whether it is gone.
  */

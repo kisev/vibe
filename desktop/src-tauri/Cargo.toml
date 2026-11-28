@@ -85,7 +85,6 @@ hex = "0.4"
 
 # Linux
 [target.'cfg(target_os = "linux")'.dependencies]
-openssl = { version = "0.10.82", features = ["vendored"] }
 # Browser allowlist content filter: the safe webkit2gtk crate leaves WebKitUserContentFilter
 # unbound, so the store and manager calls go through the crate's `ffi` re-export (the same
 # webkit2gtk-sys tauri already compiles). Pinned to the version wry uses, with the feature set

@@ -4,6 +4,12 @@ export const repoURL = 'https://github.com/kisev/vibe'
 export const upstreamURL = 'https://github.com/thewh1teagle/vibe'
 /** The original author's profile. */
 export const upstreamAuthorURL = 'https://github.com/thewh1teagle'
+/**
+ * The upstream project's support page: the fork keeps the donation entry point pointed at the
+ * original author, so support for Vibe is not diverted by the fork. The `?action=` form opens
+ * the site's support dialog rather than a plain page.
+ */
+export const supportVibeURL = 'https://thewh1teagle.github.io/vibe/?action=support-vibe'
 export const modelsDocURL = 'https://kisev.github.io/vibe/docs#models'
 /**
  * Release notes. A stable version opens its own entry; the dev alias, `unreleased`,

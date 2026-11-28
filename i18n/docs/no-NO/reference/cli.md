@@ -1,4 +1,4 @@
-<!-- source: 82b1f22a4618 -->
+<!-- source: 462496c24eeb -->
 
 # Kommandolinje
 
@@ -33,7 +33,7 @@ Serverbinæren er `vibe-server`; en utviklingskopi kan kalle den direkte. `--hel
 | `--cache-dir <dir>` | Behold ferdige fragmenter så en avbrutt kjøring fortsetter |
 | `--chunk-seconds <n>` | Planlagt fragmentlengde, begrenset av modellvinduet |
 
-`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--max-segment-len`, `--best-of` og `--beam-size` justerer motoren; kjør `--help` for standardverdiene deres.
+`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--best-of` og `--beam-size` justerer motoren; kjør `--help` for standardverdiene deres. `--max-segment-len` aksepteres for eldre skript og ignoreres av den enhetlige motoren; setningssegmenter returneres alltid, og `--word-timestamps` velger detaljnivået.
 
 ## Serve-alternativer
 

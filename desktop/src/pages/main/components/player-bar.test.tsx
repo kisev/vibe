@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { m } from '~/paraglide/messages.js'
 import { TooltipProvider } from '~/components/ui/tooltip'
+import { PLAYBACK_RELEASE_EVENT } from '~/lib/transcripts-store'
 import type { Job } from '../hooks/use-transcribe-queue'
 import PlayerBar from './player-bar'
 
@@ -26,6 +27,10 @@ class FakeAudio {
 
 	addEventListener() {}
 	removeEventListener() {}
+	removeAttribute(name: string) {
+		if (name === 'src') this.src = ''
+	}
+	load() {}
 	pause() {
 		this.paused = true
 	}
@@ -124,5 +129,47 @@ describe('the transcript player track selector', () => {
 		)
 		expect(screen.queryByRole('combobox', { name: m.audioTrack() })).toBeNull()
 		expect(lastSource()).toBe('asset:///projects/Standup/audio.wav')
+	})
+})
+
+describe('releasing the playback holds of a deleted meeting', () => {
+	const meeting = { folder: '/projects/Standup', id: 'meeting-1', name: 'Standup' }
+
+	it('stops and releases the audio element, not just pauses it', async () => {
+		const user = userEvent.setup()
+		render(
+			<TooltipProvider>
+				<PlayerBar job={job({ meeting })} />
+			</TooltipProvider>,
+		)
+		const audio = audioInstances[0]!
+		await user.click(screen.getByRole('button', { name: m.play() }))
+		expect(audio.paused).toBe(false)
+
+		act(() => {
+			window.dispatchEvent(new CustomEvent(PLAYBACK_RELEASE_EVENT, { detail: { folder: meeting.folder } }))
+		})
+
+		// The source is let go of, so the file handle behind it closes before the removal runs.
+		expect(audio.paused).toBe(true)
+		expect(audio.src).toBe('')
+		expect(screen.getByRole('button', { name: m.play() })).toBeTruthy()
+	})
+
+	it('keeps playing when another meeting is deleted', async () => {
+		const user = userEvent.setup()
+		render(
+			<TooltipProvider>
+				<PlayerBar job={job({ meeting })} />
+			</TooltipProvider>,
+		)
+		await user.click(screen.getByRole('button', { name: m.play() }))
+		const audio = audioInstances[audioInstances.length - 1]!
+
+		act(() => {
+			window.dispatchEvent(new CustomEvent(PLAYBACK_RELEASE_EVENT, { detail: { folder: '/projects/Other' } }))
+		})
+
+		expect(audio.paused).toBe(false)
 	})
 })

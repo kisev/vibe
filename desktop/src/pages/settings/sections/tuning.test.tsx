@@ -79,6 +79,19 @@ describe('tuning section engine gating', () => {
 		expect(screen.getByText(m.audioProcessing())).toBeTruthy()
 	})
 
+	it('keeps the speaker-separation toggle standing alone when the note shows', () => {
+		renderTuning(vmWith(gigaam))
+
+		// The note explains the Whisper options this model hides; it must not sit in the
+		// speaker row, where it read as a limit on speaker separation. The toggle keeps
+		// its own explanation, and the note renders exactly once — beside the Whisper
+		// options group.
+		const speakerRow = screen.getByRole('switch').parentElement?.parentElement
+		expect(speakerRow?.textContent).not.toContain(m.whisperOnlyOptionsNote())
+		expect(speakerRow?.textContent).toContain(m.infoDiarization())
+		expect(screen.getAllByText(m.whisperOnlyOptionsNote())).toHaveLength(1)
+	})
+
 	it('offers the chunk length to a bounded engine', () => {
 		renderTuning(vmWith(gigaam))
 		expect(screen.getByLabelText(m.chunkLength())).toBeTruthy()

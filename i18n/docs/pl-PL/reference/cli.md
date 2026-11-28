@@ -1,4 +1,4 @@
-<!-- source: 82b1f22a4618 -->
+<!-- source: 462496c24eeb -->
 
 # Wiersz poleceń
 
@@ -33,7 +33,7 @@ Plik binarny serwera to `vibe-server`; kopia robocza dla programistów może wyw
 | `--cache-dir <dir>` | Zachowaj ukończone fragmenty, aby przerwane uruchomienie mogło zostać wznowione |
 | `--chunk-seconds <n>` | Planowana długość fragmentu, ograniczona oknem modelu |
 
-`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--max-segment-len`, `--best-of` i `--beam-size` dostrajają silnik; uruchom `--help`, aby poznać ich wartości domyślne.
+`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--best-of` i `--beam-size` dostrajają silnik; uruchom `--help`, aby poznać ich wartości domyślne. `--max-segment-len` jest akceptowany ze względu na starsze skrypty i ignorowany przez ujednolicony silnik; segmenty zdań są zawsze zwracane, a `--word-timestamps` wybiera ich granularność.
 
 ## Opcje serwera
 

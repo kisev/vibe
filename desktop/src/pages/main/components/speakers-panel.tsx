@@ -13,6 +13,7 @@ import type { ConfidenceBand } from '~/lib/speaker-matching'
 import { speakerListConfirmed, type SpeakerMemory, type SpeakerMemoryEntry, type SpeakerNameSources } from '~/lib/speaker-memory'
 import { speakerExcerptSpans, type ExcerptSpan } from '~/lib/speaker-excerpt'
 import type { SpeakerProfile } from '~/lib/speaker-profiles'
+import { PLAYBACK_RELEASE_EVENT } from '~/lib/transcripts-store'
 import type { SpeakerNames, Segment } from '~/lib/transcript'
 
 /** An audio factory, injectable so component tests never touch a real media element. */
@@ -37,6 +38,8 @@ export interface SpeakersPanelProps {
 	segments?: Segment[]
 	/** The media the spans play from: the project copy a saved record resolves to. */
 	mediaPath?: string | null
+	/** The meeting the panel's playback belongs to; a deletion of it stops the excerpt. */
+	meetingFolder?: string
 	/** A record opened from the store never reads the temp folder for playback. */
 	hydrated?: boolean
 	/** The record carries stored embeddings, so the determination can re-run. */
@@ -128,7 +131,7 @@ function audioUrl(src: string): string {
 }
 
 /** One shared audio element: starting a sample stops the previous one. */
-function useExcerptPlayer(createAudio?: AudioFactory) {
+function useExcerptPlayer(createAudio?: AudioFactory, meetingFolder?: string) {
 	const [playing, setPlaying] = useState<number | null>(null)
 	const audioRef = useRef<HTMLAudioElement | null>(null)
 	const cleanupRef = useRef<(() => void) | null>(null)
@@ -136,8 +139,15 @@ function useExcerptPlayer(createAudio?: AudioFactory) {
 	const stop = () => {
 		cleanupRef.current?.()
 		cleanupRef.current = null
-		audioRef.current?.pause()
+		const audio = audioRef.current
 		audioRef.current = null
+		if (audio) {
+			audio.pause()
+			// Released, not just paused: an excerpt of a meeting being deleted must not hold
+			// its file open, and the element is single-use anyway.
+			audio.removeAttribute('src')
+			audio.load()
+		}
 		setPlaying(null)
 	}
 
@@ -189,6 +199,18 @@ function useExcerptPlayer(createAudio?: AudioFactory) {
 		},
 		[],
 	)
+
+	// A deletion of this meeting asks every playback surface to let go of its files; an excerpt
+	// playing from the media copy (or its own temp file) would keep one locked.
+	useEffect(() => {
+		const onRelease = (event: Event) => {
+			const folder = (event as CustomEvent<{ folder?: string }>).detail?.folder
+			if (!folder || !meetingFolder || folder !== meetingFolder) return
+			stop()
+		}
+		window.addEventListener(PLAYBACK_RELEASE_EVENT, onRelease)
+		return () => window.removeEventListener(PLAYBACK_RELEASE_EVENT, onRelease)
+	}, [meetingFolder])
 
 	return { playing, play, stop }
 }
@@ -362,6 +384,7 @@ export function SpeakersPanel({
 	editable,
 	segments,
 	mediaPath,
+	meetingFolder,
 	hydrated,
 	canReset,
 	onReset,
@@ -373,7 +396,7 @@ export function SpeakersPanel({
 	onMerge,
 	createAudio,
 }: SpeakersPanelProps) {
-	const player = useExcerptPlayer(createAudio)
+	const player = useExcerptPlayer(createAudio, meetingFolder)
 	const spans = useMemo(() => speakerExcerptSpans(segments ?? []), [segments])
 	// Only the sources this panel can still choose are checked: a hydrated record resolves
 	// playback through its media copy, so it never looks at the temp folder.

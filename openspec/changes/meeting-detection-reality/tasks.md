@@ -9,4 +9,4 @@
 - [x] 7. Suppression: keep the prompt away while Vibe records, while the embedded browser holds a meeting, and for a call the person dismissed.
 - [x] 8. Docs: the three kinds of users and when each should enable the option; what "approximate" means on older macOS.
 - [ ] 9. Acceptance on Windows: Zoom, Teams and Telegram desktop calls each raise the offer after the pause; a browser call is attributed by title; Vibe's own recording raises nothing.
-- [ ] 10. Follow-up (separate change): a "prepare a debug bundle" action that packages logs, settings with secrets removed, versions and platform for attaching to a GitHub issue.
+- [x] 10. Follow-up (separate change): a "prepare a debug bundle" action that packages logs, settings with secrets removed, versions and platform for attaching to a GitHub issue. — 2026-11-28: the follow-up exists and is complete: the `debug-info-bundle` change ships exactly this action (current log, settings scrubbed of secrets, app and server build, platform and model catalog digest in one archive, revealed in the file manager), verified through its own openspec verify pass.

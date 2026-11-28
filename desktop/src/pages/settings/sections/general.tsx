@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import { ReactComponent as GithubIcon } from '~/icons/github.svg'
+import { ReactComponent as HeartIcon } from '~/icons/heart.svg'
 import { ReactComponent as LinkIcon } from '~/icons/link.svg'
 import * as config from '~/lib/config'
 import { DisplayLanguageInput } from '~/components/display-language-input'
@@ -69,10 +70,10 @@ export function GeneralSection({ vm }: { vm: SettingsViewModel }) {
 	return (
 		<div className="space-y-5">
 			<SettingsGroup>
-				<SettingsRow label={m.displayLanguage()} description={m.infoDisplayLanguage()}>
+				<SettingsRow label={m.displayLanguage()} hint={m.infoDisplayLanguage()} description={m.displayLanguageExplanation()}>
 					<DisplayLanguageInput value={vm.preference.displayLanguage} onSelect={vm.preference.setDisplayLanguage} className="w-52" />
 				</SettingsRow>
-				<SettingsRow label={m.theme()} description={m.infoTheme()}>
+				<SettingsRow label={m.theme()} hint={m.infoTheme()} description={m.themeExplanation()}>
 					<div role="radiogroup" aria-label={m.theme()} className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
 						{config.themes.map((theme) => {
 							const Icon = themeIcons[theme as keyof typeof themeIcons]
@@ -101,13 +102,13 @@ export function GeneralSection({ vm }: { vm: SettingsViewModel }) {
 			<UpdateControls />
 
 			<SettingsGroup title={m.generalBehavior()}>
-				<SettingsRow label={m.closeToTray()} description={m.generalTrayInfo()}>
+				<SettingsRow label={m.closeToTray()} hint={m.generalTrayInfo()} description={m.generalTrayExplanation()}>
 					<Switch checked={vm.preference.closeToTray} onCheckedChange={vm.preference.setCloseToTray} />
 				</SettingsRow>
-				<SettingsRow label={m.launchAtStartup()} description={m.launchAtStartupInfo()}>
+				<SettingsRow label={m.launchAtStartup()} hint={m.launchAtStartupInfo()} description={m.launchAtStartupExplanation()}>
 					<LaunchAtStartupSwitch />
 				</SettingsRow>
-				<SettingsRow label={m.preventSleep()} description={m.generalAwakeInfo()}>
+				<SettingsRow label={m.preventSleep()} hint={m.generalAwakeInfo()} description={m.generalAwakeExplanation()}>
 					<Switch checked={vm.preference.preventSleep} onCheckedChange={vm.preference.setPreventSleep} />
 				</SettingsRow>
 			</SettingsGroup>
@@ -118,23 +119,24 @@ export function GeneralSection({ vm }: { vm: SettingsViewModel }) {
 					{[
 						{ label: m.projectLink(), icon: LinkIcon, action: () => openUrl(config.aboutURL) },
 						{ label: m.reportIssue(), icon: GithubIcon, action: vm.reportIssue },
+						// The donation entry point stays pointed at the upstream project: the fork
+						// owes the original author the credit, and support must not be diverted.
+						{ label: m.supportTheProject(), icon: HeartIcon, action: () => openUrl(config.supportVibeURL), support: true },
 						{ label: m.debugBundle(), icon: FileArchive, action: vm.showBundleContents },
-					].map(({ label, icon: Icon, action }) => (
+					].map(({ label, icon: Icon, action, support }) => (
 						<button
 							key={label}
 							type="button"
 							onClick={action}
 							className="flex min-h-11 items-center gap-2.5 rounded-lg border border-border/60 bg-card px-3 py-2.5 text-start text-xs font-medium transition-colors hover:bg-accent/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-							<Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+							<Icon aria-hidden="true" className={`h-4 w-4 shrink-0 ${support ? 'fill-rose-500 text-rose-500' : 'text-muted-foreground'}`} />
 							<span>{label}</span>
 						</button>
 					))}
 				</div>
 			</section>
 
-			<p className="px-1 text-xs text-muted-foreground">
-				{m.creditUpstream({ project: 'Vibe', author: '@thewh1teagle' })}
-			</p>
+			<p className="px-1 text-xs text-muted-foreground">{m.creditUpstream({ project: 'Vibe', author: '@thewh1teagle' })}</p>
 			<p className="flex flex-wrap gap-3 px-1 text-xs">
 				<button type="button" className="underline hover:text-foreground" onClick={() => void openUrl(config.upstreamURL)}>
 					Vibe
@@ -145,12 +147,7 @@ export function GeneralSection({ vm }: { vm: SettingsViewModel }) {
 			</p>
 
 			<ReportPreview report={vm.issueReport} onClose={vm.closeIssueReport} />
-			<DebugBundleDialog
-				contents={vm.bundleContents}
-				creating={vm.creatingBundle}
-				onClose={vm.closeBundle}
-				onCreate={vm.createBundle}
-			/>
+			<DebugBundleDialog contents={vm.bundleContents} creating={vm.creatingBundle} onClose={vm.closeBundle} onCreate={vm.createBundle} />
 		</div>
 	)
 }

@@ -678,4 +678,28 @@ describe('meeting video', () => {
 		expect(await attachMeetingVideo('/projects', '/projects/Video 1.mp4')).toBeNull()
 		expect(disk.files.has('/projects/Video 1.mp4')).toBe(true)
 	})
+
+	it('deleting an unavailable variant succeeds without its record file', async () => {
+		disk.files.set('/user/standup.mp3', new Uint8Array([1, 2, 3]))
+		const saved = expectSaved(
+			await saveTranscript({
+				name: 'standup',
+				sourcePath: '/user/standup.mp3',
+				projectsPath: '/projects',
+				createdAt: created,
+				segments: [{ start: 0, stop: 100, text: 'Hello' }],
+			}),
+		)
+		const variant = (await listMeetings('/projects'))[0]!.variants[0]!
+		const record = await variantRecordPath(saved!.meetingFolder, variant)
+		expect(disk.files.has(record)).toBe(true)
+
+		// The record file is gone while the index entry remains: removing the entry succeeds
+		// instead of reporting a failure for a file that is already gone.
+		disk.files.delete(record)
+		expect(await deleteMeetingVariant(saved!.meetingFolder, variant.id)).toBe(true)
+		const meetings = await listMeetings('/projects')
+		expect(meetings).toHaveLength(1)
+		expect(meetings[0]!.variants).toHaveLength(0)
+	})
 })

@@ -23,16 +23,19 @@ export function AdvancedSection({ vm }: { vm: SettingsViewModel }) {
 			{/* Dev builds only: flips the update affordances on without waiting for a real release. */}
 			{devToolsEnabled && (
 				<SettingsGroup title={m.developer()}>
-					<SettingsRow label={m.fakeUpdateAvailable()} description={m.fakeUpdateAvailableInfo()}>
+					<SettingsRow label={m.fakeUpdateAvailable()} hint={m.fakeUpdateAvailableInfo()} description={m.fakeUpdateAvailableExplanation()}>
 						<Switch checked={fakeUpdate} onCheckedChange={setFakeUpdate} />
 					</SettingsRow>
 				</SettingsGroup>
 			)}
 			<SettingsGroup>
-				<SettingsRow label={m.checkYtdlpUpdates()} description={m.ytdlpOptionsInfo()}>
+				<SettingsRow label={m.checkYtdlpUpdates()} hint={m.ytdlpOptionsInfo()} description={m.ytdlpOptionsExplanation()}>
 					<Switch checked={vm.preference.shouldCheckYtDlpVersion} onCheckedChange={vm.preference.setShouldCheckYtDlpVersion} />
 				</SettingsRow>
-				<SettingsRow label={m.unloadModelAfterInactivity()} description={`${m.unloadModelAfterInactivityInfo()} ${m.zeroMeansNever()}`}>
+				<SettingsRow
+					label={m.unloadModelAfterInactivity()}
+					hint={`${m.unloadModelAfterInactivityInfo()} ${m.zeroMeansNever()}`}
+					description={m.unloadModelAfterInactivityExplanation()}>
 					<NumberField
 						aria-label={m.unloadModelAfterInactivity()}
 						value={vm.preference.unloadTimeoutMinutes}
@@ -44,7 +47,7 @@ export function AdvancedSection({ vm }: { vm: SettingsViewModel }) {
 						onChange={vm.preference.setUnloadTimeoutMinutes}
 					/>
 				</SettingsRow>
-				<SettingsRow label={m.cpuVariant()} description={m.cpuVariantInfo()}>
+				<SettingsRow label={m.cpuVariant()} hint={m.cpuVariantInfo()} description={m.cpuVariantExplanation()}>
 					<Select value={vm.preference.cpuVariant} onValueChange={(value: CpuVariant) => vm.preference.setCpuVariant(value)}>
 						<SelectTrigger className={`w-44 ${rowControlClass}`}>
 							<SelectValue />

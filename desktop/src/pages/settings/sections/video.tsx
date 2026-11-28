@@ -91,12 +91,8 @@ export function VideoRecordingSettings() {
 
 	return (
 		<SettingsGroup title={m.videoRecording()} description={m.videoRecordingInfo()}>
-			<SettingsRow label={m.videoCodec()} description={m.videoCodecInfo()}>
-				<select
-					aria-label={m.videoCodec()}
-					value={codec}
-					onChange={(event) => setCodec(event.target.value)}
-					className={selectClass}>
+			<SettingsRow label={m.videoCodec()} hint={m.videoCodecInfo()} description={m.videoCodecExplanation()}>
+				<select aria-label={m.videoCodec()} value={codec} onChange={(event) => setCodec(event.target.value)} className={selectClass}>
 					<option value={DEFAULT_VIDEO_CODEC}>{m.videoCodecSoftware()}</option>
 					{hardware.map((option) => (
 						<option key={option.id} value={option.id}>
@@ -106,7 +102,7 @@ export function VideoRecordingSettings() {
 				</select>
 			</SettingsRow>
 			{softwareSelected ? (
-				<SettingsRow label={m.videoCrf()} description={m.videoCrfInfo()}>
+				<SettingsRow label={m.videoCrf()} hint={m.videoCrfInfo()} description={m.videoCrfExplanation()}>
 					<Input
 						type="number"
 						min={0}
@@ -119,7 +115,7 @@ export function VideoRecordingSettings() {
 					/>
 				</SettingsRow>
 			) : (
-				<SettingsRow label={m.videoBitrate()} description={m.videoBitrateInfo()}>
+				<SettingsRow label={m.videoBitrate()} hint={m.videoBitrateInfo()} description={m.videoBitrateExplanation()}>
 					<Input
 						type="number"
 						min={500}
@@ -133,7 +129,7 @@ export function VideoRecordingSettings() {
 					/>
 				</SettingsRow>
 			)}
-			<SettingsRow label={m.videoResolution()} description={m.videoResolutionInfo()}>
+			<SettingsRow label={m.videoResolution()} hint={m.videoResolutionInfo()} description={m.videoResolutionExplanation()}>
 				<select
 					aria-label={m.videoResolution()}
 					value={resolution}
@@ -146,7 +142,7 @@ export function VideoRecordingSettings() {
 					))}
 				</select>
 			</SettingsRow>
-			<SettingsRow label={m.videoFrameRate()} description={m.videoFrameRateInfo()}>
+			<SettingsRow label={m.videoFrameRate()} hint={m.videoFrameRateInfo()} description={m.videoFrameRateExplanation()}>
 				<select
 					aria-label={m.videoFrameRate()}
 					value={frameRate}

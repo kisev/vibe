@@ -1,4 +1,4 @@
-<!-- source: 82b1f22a4618 -->
+<!-- source: 462496c24eeb -->
 
 # Befehlszeile
 
@@ -33,7 +33,7 @@ Die Server-Binärdatei ist `vibe-server`; ein Entwicklungs-Checkout kann sie dir
 | `--cache-dir <dir>` | Fertige Chunks behalten, damit ein unterbrochener Lauf fortsetzt |
 | `--chunk-seconds <n>` | Geplante Chunk-Länge, begrenzt durch das Modellfenster |
 
-`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--max-segment-len`, `--best-of` und `--beam-size` stimmen die Engine ab; führen Sie `--help` für ihre Standardwerte aus.
+`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--best-of` und `--beam-size` stimmen die Engine ab; führen Sie `--help` für ihre Standardwerte aus. `--max-segment-len` wird für ältere Skripte akzeptiert und von der vereinheitlichten Engine ignoriert; Satzsegmente werden immer zurückgegeben, und `--word-timestamps` wählt die Granularität.
 
 ## Optionen für serve
 

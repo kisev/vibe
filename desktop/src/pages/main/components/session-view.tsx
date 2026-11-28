@@ -78,6 +78,7 @@ export default function SessionView() {
 					editable={editable}
 					segments={selected.segments}
 					mediaPath={selected.path}
+					meetingFolder={selected.meeting?.folder}
 					hydrated={selected.hydrated === true}
 					canReset={Boolean(selected.speakerEmbeddings && Object.keys(selected.speakerEmbeddings).length > 0)}
 					onReset={() => void queue.resetSpeakers(selected.id)}

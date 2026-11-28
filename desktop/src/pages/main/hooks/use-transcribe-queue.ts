@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event'
 import * as webview from '@tauri-apps/api/webviewWindow'
+import * as fs from '@tauri-apps/plugin-fs'
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import successSound from '~/assets/success.mp3'
@@ -34,10 +35,12 @@ import {
 import { loadProfiles, saveProfiles } from '~/lib/speaker-profiles'
 import { mergeSpeakerVoice } from '~/lib/speaker-merge'
 import {
+	deleteWithPlaybackHoldsReleased,
 	isSaveTranscriptFailure,
 	notifyTranscriptsChanged,
 	renameTranscript,
 	saveTranscript,
+	TRANSCRIPTS_CHANGED_EVENT,
 	updateTranscriptSegments,
 	updateTranscriptSpeakers,
 	updateTranscriptSummary,
@@ -130,6 +133,30 @@ export function findExistingJob(jobs: readonly Job[], meeting: MeetingTarget | u
  */
 export function jobsAfterNewSession(jobs: readonly Job[]) {
 	return jobs.filter((job) => job.status === 'running' || job.status === 'queued')
+}
+
+/** The default existence check behind `vanishedMeetingFolders`. */
+async function meetingFolderExists(folder: string) {
+	return fs.exists(folder)
+}
+
+/**
+ * The folders of open meetings that no longer exist. A deleted meeting closes its view — the
+ * row menu, Settings and a folder removed by hand all announce the deletion through the store
+ * change, and a session must not stay open over media that is gone. A rename never matches:
+ * the job's folder is updated before the change is announced. A check that itself fails is
+ * not a deletion, so the folder is treated as still present.
+ */
+export async function vanishedMeetingFolders(folders: ReadonlySet<string>, exists: (folder: string) => Promise<boolean> = meetingFolderExists) {
+	const gone: string[] = []
+	for (const folder of folders) {
+		try {
+			if (!(await exists(folder))) gone.push(folder)
+		} catch {
+			/* a failed check is not a deletion; the view stays open */
+		}
+	}
+	return gone
 }
 
 /** A finished run earns the completion sound and the focus grab only when it ended naturally. */
@@ -478,6 +505,40 @@ export function useTranscribeQueue(): TranscribeQueue {
 		[select],
 	)
 
+	/**
+	 * Close the open jobs of deleted meetings. The session returns to its empty state instead of
+	 * showing a view whose media was removed; the player and the speaker excerpts unmount with the
+	 * view, so no playback reference outlives the meeting.
+	 */
+	const closeMeetings = useCallback(
+		(folders: ReadonlySet<string>) => {
+			const before = jobsRef.current
+			const remaining = before.filter((job) => !job.meeting || !folders.has(job.meeting.folder))
+			if (remaining.length === before.length) return
+			for (const folder of folders) meetingTracksRef.current.delete(folder)
+			// The empty workspace is the point: nothing is auto-selected over it.
+			pinnedRef.current = true
+			commit(remaining)
+			if (selectedIdRef.current && before.some((job) => job.id === selectedIdRef.current && job.meeting && folders.has(job.meeting.folder))) select(null)
+		},
+		[commit, select],
+	)
+
+	// Every deletion path — the row menu, "Delete all projects" in Settings, a folder removed by
+	// hand — announces itself through the store change, which is where a deleted meeting's open
+	// view closes.
+	useEffect(() => {
+		const onStoreChanged = () => {
+			const folders = new Set(jobsRef.current.flatMap((job) => (job.meeting?.folder ? [job.meeting.folder] : [])))
+			if (folders.size === 0) return
+			void vanishedMeetingFolders(folders).then((gone) => {
+				if (gone.length > 0) closeMeetings(new Set(gone))
+			})
+		}
+		window.addEventListener(TRANSCRIPTS_CHANGED_EVENT, onStoreChanged)
+		return () => window.removeEventListener(TRANSCRIPTS_CHANGED_EVENT, onStoreChanged)
+	}, [closeMeetings])
+
 	const serializeProjectOperation = useCallback(<T>(jobId: string, operation: () => Promise<T>): Promise<T> => {
 		const previous = projectOperationsRef.current.get(jobId) ?? Promise.resolve()
 		const current = previous.catch(() => undefined).then(operation)
@@ -775,7 +836,14 @@ export function useTranscribeQueue(): TranscribeQueue {
 				// the persisted variant read these, while a retry without an explicit
 				// choice still picks up the live preference. A null selection with a model
 				// already loaded stamps that model: `transcribe` reuses it.
-				patch(next.id, { status: 'running', progress: 0, segments: [], error: undefined, lastRunModelPath: jobModelPath ?? loadedModelPath, lastRunLanguage: jobLanguage })
+				patch(next.id, {
+					status: 'running',
+					progress: 0,
+					segments: [],
+					error: undefined,
+					lastRunModelPath: jobModelPath ?? loadedModelPath,
+					lastRunLanguage: jobLanguage,
+				})
 				abortCurrentRef.current = false
 
 				try {
@@ -1221,8 +1289,11 @@ export function useTranscribeQueue(): TranscribeQueue {
 		async (jobId: string, variantId: string) => {
 			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
 			if (!job?.meeting) return false
-			if (!(await deleteMeetingVariant(job.meeting.folder, variantId))) return false
-			const meeting = await ensureMeeting(job.meeting.folder)
+			const folder = job.meeting.folder
+			// The app's own playback — the player bar, a speaker excerpt — may hold the meeting's
+			// files open; release it and retry the removal once before reporting a failure.
+			if (!(await deleteWithPlaybackHoldsReleased(folder, () => deleteMeetingVariant(folder, variantId)))) return false
+			const meeting = await ensureMeeting(folder)
 			if (!meeting) {
 				commit(jobsRef.current.filter((candidate) => candidate.id !== jobId))
 				if (selectedIdRef.current === jobId) select(jobsRef.current.find((candidate) => candidate.id !== jobId)?.id ?? null)

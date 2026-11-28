@@ -31,7 +31,7 @@ The server binary is `vibe-server`; a development checkout can call it directly.
 | `--cache-dir <dir>` | Keep finished chunks so an interrupted run resumes |
 | `--chunk-seconds <n>` | Planned chunk length, capped by the model window |
 
-`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--max-segment-len`, `--best-of`, and `--beam-size` tune the engine; run `--help` for their defaults.
+`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--best-of`, and `--beam-size` tune the engine; run `--help` for their defaults. `--max-segment-len` is accepted for older scripts and ignored by the unified engine; sentence segments are always returned, and `--word-timestamps` selects the granularity.
 
 ## Serve options
 

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelCapabilities } from '~/lib/model'
 import type { Preference } from '~/providers/preference'
@@ -10,10 +11,43 @@ import {
 	playbackTracks,
 	reconcileProjectName,
 	shouldCelebrate,
+	useTranscribeQueue,
+	vanishedMeetingFolders,
 	type Job,
 } from './use-transcribe-queue'
+import { TRANSCRIPTS_CHANGED_EVENT, type TranscriptRecord } from '~/lib/transcripts-store'
+import type { MeetingTarget, TranscriptVariant } from '~/lib/meeting-store'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => '/models') }))
+vi.mock('@tauri-apps/api/path', async () => {
+	const path = await import('node:path')
+	return {
+		documentDir: async () => '/documents',
+		join: async (...parts: string[]) => path.posix.join(...parts),
+		dirname: async (value: string) => path.posix.dirname(value),
+		basename: async (value: string) => path.posix.basename(value),
+	}
+})
+vi.mock('@tauri-apps/api/event', () => ({
+	listen: vi.fn(async () => () => {}),
+	emit: vi.fn(async () => {}),
+}))
+vi.mock('@tauri-apps/plugin-fs', () => ({
+	exists: fsMocks.exists,
+	readTextFile: fsMocks.readTextFile,
+}))
+vi.mock('~/providers/preference', () => ({ usePreferenceProvider: () => preferenceStub }))
+vi.mock('~/providers/error-modal', async () => {
+	const { createContext } = await import('react')
+	return { ErrorModalContext: createContext(errorState) }
+})
+
+const fsMocks = vi.hoisted(() => ({
+	exists: vi.fn(async (_path: string) => true),
+	readTextFile: vi.fn(async () => '{}'),
+}))
+const preferenceStub = vi.hoisted(() => ({ modelOptions: { lang: 'en' } }))
+const errorState = vi.hoisted(() => ({ setState: vi.fn() }))
 
 const modelMocks = vi.hoisted(() => ({ isModelFileUsable: vi.fn(async (_path: string) => true) }))
 const toastMocks = vi.hoisted(() => ({ warning: vi.fn() }))
@@ -248,5 +282,73 @@ describe('completion celebration', () => {
 		expect(shouldCelebrate({ completedAny: true, aborted: false })).toBe(true)
 		expect(shouldCelebrate({ completedAny: false, aborted: false })).toBe(false)
 		expect(shouldCelebrate({ completedAny: false, aborted: true })).toBe(false)
+	})
+})
+
+describe('a deleted meeting closes its open view', () => {
+	it('names the folders that no longer exist', async () => {
+		const exists = vi.fn(async (path: string) => path !== '/projects/gone')
+		expect(await vanishedMeetingFolders(new Set(['/projects/gone', '/projects/here']), exists)).toEqual(['/projects/gone'])
+	})
+
+	it('treats a check that itself fails as a meeting still present', async () => {
+		const exists = vi.fn(async () => {
+			throw new Error('offline')
+		})
+		expect(await vanishedMeetingFolders(new Set(['/projects/here']), exists)).toEqual([])
+	})
+
+	const meeting: MeetingTarget = { folder: '/projects/Standup', id: 'meeting-1', name: 'Standup' }
+	const variants: TranscriptVariant[] = [{ id: 'v1', createdAt: '2026-08-26T10:20:30.000Z', modelPath: null, file: 'v1.vibe.json' }]
+	const record: TranscriptRecord = {
+		version: 1,
+		name: 'Standup',
+		sourcePath: '/projects/Standup/audio.wav',
+		createdAt: '2026-08-26T10:20:30.000Z',
+		segments: [],
+	}
+
+	async function openStandup() {
+		const view = renderHook(() => useTranscribeQueue())
+		await act(async () => {
+			view.result.current.hydrate(record, '/projects/Standup/transcripts/v1.vibe.json', '/projects/Standup/audio.wav', undefined, {
+				target: meeting,
+				variants,
+				activeVariantId: 'v1',
+			})
+		})
+		expect(view.result.current.selectedJob?.meeting?.folder).toBe('/projects/Standup')
+		return view
+	}
+
+	it('drops the open job and returns the session to the empty state when the folder is gone', async () => {
+		const view = await openStandup()
+		fsMocks.exists.mockImplementation(async (path: string) => path !== '/projects/Standup')
+
+		await act(async () => {
+			window.dispatchEvent(new CustomEvent(TRANSCRIPTS_CHANGED_EVENT))
+		})
+		await waitFor(() => expect(view.result.current.jobs).toHaveLength(0))
+
+		// The empty workspace is the point: nothing is auto-selected over it.
+		expect(view.result.current.selectedId).toBeNull()
+		expect(view.result.current.selectedJob).toBeNull()
+		view.unmount()
+	})
+
+	it('keeps the open job when the meeting folder still exists', async () => {
+		const view = await openStandup()
+		fsMocks.exists.mockResolvedValue(true)
+
+		await act(async () => {
+			window.dispatchEvent(new CustomEvent(TRANSCRIPTS_CHANGED_EVENT))
+		})
+		await act(async () => {
+			await Promise.resolve()
+		})
+
+		expect(view.result.current.jobs).toHaveLength(1)
+		expect(view.result.current.selectedJob?.name).toBe('Standup')
+		view.unmount()
 	})
 })

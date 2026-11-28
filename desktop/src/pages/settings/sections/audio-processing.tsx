@@ -8,7 +8,7 @@ export function AudioProcessingSection({ vm }: { vm: SettingsViewModel }) {
 	return (
 		<div className="space-y-6">
 			<SettingsGroup>
-				<SettingsRow label={m.normalizeLoudness()} description={m.infoNormalizeLoudness()}>
+				<SettingsRow label={m.normalizeLoudness()} hint={m.infoNormalizeLoudness()} description={m.normalizeLoudnessExplanation()}>
 					<Switch
 						checked={vm.preference.ffmpegOptions.normalize_loudness}
 						onCheckedChange={(checked) => vm.preference.setFfmpegOptions({ ...vm.preference.ffmpegOptions, normalize_loudness: checked })}
@@ -16,7 +16,8 @@ export function AudioProcessingSection({ vm }: { vm: SettingsViewModel }) {
 				</SettingsRow>
 				<SettingsRow
 					label={m.customFfmpegCommand()}
-					description="ffmpeg -i {input} -ar 16000 -ac 1 -c:a pcm_s16le {custom_command} -hide_banner -y -loglevel error">
+					hint="ffmpeg -i {input} -ar 16000 -ac 1 -c:a pcm_s16le {custom_command} -hide_banner -y -loglevel error"
+					description={m.customFfmpegCommandExplanation()}>
 					<Input
 						value={vm.preference.ffmpegOptions.custom_command ?? ''}
 						onChange={(e) => vm.preference.setFfmpegOptions({ ...vm.preference.ffmpegOptions, custom_command: e.target.value || null })}

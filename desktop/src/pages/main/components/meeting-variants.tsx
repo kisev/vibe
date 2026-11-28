@@ -1,6 +1,7 @@
 import * as dialog from '@tauri-apps/plugin-dialog'
 import { GitCompare, RotateCcw, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import { Button } from '~/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
@@ -144,7 +145,14 @@ export default function MeetingVariantsBar({ job, onCompare }: { job: Job | null
 				onClick={async () => {
 					if (!active) return
 					const confirmed = await dialog.ask(m.deleteVariantBody(), { title: m.deleteVariant(), kind: 'warning' })
-					if (confirmed) await queue.deleteVariant(job.id, active.id)
+					if (!confirmed) return
+					// A refused removal is named, never silent: the variant and its row stay as they were.
+					if (!(await queue.deleteVariant(job.id, active.id))) {
+						toast.error(m.deleteTranscriptionFailed({ name: job.name }), {
+							description: m.deleteFailedInUse(),
+							position: 'bottom-center',
+						})
+					}
 				}}>
 				<Trash2 className="h-3.5 w-3.5" />
 			</Button>

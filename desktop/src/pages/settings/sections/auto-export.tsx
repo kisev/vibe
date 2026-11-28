@@ -64,7 +64,7 @@ export function AutoExportSection({ vm }: { vm: SettingsViewModel }) {
 	return (
 		<div className="space-y-6">
 			<SettingsGroup>
-				<SettingsRow label={m.autoExport()} description={m.autoExportInfo()}>
+				<SettingsRow label={m.autoExport()} hint={m.autoExportInfo()} description={m.autoExportExplanation()}>
 					<Switch checked={settings.enabled} onCheckedChange={(enabled) => update({ enabled })} />
 				</SettingsRow>
 			</SettingsGroup>
@@ -125,13 +125,13 @@ export function AutoExportSection({ vm }: { vm: SettingsViewModel }) {
 			</SettingsGroup>
 
 			<SettingsGroup title={m.exportOptions()}>
-				<SettingsRow label={m.autoExportReplace()} description={m.autoExportReplaceInfo()}>
+				<SettingsRow label={m.autoExportReplace()} hint={m.autoExportReplaceInfo()} description={m.autoExportReplaceExplanation()}>
 					<Switch checked={settings.replace} onCheckedChange={(replace) => update({ replace })} />
 				</SettingsRow>
-				<SettingsRow label={m.showTimestamps()} description={m.infoShowTimestamps()}>
+				<SettingsRow label={m.showTimestamps()} hint={m.infoShowTimestamps()} description={m.showTimestampsExplanation()}>
 					<Switch checked={exportOptions.showTimestamps} onCheckedChange={(showTimestamps) => updateExport({ showTimestamps })} />
 				</SettingsRow>
-				<SettingsRow label={m.showSpeakers()} description={m.infoShowSpeakers()}>
+				<SettingsRow label={m.showSpeakers()} hint={m.infoShowSpeakers()} description={m.showSpeakersExplanation()}>
 					<Switch checked={exportOptions.showSpeakers} onCheckedChange={(showSpeakers) => updateExport({ showSpeakers })} />
 				</SettingsRow>
 			</SettingsGroup>

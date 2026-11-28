@@ -4,6 +4,7 @@ import * as dialog from '@tauri-apps/plugin-dialog'
 import * as fs from '@tauri-apps/plugin-fs'
 import { Download, MoreHorizontal, Plus, Search, Settings, Smartphone, X } from 'lucide-react'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import { modelDisplayName } from '~/lib/model'
 import { usePreferenceProvider } from '~/providers/preference'
@@ -12,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip
 import { cn } from '~/lib/style'
 import {
 	deleteMeeting,
+	deleteMeetingVariant,
 	listMeetings,
 	meetingMediaPath,
 	readMeetingVariant,
@@ -23,7 +25,7 @@ import {
 	type MeetingTarget,
 } from '~/lib/meeting-store'
 import { groupMeetingsByDay } from '~/lib/meeting-model'
-import { TRANSCRIPTS_CHANGED_EVENT, TRANSCRIPT_VERSION } from '~/lib/transcripts-store'
+import { deleteWithPlaybackHoldsReleased, notifyTranscriptsChanged, TRANSCRIPTS_CHANGED_EVENT, TRANSCRIPT_VERSION } from '~/lib/transcripts-store'
 
 import { openSettingsSection } from '~/lib/app'
 import { TOGGLE_SIDEBAR_EVENT } from '~/components/layout'
@@ -159,7 +161,8 @@ interface RowMenuState {
 	sourceExists: boolean
 }
 
-function RecentRow({
+/** One meeting row; exported for the row-menu tests. */
+export function RecentRow({
 	entry,
 	active,
 	onOpen,
@@ -209,13 +212,52 @@ function RecentRow({
 		}
 	}
 
-	async function remove() {
-		const confirmed = await dialog.ask(m.deleteTranscriptBody({ name: entry.name }), {
-			title: entry.variants.length === 0 ? m.deleteRecording() : m.deleteTranscript(),
+	// The two deletions the dialogs promise: one transcript variant (the row and its media stay)
+	// and the whole meeting with its media (the row goes). Each confirmation names exactly what
+	// is removed, and a removal that fails is named and leaves everything in place.
+	async function removeVariant() {
+		const variant = entry.variants.find((candidate) => candidate.id === entry.activeVariantId) ?? entry.variants[0]
+		if (!variant) return
+		const confirmed = await dialog.ask(m.deleteTranscriptionBody({ name: entry.name }), {
+			title: m.deleteTranscription(),
 			kind: 'warning',
 		})
 		if (!confirmed) return
-		await deleteMeeting(entry.folder)
+		// An open meeting follows the queue so its pane stays truthful; a closed one talks to the
+		// store directly. Both release the app's playback holds before removing anything.
+		const open = queue.jobs.find((job) => job.meeting?.folder === entry.folder)
+		const removed = open
+			? await queue.deleteVariant(open.id, variant.id)
+			: await deleteWithPlaybackHoldsReleased(entry.folder, () => deleteMeetingVariant(entry.folder, variant.id))
+		if (!removed) {
+			toast.error(m.deleteTranscriptionFailed({ name: entry.name }), {
+				description: m.deleteFailedInUse(),
+				position: 'bottom-center',
+			})
+			return
+		}
+		if (!open) notifyTranscriptsChanged()
+		onDeleted()
+	}
+
+	async function removeMeeting() {
+		const confirmed = await dialog.ask(m.deleteTranscriptBody({ name: entry.name }), {
+			title: entry.variants.length === 0 ? m.deleteRecording() : m.deleteMeeting(),
+			kind: 'warning',
+		})
+		if (!confirmed) return
+		// Playback is released first and the removal retried once, so deleting right after
+		// listening cannot fail on the app's own holds.
+		const removed = await deleteWithPlaybackHoldsReleased(entry.folder, () => deleteMeeting(entry.folder))
+		if (!removed) {
+			toast.error(m.deleteMeetingFailed({ name: entry.name }), {
+				description: m.deleteFailedInUse(),
+				position: 'bottom-center',
+			})
+			return
+		}
+		// The queue hears the store change and closes this meeting's open view, if any.
+		notifyTranscriptsChanged()
 		onDeleted()
 	}
 
@@ -324,8 +366,14 @@ function RecentRow({
 					</DropdownMenuItem>
 					<DropdownMenuItem onSelect={() => void reveal()}>{m.showInFolder()}</DropdownMenuItem>
 					<DropdownMenuSeparator />
-					<DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => void remove()}>
-						{m.delete()}
+					<DropdownMenuItem
+						className="text-destructive focus:text-destructive"
+						disabled={entry.variants.length === 0}
+						onSelect={() => void removeVariant()}>
+						{m.deleteTranscription()}
+					</DropdownMenuItem>
+					<DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => void removeMeeting()}>
+						{m.deleteMeeting()}
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>

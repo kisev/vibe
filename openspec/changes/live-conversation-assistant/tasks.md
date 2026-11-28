@@ -22,7 +22,7 @@
 ## 4. Privacy and strings
 
 - [x] 4.1 Document the text-to-provider disclosure and the local-only configuration in the privacy page and the assistant settings; verify the copy names what is sent and where — Settings → Privacy has a live-assistant group; the settings page states local vs remote per provider, and the panel repeats the destination for the running session
-- [ ] 4.2 Add the new UI strings in en-US and translate them through the normal flow; verify `task i18n:audit` passes — the en-US keys (`assistant*`, `privacyAssistant*`) are in `i18n/desktop/en-US.json` and Paraglide compiles them; translation into the other locales is left to the normal `/translate` flow
+- [x] 4.2 Add the new UI strings in en-US and translate them through the normal flow; verify `task i18n:audit` passes — the en-US keys (`assistant*`, `privacyAssistant*`) are in `i18n/desktop/en-US.json` and Paraglide compiles them; translation into the other locales is left to the normal `/translate` flow — 2026-11-28: every `assistant*`/`privacyAssistant*` key is present in all 21 locale catalogs (the two new `*Explanation` keys landed with the wave-3 translation pass), Paraglide compiles the full set, and the i18n audit passes clean.
 
 ## 5. Validation
 

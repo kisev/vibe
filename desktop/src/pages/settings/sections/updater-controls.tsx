@@ -17,12 +17,7 @@ const channels: { value: UpdateChannel; label: string }[] = [
 ]
 
 /** One sentence for the last check, whatever the phase. */
-function statusText(
-	state: CheckState,
-	version: string | undefined,
-	lastCheckedAt: number | null,
-	errorStage: 'check' | 'install' | 'download' | null,
-): string {
+function statusText(state: CheckState, version: string | undefined, lastCheckedAt: number | null, errorStage: 'check' | 'install' | 'download' | null): string {
 	switch (state) {
 		case 'checking':
 			return m.updateChecking()
@@ -44,7 +39,8 @@ function statusText(
 }
 
 export function UpdateControls() {
-	const { channel, setChannel, checkNow, checkState, checkError, errorStage, lastCheckedAt, manifest, updateApp, updating, progress } = useContext(UpdaterContext)
+	const { channel, setChannel, checkNow, checkState, checkError, errorStage, lastCheckedAt, manifest, updateApp, updating, progress } =
+		useContext(UpdaterContext)
 	const [version, setVersion] = useState('')
 
 	useEffect(() => {
@@ -73,11 +69,18 @@ export function UpdateControls() {
 		<SettingsGroup title={m.updates()}>
 			{/* A local build's version is long: shrink the value and break it anywhere. */}
 			{/* Left as `shrink-0` it would overflow the row and be clipped by the group. */}
-			<SettingsRow label={m.updatesCurrentVersion()} description={m.infoUpdatesCurrentVersion()} valueClassName="min-w-0 shrink">
+			<SettingsRow
+				label={m.updatesCurrentVersion()}
+				hint={m.infoUpdatesCurrentVersion()}
+				description={m.updatesCurrentVersionExplanation()}
+				valueClassName="min-w-0 shrink">
 				<span className="min-w-0 break-all text-sm tabular-nums text-muted-foreground select-text">{version || '—'}</span>
 			</SettingsRow>
 
-			<SettingsField label={m.updateChannel()} description={devLineBelow ? m.updateDevBoundary() : m.updateChannelInfo()}>
+			<SettingsField
+				label={m.updateChannel()}
+				hint={devLineBelow ? m.updateDevBoundary() : m.updateChannelInfo()}
+				description={m.updateChannelExplanation()}>
 				<div role="radiogroup" aria-label={m.updateChannel()} className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
 					{channels.map(({ value, label }) => {
 						const selected = channel === value
@@ -101,12 +104,12 @@ export function UpdateControls() {
 
 			<SettingsRow
 				label={noCandidateAbove ? m.updateNoCandidate() : statusText(checkState, manifest?.version, lastCheckedAt, errorStage)}
-				description={checkState === 'error' ? checkError : m.infoCheckForUpdates()}
-				clampDescription={false}>
+				// The error stays visible in full; the tooltip explains what the check does.
+				hint={checkState === 'error' ? checkError : undefined}
+				description={m.infoCheckForUpdates()}
+				clampHint={false}>
 				{busy && checkState !== 'available' && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-				{checkState === 'downloading' && progress !== null && (
-					<span className="text-xs tabular-nums text-muted-foreground">{progress}%</span>
-				)}
+				{checkState === 'downloading' && progress !== null && <span className="text-xs tabular-nums text-muted-foreground">{progress}%</span>}
 				{checkState === 'available' && (
 					<Button size="sm" onClick={() => void updateApp()}>
 						{m.updateNow()}

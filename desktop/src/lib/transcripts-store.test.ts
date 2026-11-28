@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const disk = vi.hoisted(() => ({
@@ -75,7 +77,16 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
 
 import { renameMeeting, variantRecordPath } from './meeting-store'
 import type { SpeakerMemory } from './speaker-memory'
-import { isSaveTranscriptFailure, readTranscript, resolveProjectAudio, saveTranscript, type SaveTranscriptResult } from './transcripts-store'
+import {
+	deleteWithPlaybackHoldsReleased,
+	isSaveTranscriptFailure,
+	PLAYBACK_RELEASE_EVENT,
+	PLAYBACK_RELEASE_SETTLE_MS,
+	readTranscript,
+	resolveProjectAudio,
+	saveTranscript,
+	type SaveTranscriptResult,
+} from './transcripts-store'
 
 const createdAt = new Date(2026, 7, 26, 10, 20, 30)
 const segments = [{ start: 0, stop: 100, text: 'Hello' }]
@@ -386,5 +397,55 @@ describe('the media copy is mandatory when speakers ran', () => {
 		const record = await readTranscript(saved.recordPath)
 		expect(record?.speakerMemory).toEqual(speakerMemory)
 		expect(await resolveProjectAudio(saved.recordPath, record!)).toBe('/media/projects/File-interview-20260826-102030/audio.m4a')
+	})
+})
+
+describe('deleting with the playback holds released', () => {
+	it('asks for the holds before every removal attempt and retries once when the file is locked', async () => {
+		vi.useFakeTimers()
+		try {
+			const events: string[] = []
+			const onRelease = (event: Event) => events.push((event as CustomEvent<{ folder?: string }>).detail?.folder ?? '')
+			window.addEventListener(PLAYBACK_RELEASE_EVENT, onRelease)
+			const seenBeforeAttempt: number[] = []
+			let attempts = 0
+			const remove = vi.fn(async () => {
+				seenBeforeAttempt.push(events.length)
+				attempts += 1
+				// The first removal hits the still-open handle; the second runs after the release landed.
+				return attempts > 1
+			})
+			const removed = deleteWithPlaybackHoldsReleased('/projects/standup', remove)
+			await vi.advanceTimersByTimeAsync(PLAYBACK_RELEASE_SETTLE_MS)
+			expect(await removed).toBe(true)
+
+			// Both removal attempts ran after a release ask for exactly this meeting.
+			expect(events).toEqual(['/projects/standup', '/projects/standup'])
+			expect(seenBeforeAttempt).toEqual([1, 2])
+			expect(remove).toHaveBeenCalledTimes(2)
+			window.removeEventListener(PLAYBACK_RELEASE_EVENT, onRelease)
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it('reports the failure after the one retry when the file stays locked', async () => {
+		vi.useFakeTimers()
+		try {
+			const remove = vi.fn(async () => false)
+			const removed = deleteWithPlaybackHoldsReleased('/projects/standup', remove)
+			await vi.advanceTimersByTimeAsync(PLAYBACK_RELEASE_SETTLE_MS)
+
+			expect(await removed).toBe(false)
+			expect(remove).toHaveBeenCalledTimes(2)
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it('never retries a removal that succeeds the first time', async () => {
+		const remove = vi.fn(async () => true)
+		expect(await deleteWithPlaybackHoldsReleased('/projects/standup', remove)).toBe(true)
+		expect(remove).toHaveBeenCalledTimes(1)
 	})
 })

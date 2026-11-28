@@ -1,4 +1,4 @@
-<!-- source: 82b1f22a4618 -->
+<!-- source: 462496c24eeb -->
 
 # שורת פקודה
 
@@ -33,7 +33,7 @@
 | `--cache-dir <dir>` | שמירת מקטעים מושלמים כדי שהרצה שנקטעה תמשיך |
 | `--chunk-seconds <n>` | אורך מקטע מתוכנן, מוגבל לפי חלון המודל |
 
-`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--max-segment-len`, `--best-of` ו-`--beam-size` מכווננים את המנוע; הריצו `--help` כדי לראות את ברירות המחדל שלהן.
+`--enhance-audio`, `--temperature`, `--max-text-ctx`, `--best-of` ו-`--beam-size` מכווננים את המנוע; הריצו `--help` כדי לראות את ברירות המחדל שלהן. `--max-segment-len` מתקבל לצורך סקריפטים ישנים והמנוע המאוחד מתעלם ממנו; מקטעי משפט מוחזרים תמיד, ואת רמת הפירוט בוחר `--word-timestamps`.
 
 ## אפשרויות serve
 

@@ -8,7 +8,7 @@ import LanguageInput from '~/components/language-input'
 import { Button } from '~/components/ui/button'
 import { Switch } from '~/components/ui/switch'
 import { deleteAllMeetings, listMeetings } from '~/lib/meeting-store'
-import { notifyTranscriptsChanged, TRANSCRIPTS_CHANGED_EVENT } from '~/lib/transcripts-store'
+import { notifyTranscriptsChanged, PLAYBACK_RELEASE_SETTLE_MS, releasePlaybackHolds, TRANSCRIPTS_CHANGED_EVENT } from '~/lib/transcripts-store'
 import { ActionRow, SettingsGroup, SettingsRow, type SettingsViewModel } from './shared'
 
 /** Bulk cleanup for the projects folder: one row, one confirmation, everything Vibe saved goes. */
@@ -33,6 +33,11 @@ function DeleteAllProjectsRow({ projectsPath }: { projectsPath: string | null })
 		if (!confirmed) return
 		setDeleting(true)
 		try {
+			// Release the app's own playback holds first: an open media element keeps the file
+			// locked on Linux and Windows, and the sweep below removes those same folders. Only
+			// the held meeting's surfaces react — the rest of the events are ignored.
+			for (const meeting of await listMeetings(projectsPath)) releasePlaybackHolds(meeting.folder)
+			await new Promise((resolve) => setTimeout(resolve, PLAYBACK_RELEASE_SETTLE_MS))
 			const { deleted, failed } = await deleteAllMeetings(projectsPath)
 			// The sidebar in the main window is listening — it drops the rows as soon as this fires.
 			notifyTranscriptsChanged()
@@ -47,7 +52,7 @@ function DeleteAllProjectsRow({ projectsPath }: { projectsPath: string | null })
 	return (
 		<ActionRow
 			label={m.deleteAllProjects()}
-			description={count ? m.deleteAllProjectsInfo({ count: String(count) }) : m.noProjectsYet()}
+			hint={count ? m.deleteAllProjectsInfo({ count: String(count) }) : m.noProjectsYet()}
 			icon={<Trash2 className="h-4 w-4" />}
 			onClick={() => void deleteAll()}
 			disabled={deleting || !count}
@@ -68,7 +73,10 @@ export function TranscriptionSection({ vm, onOpenAutoExport }: { vm: SettingsVie
 				<div className="[&>div]:flex [&>div]:min-h-[52px] [&>div]:items-center [&>div]:justify-between [&>div]:gap-4 [&>div]:space-y-0 [&>div]:px-4 [&>div]:py-2.5 [&_label]:text-sm [&_label]:font-normal [&_button]:h-9 [&_button]:w-52 [&_button]:rounded-lg">
 					<LanguageInput />
 				</div>
-				<SettingsRow label={m.autoExport()} description={autoExport.enabled ? describeAutoExport(autoExport) : m.autoExportInfo()}>
+				<SettingsRow
+					label={m.autoExport()}
+					hint={autoExport.enabled ? describeAutoExport(autoExport) : m.autoExportInfo()}
+					description={m.autoExportExplanation()}>
 					<div className="flex items-center gap-3">
 						<Button variant="outline" size="sm" className="rounded-lg" onClick={onOpenAutoExport}>
 							{m.autoExportChange()}
@@ -76,10 +84,10 @@ export function TranscriptionSection({ vm, onOpenAutoExport }: { vm: SettingsVie
 						<Switch checked={autoExport.enabled} onCheckedChange={(enabled) => vm.preference.setAutoExport({ ...autoExport, enabled })} />
 					</div>
 				</SettingsRow>
-				<SettingsRow label={m.playSoundOnFinish()} description={m.infoPlaySoundOnFinish()}>
+				<SettingsRow label={m.playSoundOnFinish()} hint={m.infoPlaySoundOnFinish()} description={m.playSoundOnFinishExplanation()}>
 					<Switch checked={vm.preference.soundOnFinish} onCheckedChange={vm.preference.setSoundOnFinish} />
 				</SettingsRow>
-				<SettingsRow label={m.focusWindowOnFinish()} description={m.infoFocusWindowOnFinish()}>
+				<SettingsRow label={m.focusWindowOnFinish()} hint={m.infoFocusWindowOnFinish()} description={m.focusWindowOnFinishExplanation()}>
 					<Switch checked={vm.preference.focusOnFinish} onCheckedChange={vm.preference.setFocusOnFinish} />
 				</SettingsRow>
 			</SettingsGroup>
@@ -91,7 +99,8 @@ export function TranscriptionSection({ vm, onOpenAutoExport }: { vm: SettingsVie
 							{projectsPath}
 						</span>
 					}
-					description={m.infoProjectsFolder()}>
+					hint={m.infoProjectsFolder()}
+					description={m.projectsFolderExplanation()}>
 					{vm.preference.projectsPath && (
 						<Button variant="ghost" size="sm" onMouseDown={vm.resetProjectsPath}>
 							{m.resetToDefault()}

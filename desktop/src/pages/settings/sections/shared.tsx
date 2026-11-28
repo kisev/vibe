@@ -53,17 +53,22 @@ export function SettingsGroup({
 }
 
 /**
- * Label + optional one-line description, used on the left side of every row. `help` is off inside
- * `ActionRow`: its help trigger is a button, and a button cannot live inside the row's own button.
- * The description stays visible there, unclamped, so nothing is only reachable by hover.
+ * Label + short visible hint, used on the left side of every row. The longer `description` lives
+ * behind the info icon as a tooltip. `help` is off inside `ActionRow`: its help trigger is a
+ * button, and a button cannot live inside the row's own button, so a `description` given there
+ * stays visible below the hint — nothing is only reachable by hover.
  */
 function RowLabel({
 	label,
+	hint,
 	description,
 	clamp = true,
 	help = true,
 }: {
 	label: ReactNode
+	/** Short visible description under the label. */
+	hint?: ReactNode
+	/** Longer explanation behind the info icon. */
 	description?: ReactNode
 	clamp?: boolean
 	help?: boolean
@@ -86,45 +91,54 @@ function RowLabel({
 					</Tooltip>
 				)}
 			</div>
-			{description && <p className={cn('text-xs text-muted-foreground', clamp && 'line-clamp-1')}>{description}</p>}
+			{hint && <p className={cn('text-xs text-muted-foreground', clamp && 'line-clamp-1')}>{hint}</p>}
+			{!help && description && <p className="text-xs text-muted-foreground">{description}</p>}
 		</div>
 	)
 }
 
-/** A single row: label (+ description) on the left, the control on the right. */
+/** A single row: label (+ short hint, longer explanation behind the info icon) on the left, the control on the right. */
 export function SettingsRow({
 	label,
+	hint,
 	description,
 	children,
 	className,
-	clampDescription = true,
+	clampHint = true,
 	valueClassName,
 }: {
 	label: ReactNode
+	/** Short visible description under the label. */
+	hint?: ReactNode
+	/** Longer explanation behind the info icon. */
 	description?: ReactNode
 	children?: ReactNode
 	className?: string
-	clampDescription?: boolean
+	clampHint?: boolean
 	/** Overrides the value container's sizing, e.g. to let long text shrink and wrap. */
 	valueClassName?: string
 }) {
 	return (
 		<div className={cn('flex min-h-[52px] items-center justify-between gap-4 px-4 py-2.5', className)}>
-			<RowLabel label={label} description={description} clamp={clampDescription} />
+			<RowLabel label={label} hint={hint} description={description} clamp={clampHint} />
 			{children && <div className={cn('flex shrink-0 items-center gap-1.5', valueClassName)}>{children}</div>}
 		</div>
 	)
 }
 
-/** A stacked row: label (+ description) on top, a full-width control below. */
+/** A stacked row: label (+ short hint, longer explanation behind the info icon) on top, a full-width control below. */
 export function SettingsField({
 	label,
+	hint,
 	description,
 	children,
 	footer,
 	className,
 }: {
 	label?: ReactNode
+	/** Short visible description under the label. */
+	hint?: ReactNode
+	/** Longer explanation behind the info icon. */
 	description?: ReactNode
 	children: ReactNode
 	footer?: ReactNode
@@ -132,7 +146,7 @@ export function SettingsField({
 }) {
 	return (
 		<div className={cn('space-y-2 px-4 py-3', className)}>
-			{(label || description) && <RowLabel label={label} description={description} clamp={false} />}
+			{(label || hint || description) && <RowLabel label={label} hint={hint} description={description} clamp={false} />}
 			{children}
 			{footer && <div className="text-end text-xs text-muted-foreground">{footer}</div>}
 		</div>
@@ -147,6 +161,7 @@ export function SettingsNote({ children }: { children: ReactNode }) {
 /** Whole-row clickable action: label on the left, small muted icon on the right. */
 export function ActionRow({
 	label,
+	hint,
 	description,
 	icon,
 	onClick,
@@ -156,6 +171,9 @@ export function ActionRow({
 	activateOnClick,
 }: {
 	label: ReactNode
+	/** Short visible description under the label. */
+	hint?: ReactNode
+	/** Longer explanation; rendered visibly below the hint, since a button cannot host the tooltip trigger. */
 	description?: ReactNode
 	icon?: ReactNode
 	onClick?: () => void
@@ -177,7 +195,7 @@ export function ActionRow({
 				'disabled:pointer-events-none disabled:opacity-50',
 				className,
 			)}>
-			<RowLabel label={<span className="text-sm">{label}</span>} description={description} clamp={false} help={false} />
+			<RowLabel label={<span className="text-sm">{label}</span>} hint={hint} description={description} clamp={false} help={false} />
 			{icon && <span className={cn('shrink-0', destructive ? 'text-destructive' : 'text-muted-foreground')}>{icon}</span>}
 		</button>
 	)

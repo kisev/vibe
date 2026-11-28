@@ -29,13 +29,13 @@ export function TuningSection({ vm, onOpenWhisper, onOpenAudio }: { vm: Settings
 	return (
 		<div className="space-y-6">
 			<SettingsGroup>
-				<SettingsRow label={m.enableDiarization()} description={m.infoDiarization()}>
+				<SettingsRow label={m.enableDiarization()} hint={m.infoDiarization()} description={m.diarizationExplanation()}>
 					<Switch checked={vm.preference.diarizeEnabled} onCheckedChange={vm.toggleDiarization} />
 				</SettingsRow>
 				{vm.preference.diarizeEnabled && <SettingsNote>{m.diarizeMaxSpeakersNote()}</SettingsNote>}
 				{!hidesStable && (
 					<>
-						<SettingsRow label={m.enableStableTimestamps()} description={m.stableTimestampsInfo()}>
+						<SettingsRow label={m.enableStableTimestamps()} hint={m.stableTimestampsInfo()} description={m.stableTimestampsExplanation()}>
 							<Switch checked={vm.preference.stableTimestampsEnabled} onCheckedChange={vm.handleStableTimestampsToggle} />
 						</SettingsRow>
 						{vm.preference.stableTimestampsEnabled && <SettingsNote>{m.stableTimestampsSlowNote()}</SettingsNote>}
@@ -44,7 +44,10 @@ export function TuningSection({ vm, onOpenWhisper, onOpenAudio }: { vm: Settings
 			</SettingsGroup>
 			{maxInputSeconds != null && (
 				<SettingsGroup title={m.longRecordings()}>
-					<SettingsRow label={m.chunkLength()} description={m.chunkLengthInfo({ max: maxInputSeconds })}>
+					<SettingsRow
+						label={m.chunkLength()}
+						hint={m.chunkLengthInfo({ max: maxInputSeconds })}
+						description={m.chunkLengthExplanation({ max: maxInputSeconds })}>
 						<Input
 							type="number"
 							min={1}
@@ -74,7 +77,8 @@ export function TuningSection({ vm, onOpenWhisper, onOpenAudio }: { vm: Settings
 								)}
 							</span>
 						}
-						description={m.whisperOptionsInfo()}
+						hint={m.whisperOptionsInfo()}
+						description={m.whisperOptionsExplanation()}
 						icon={<ChevronRight className="h-4 w-4 rtl:rotate-180" />}
 						activateOnClick
 						onClick={onOpenWhisper}
@@ -87,7 +91,8 @@ export function TuningSection({ vm, onOpenWhisper, onOpenAudio }: { vm: Settings
 							{m.audioProcessing()}
 						</span>
 					}
-					description={m.audioProcessingInfo()}
+					hint={m.audioProcessingInfo()}
+					description={m.audioProcessingExplanation()}
 					icon={<ChevronRight className="h-4 w-4 rtl:rotate-180" />}
 					activateOnClick
 					onClick={onOpenAudio}

@@ -4,17 +4,7 @@ import { join } from '@tauri-apps/api/path'
 import { Check, ChevronDown, Download, ExternalLink, FolderOpen, Link as LinkIcon, Loader2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
-import {
-	asrCatalog,
-	availability,
-	baseLanguage,
-	defaultQuant,
-	fileUrl,
-	providerOf,
-	sizeMb,
-	type CatalogFileEntry,
-	type CatalogModel,
-} from '~/lib/catalog'
+import { asrCatalog, availability, baseLanguage, defaultQuant, fileUrl, providerOf, sizeMb, type CatalogFileEntry, type CatalogModel } from '~/lib/catalog'
 import { downloadSnapshot, subscribeDownloads } from '~/lib/downloads'
 import { deleteModelFile, downloadModel, getModelDisplayName, isModelFileUsable } from '~/lib/model'
 import { cn } from '~/lib/style'
@@ -176,6 +166,7 @@ function CompactModelRow({
 }) {
 	const [quant, setQuant] = useState(defaultQuant(model))
 	const [expanded, setExpanded] = useState(false)
+	const [detailsOpen, setDetailsOpen] = useState(false)
 	const file = model.files[quant] ?? Object.values(model.files)[0]
 	const entry = file ? installed.get(file.filename) : undefined
 	const status = availability(model, quant)
@@ -184,6 +175,12 @@ function CompactModelRow({
 		.filter((path): path is string => path !== undefined)
 	const deletablePaths = installedPaths.filter((path) => path !== activePath)
 	const note = model.description || (model.role === 'diarize' ? m.catalogDiarizeNote() : '')
+	// The entry's honest metadata: base language codes, capped like the docs page caps them.
+	const languageCodes = [...new Set(model.languages.map(baseLanguage))]
+	const languagesLabel = languageCodes.length <= 5 ? languageCodes.join(', ') : `${languageCodes.slice(0, 5).join(', ')} +${languageCodes.length - 5}`
+	// A limitation is only named when it is one: single-language models without detection cannot
+	// pick the language themselves; missing streaming and translation show as their own notes.
+	const languageLimitation = languageCodes.length === 1 && !model.capabilities.languageDetection ? languageCodes[0] : null
 
 	return (
 		<div className={cn('px-4 py-2.5', active && 'bg-primary/5')}>
@@ -203,7 +200,17 @@ function CompactModelRow({
 							<ExternalLink className="h-3.5 w-3.5" />
 						</a>
 					</div>
-					{note && <p className="truncate text-xs text-muted-foreground">{note}</p>}
+					<div className="flex items-center gap-2">
+						{note && <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{note}</p>}
+						<button
+							type="button"
+							aria-expanded={detailsOpen}
+							onClick={() => setDetailsOpen((value) => !value)}
+							className="flex shrink-0 cursor-pointer items-center gap-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground">
+							{m.catalogDetails()}
+							<ChevronDown className={cn('h-3 w-3 transition-transform', detailsOpen && 'rotate-180')} />
+						</button>
+					</div>
 				</div>
 
 				<button
@@ -270,6 +277,37 @@ function CompactModelRow({
 				</div>
 			)}
 
+			{detailsOpen && (
+				<div className="mt-2 space-y-1.5 pb-1 text-xs text-muted-foreground">
+					<p>
+						{m.catalogLanguages()}: {languagesLabel}
+					</p>
+					<div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+						<span className="flex items-center gap-1">
+							{model.capabilities.streaming ? (
+								<>
+									<Check className="h-3 w-3 text-primary" aria-hidden="true" />
+									{m.catalogStreaming()}
+								</>
+							) : (
+								m.modelLimitationStreaming()
+							)}
+						</span>
+						<span className="flex items-center gap-1">
+							{model.capabilities.translate ? (
+								<>
+									<Check className="h-3 w-3 text-primary" aria-hidden="true" />
+									{m.catalogTranslation()}
+								</>
+							) : (
+								m.modelLimitationTranslation()
+							)}
+						</span>
+					</div>
+					{languageLimitation && <p>{m.modelLimitationLanguage({ language: languageLimitation })}</p>}
+				</div>
+			)}
+
 			{!status.ok && (
 				<p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
 					{status.reason === 'engine' ? m.catalogRequiresEngine({ requirement: status.requirement }) : m.catalogRequiresGguf()}
@@ -307,12 +345,7 @@ function ExtraModelRow({
 			<div className="flex shrink-0 items-center gap-1.5">
 				{!active && <IconAction label={m.catalogUse()} icon={<Check className="h-4 w-4" />} onClick={() => onSelect(entry)} />}
 				<IconAction variant="outline" label={m.showInFolder()} icon={<FolderOpen className="h-4 w-4" />} onClick={() => onReveal(entry)} />
-				<DeleteAction
-					label={m.catalogDeleteModel()}
-					disabled={active}
-					disabledReason={m.catalogActive()}
-					onConfirm={() => onDelete([entry.path])}
-				/>
+				<DeleteAction label={m.catalogDeleteModel()} disabled={active} disabledReason={m.catalogActive()} onConfirm={() => onDelete([entry.path])} />
 			</div>
 		</div>
 	)
@@ -448,7 +481,9 @@ export function ModelsCatalogSection({
 			))}
 
 			{visible.map((model) => {
-				const active = activeId === model.id || (activePath != null && Object.values(model.files).some((file) => installed.get(file.filename)?.path === activePath))
+				const active =
+					activeId === model.id ||
+					(activePath != null && Object.values(model.files).some((file) => installed.get(file.filename)?.path === activePath))
 				return (
 					<CompactModelRow
 						key={model.id}
@@ -528,7 +563,7 @@ export function ModelsAsrSection({ vm }: { vm: SettingsViewModel }) {
 			onReveal={(entry) => vm.openSelectedModel(entry.path)}
 			footer={
 				<>
-					<SettingsRow label={m.downloadModel()} description={m.infoDownloadModel()}>
+					<SettingsRow label={m.downloadModel()} hint={m.infoDownloadModel()} description={m.downloadModelExplanation()}>
 						<Input
 							type="text"
 							value={vm.downloadURL}
