@@ -168,6 +168,11 @@ fi
 cat >"$checkout/local-build.ps1" <<PS1
 param([string]\$Checkout = '$checkout_fwd')
 \$ErrorActionPreference = 'Stop'
+# Default the release builds to bounded parallelism: the profiles compile hefty
+# single-codegen-unit crates (windows-sys, the GGML-linked helper, the server) and an
+# unbounded parallel run peaks past the host's memory — rustc dies with an allocation
+# failure that reads like a compiler crash. An explicitly exported value wins.
+if (-not \$env:CARGO_BUILD_JOBS) { \$env:CARGO_BUILD_JOBS = '2' }
 \$bash = 'C:\Program Files\Git\bin\bash.exe'
 if (-not (Test-Path \$bash)) { throw 'Git Bash is not installed on the Windows host' }
 & \$bash -lc "cd '\$Checkout' && TRIPLE=x86_64-pc-windows-msvc EXE=.exe bash scripts/ci/diarize-helper.sh"
