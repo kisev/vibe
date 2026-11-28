@@ -60,6 +60,8 @@ jobs:
             - uses: actions/checkout@v7
 
             - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
+              with:
+                  toolchain: stable
 
             # The C++ tree here is the bulk of the runtime; without a cache it
             # is recompiled from scratch on every push and pull request.

@@ -125,6 +125,7 @@ jobs:
             - name: Install Rust stable
               uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
               with:
+                  toolchain: stable
                   # macos-latest is arm64; the Intel bundle is cross-compiled here.
                   targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
