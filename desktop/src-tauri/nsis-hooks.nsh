@@ -140,21 +140,20 @@
 ; pointed somewhere else is user data and is never touched either. Both
 ; checkboxes default to unchecked.
 ;
-; The text below is English only: installer strings are NSIS-side, not part
-; of the app's i18n catalogs. The template's own strings come from the
-; language files tauri includes after MUI_LANGUAGE; localizing these means
-; LangString overrides through bundle.windows.nsis.customLanguageFiles —
-; deferred with the change's 4.1.
+; The page text is localized: the eight VIBE_CLEAN_* strings are LangStrings
+; declared per locale under nsis-locales/ and collected by nsis-locales.nsh,
+; which is included here because the template includes this file before its
+; MUI_LANGUAGE block. That position is why the locale files name their
+; language by id (1049) instead of ${LANG_RUSSIAN} (defined only once
+; MUI_LANGUAGE loads it), and why the strings are not delivered through
+; bundle.windows.nsis.customLanguageFiles: tauri swaps a custom language file
+; in place of its own for that language, so a file holding only these strings
+; would drop the template's own translated LangStrings. Declared additively,
+; both sets survive; a wrong id shows up as makensis warning 6040.
+; English (en-US) is the base wording and the language NSIS falls back to.
+!include "${__FILEDIR__}\nsis-locales.nsh"
 
 !define VIBE_CLEAN_IDENTIFIER "github.com.thewh1teagle.vibe"
-!define VIBE_CLEAN_UN_TITLE "Clean uninstall"
-!define VIBE_CLEAN_UN_CHECKBOX "Also delete Vibe's app data"
-!define VIBE_CLEAN_UN_DELETES "Deletes: the settings store, voice profiles, logs, models in the default folder, the server cache, the downloaded yt-dlp, and temp files."
-!define VIBE_CLEAN_UN_KEEPS "Kept: your meetings and transcripts (the projects folder, wherever it lives), and a models folder you pointed somewhere else."
-!define VIBE_CLEAN_IN_TITLE "Clean install"
-!define VIBE_CLEAN_IN_CHECKBOX "Delete the previous installation's app data"
-!define VIBE_CLEAN_IN_DELETES "Deletes the same categories a clean uninstall removes: the settings store, voice profiles, logs, models in the default folder, the server cache, the downloaded yt-dlp, and temp files."
-!define VIBE_CLEAN_IN_KEEPS "Kept: your meetings and transcripts (the projects folder, wherever it lives), and a models folder you pointed somewhere else."
 
 Var VibeCleanUninstallCheckbox
 Var VibeCleanUninstall
@@ -221,7 +220,7 @@ Function un.CleanUninstallCreate
         Abort
     ${EndIf}
     !insertmacro VIBE_CLEAN_DATA_EXISTS Abort
-    !insertmacro VIBE_CLEAN_PAGE_CONTROLS "${VIBE_CLEAN_UN_TITLE}" "${VIBE_CLEAN_UN_CHECKBOX}" "${VIBE_CLEAN_UN_DELETES}" "${VIBE_CLEAN_UN_KEEPS}" $VibeCleanUninstallCheckbox
+    !insertmacro VIBE_CLEAN_PAGE_CONTROLS "$(VIBE_CLEAN_UN_TITLE)" "$(VIBE_CLEAN_UN_CHECKBOX)" "$(VIBE_CLEAN_UN_DELETES)" "$(VIBE_CLEAN_UN_KEEPS)" $VibeCleanUninstallCheckbox
 FunctionEnd
 
 Function un.CleanUninstallLeave
@@ -247,7 +246,7 @@ Function CleanInstallCreate
         Abort
     ${EndIf}
     !insertmacro VIBE_CLEAN_DATA_EXISTS Abort
-    !insertmacro VIBE_CLEAN_PAGE_CONTROLS "${VIBE_CLEAN_IN_TITLE}" "${VIBE_CLEAN_IN_CHECKBOX}" "${VIBE_CLEAN_IN_DELETES}" "${VIBE_CLEAN_IN_KEEPS}" $VibeCleanInstallCheckbox
+    !insertmacro VIBE_CLEAN_PAGE_CONTROLS "$(VIBE_CLEAN_IN_TITLE)" "$(VIBE_CLEAN_IN_CHECKBOX)" "$(VIBE_CLEAN_IN_DELETES)" "$(VIBE_CLEAN_IN_KEEPS)" $VibeCleanInstallCheckbox
 FunctionEnd
 
 Function CleanInstallLeave

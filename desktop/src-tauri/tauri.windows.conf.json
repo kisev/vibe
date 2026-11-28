@@ -3,7 +3,31 @@
     "externalBin": ["binaries/vibe-server", "binaries/vibe-diarize-native", "binaries/ffmpeg"],
     "windows": {
       "nsis": {
-        "installerHooks": "nsis-hooks.nsh"
+        "installerHooks": "nsis-hooks.nsh",
+        "languages": [
+          "English",
+          "Bulgarian",
+          "Catalan",
+          "Czech",
+          "German",
+          "Spanish",
+          "SpanishInternational",
+          "French",
+          "Hebrew",
+          "Hindi",
+          "Italian",
+          "Japanese",
+          "Korean",
+          "Norwegian",
+          "Polish",
+          "PortugueseBR",
+          "Russian",
+          "Swedish",
+          "Turkish",
+          "Vietnamese",
+          "SimpChinese",
+          "TradChinese"
+        ]
       }
     }
   }
