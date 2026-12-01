@@ -102,6 +102,26 @@ See `proposal.md` for the motivation. The constraints that shape this design:
   and its own windows. Nemotron Labs Unified is the European streaming model;
   Nemotron 3.5 is the 32-language streaming model. Both are batch-capable
   through the same engine.
+- **What `asr-core` owns, and how a family uses it.** The crate is the one
+  home of the shared infrastructure, and a family crate may not carry a copy
+  of any of it (`server/crates/vibe-server/tests/shared_core.rs` fails the
+  build otherwise): `runtime` (the CPU/GPU backend, the graph allocator and
+  the thread count), `devices` (`LoadOptions`, the registry's GPU list and
+  the weight upload), `gguf` (the typed metadata readers), `tokenizer` (the
+  SentencePiece tokens, blank and unknown ids, byte-fallback decode),
+  `segment` (`Token`, `Transcription`, `Sentence`, the sentence splitter),
+  `mel` (`MelFrontend`, with the two places the exports differ as options:
+  the RNN-T frame count and the per-feature normalisation), `ops` (the
+  Conformer primitives, with the convolution module's padding and norm as
+  `ConvStyle`) and `decoder` (the `Predictor`: the embedding lookup and the
+  LSTM step graph every greedy policy drives, through a `PredictorModel`
+  trait the family model implements). A family keeps its encoder graph, its
+  greedy policy, its `read_info` and its tensor catalog; the host reaches a
+  loaded family through the `FamilyModel` trait (`transcribe_range`,
+  `sentences`, `frame_samples`) and never matches on which one is loaded.
+  The support-model crates (`vad-rs`, `titanet-rs`, `nemotron-diarize-rs`)
+  still carry their own runtime copies and move onto the core with the
+  support-model work.
 - **Every kept crate is refactored onto `asr-core`.** `gigaam-rs`,
   `parakeet-rs`, `nemotron-rs`, `vad-rs` and `nemotron-diarize-rs` are brought
   to the current style, API and test bar; none is revived unchanged, and no

@@ -264,18 +264,50 @@ pub fn list_gpu_devices() -> Vec<GpuDevice> {
         .collect()
 }
 
-/// The ASR families the host runs, one crate each. One engine lives at a
-/// time, so the size gap between variants costs nothing.
-#[allow(clippy::large_enum_variant)]
-pub enum Family {
-    Parakeet(parakeet_rs::Model),
-    Nemotron(nemotron_rs::Model),
+/// What the host asks of every ASR family: one range in, its sentences out.
+/// The families implement it over their crate, and the host never matches on
+/// which one is loaded.
+pub trait FamilyModel: Send {
+    /// Transcribes one range the planner cut, with no VAD of the family's own.
+    fn transcribe_range(&self, samples: &[f32], language: &str) -> anyhow::Result<asr_core::Transcription>;
+    /// The sentences of a transcribed range, with the frames they span.
+    fn sentences(&self, transcription: asr_core::Transcription) -> Vec<asr_core::Sentence>;
+    /// Samples one decoder frame spans.
+    fn frame_samples(&self) -> usize;
+}
+
+impl FamilyModel for parakeet_rs::Model {
+    fn transcribe_range(&self, samples: &[f32], language: &str) -> anyhow::Result<asr_core::Transcription> {
+        Ok(parakeet_rs::Model::transcribe_range(self, samples, language)?)
+    }
+
+    fn sentences(&self, transcription: asr_core::Transcription) -> Vec<asr_core::Sentence> {
+        parakeet_rs::Model::sentences(self, transcription)
+    }
+
+    fn frame_samples(&self) -> usize {
+        parakeet_rs::FRAME_SAMPLES
+    }
+}
+
+impl FamilyModel for nemotron_rs::Model {
+    fn transcribe_range(&self, samples: &[f32], language: &str) -> anyhow::Result<asr_core::Transcription> {
+        Ok(nemotron_rs::Model::transcribe_range(self, samples, language)?)
+    }
+
+    fn sentences(&self, transcription: asr_core::Transcription) -> Vec<asr_core::Sentence> {
+        nemotron_rs::Model::sentences(self, transcription)
+    }
+
+    fn frame_samples(&self) -> usize {
+        nemotron_rs::FRAME_SAMPLES
+    }
 }
 
 /// The native ASR engine: every family loads through its crate over the
 /// prebuilt GGML, and the planner drives the bounded families.
 pub struct Engine {
-    family: Family,
+    family: Box<dyn FamilyModel>,
     vad: Option<VadCache>,
     caps: EngineCapabilities,
 }
@@ -308,13 +340,13 @@ impl Engine {
             LoadOptions::default()
         };
         let strict_cpu = options.no_gpu;
-        let load = |load_options: LoadOptions| -> anyhow::Result<Family> {
+        let load = |load_options: LoadOptions| -> anyhow::Result<Box<dyn FamilyModel>> {
             match caps.engine.as_str() {
                 "parakeet" => parakeet_rs::Model::load_with(path, load_options.family())
-                    .map(Family::Parakeet)
+                    .map(|model| Box::new(model) as Box<dyn FamilyModel>)
                     .with_context(|| unsupported_or_failed(path)),
                 "nemotron" => nemotron_rs::Model::load_with(path, load_options.family())
-                    .map(Family::Nemotron)
+                    .map(|model| Box::new(model) as Box<dyn FamilyModel>)
                     .with_context(|| unsupported_or_failed(path)),
                 other => bail!("unsupported ASR engine {other}; {CATALOG_HINT}"),
             }
@@ -525,36 +557,14 @@ impl Engine {
             None => "auto".to_owned(),
         };
         let language = language.as_str();
-        let sentences: Vec<(String, usize, usize, usize)> = match &self.family {
-            Family::Parakeet(model) => model
-                .transcribe_range(samples, language)
-                .map(|transcription| model.sentences(transcription))
-                .map_err(anyhow::Error::from)?
-                .into_iter()
-                .map(|sentence| {
-                    (
-                        sentence.text,
-                        sentence.start_frame,
-                        sentence.end_frame,
-                        parakeet_rs::FRAME_SAMPLES,
-                    )
-                })
-                .collect(),
-            Family::Nemotron(model) => model
-                .transcribe_range(samples, language)
-                .map(|transcription| model.sentences(transcription))
-                .map_err(anyhow::Error::from)?
-                .into_iter()
-                .map(|sentence| {
-                    (
-                        sentence.text,
-                        sentence.start_frame,
-                        sentence.end_frame,
-                        nemotron_rs::FRAME_SAMPLES,
-                    )
-                })
-                .collect(),
-        };
+        let transcription = self.family.transcribe_range(samples, language)?;
+        let frame_samples = self.family.frame_samples();
+        let sentences: Vec<(String, usize, usize, usize)> = self
+            .family
+            .sentences(transcription)
+            .into_iter()
+            .map(|sentence| (sentence.text, sentence.start_frame, sentence.end_frame, frame_samples))
+            .collect();
         let offset = (start_sample as f64 / SAMPLE_RATE * 100.0) as i64;
         let end_cs = ((start_sample + samples.len()) as f64 / SAMPLE_RATE * 100.0) as i64;
         let mut segments: Vec<Segment> = sentences

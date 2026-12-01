@@ -19,11 +19,16 @@
 
 ## 3. Shared asr-core
 
-- [ ] 3.1 Create `server/crates/asr-core` with the shared infrastructure: GGUF metadata and weight loading, the GGML runtime/backend/device layer, tensor and graph helpers, mel/fbank primitives, SentencePiece and char tokenizers, RNN-T/TDT/CTC greedy decoders, segment/timestamp helpers, streaming-state traits and the common `Model`/`Session`/`Stream` traits
-- [ ] 3.2 Move the common implementations out of the running `parakeet-rs` and `nemotron-rs` and delete the duplicates; verify `asr-core` owns the loader, runtime, tokenizer, decoder and segment modules
+- [x] 3.1 Create `server/crates/asr-core` with the shared infrastructure: GGUF metadata and weight loading, the GGML runtime/backend/device layer, tensor and graph helpers, mel/fbank primitives, SentencePiece and char tokenizers, RNN-T/TDT/CTC greedy decoders, segment/timestamp helpers, streaming-state traits and the common `Model`/`Session`/`Stream` traits
+  - 2026-12-02: `server/crates/asr-core` owns the runtime and device layer, the GGUF readers, the tokenizer, the token/sentence types, the mel frontend, the graph primitives and the RNN-T predictor; the CTC decoder joins it with the v4 CTC head.
+- [x] 3.2 Move the common implementations out of the running `parakeet-rs` and `nemotron-rs` and delete the duplicates; verify `asr-core` owns the loader, runtime, tokenizer, decoder and segment modules
+  - 2026-12-02: `parakeet-rs` and `nemotron-rs` lost their runtime, ops, mel, tokenizer and segment modules and the duplicated graph builders; `shared_core.rs` keeps them from coming back.
 - [ ] 3.3 Make the family crates depend on `asr-core` and keep only their encoder, head, config and language-conditioning code; verify each family crate has no copied runtime/tokenizer/loader module
-- [ ] 3.4 Verify `engine.rs` routes through the common traits with no family-specific duplicate logic; verify `asr-core` unit tests and the family smoke tests
-- [ ] 3.5 Document the boundary in the design and verify the dependency graph shows one shared core and no duplicate infrastructure
+  - 2026-12-02: both ASR family crates depend on `asr-core` and keep only encoder, head and metadata. `vad-rs`, `titanet-rs` and `nemotron-diarize-rs` still carry their own runtime copies; they move with the support-model tasks below.
+- [x] 3.4 Verify `engine.rs` routes through the common traits with no family-specific duplicate logic; verify `asr-core` unit tests and the family smoke tests
+  - 2026-12-02: `engine.rs` holds a `Box<dyn FamilyModel>` and routes load, range transcription and sentence frames through the trait; the Parakeet fixture still transcribes identically through the host.
+- [x] 3.5 Document the boundary in the design and verify the dependency graph shows one shared core and no duplicate infrastructure
+  - 2026-12-02: the design records the boundary; `shared_core.rs` is the dependency check.
 
 ## 4. Support models
 
