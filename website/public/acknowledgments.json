@@ -4375,18 +4375,6 @@
       "url": "https://github.com/jquesada2016/tracing_subscriber_wasm"
     },
     {
-      "name": "transcribe-cpp",
-      "version": "0.4.2",
-      "license": "MIT",
-      "url": "https://github.com/handy-computer/transcribe.cpp"
-    },
-    {
-      "name": "transcribe-cpp-sys",
-      "version": "0.4.2",
-      "license": "MIT",
-      "url": "https://github.com/handy-computer/transcribe.cpp"
-    },
-    {
       "name": "transpose",
       "version": "0.2.3",
       "license": "MIT OR Apache-2.0",
