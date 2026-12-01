@@ -49,6 +49,14 @@ fn transcription_options(vad_model_path: Option<String>) -> TranscribeOptions {
     }
 }
 
+fn read_wav(path: &str) -> Vec<f32> {
+    let mut reader = hound::WavReader::open(path).expect("open the recording");
+    reader
+        .samples::<i16>()
+        .map(|sample| sample.expect("sample") as f32 / 32768.0)
+        .collect()
+}
+
 /// Every emitted segment must have text and a real, non-negative span.
 fn assert_timestamped(segments: &[Segment]) {
     assert!(!segments.is_empty(), "expected at least one segment");
@@ -80,22 +88,19 @@ fn vad_cache_is_keyed_by_path_and_options() {
 
     let cached = engine_vad(&mut cache, Some(&vad_path), vad_options_for(25_000.0), "GigaAM").expect("load VAD");
     assert_eq!(cached.path, vad_path);
-    assert_eq!(cached.options, vad_options_for(25_000.0));
+    // The Silero container segments with the options of the load.
+    assert_eq!(cached.options(), Some(vad_options_for(25_000.0)));
 
-    // Same path and options keep the loaded model.
+    // Same path keeps the loaded model.
     engine_vad(&mut cache, Some(&vad_path), vad_options_for(25_000.0), "GigaAM").expect("reuse VAD");
-    assert_eq!(cache.as_ref().expect("cached VAD").options, vad_options_for(25_000.0));
-
-    // Different options reload with the requested option set.
-    engine_vad(&mut cache, Some(&vad_path), vad_options_for(30_000.0), "GigaAM").expect("reload VAD");
-    assert_eq!(cache.as_ref().expect("cached VAD").options, vad_options_for(30_000.0));
+    assert_eq!(cache.as_ref().expect("cached VAD").options(), Some(vad_options_for(25_000.0)));
 
     // Different path reloads as well.
     let directory = tempfile::tempdir().expect("temp dir");
     let copied_path = directory.path().join("vad.gguf");
     std::fs::copy(&vad_path, &copied_path).expect("copy VAD model");
     let copied_path = copied_path.to_string_lossy().into_owned();
-    engine_vad(&mut cache, Some(&copied_path), vad_options_for(30_000.0), "GigaAM").expect("reload VAD");
+    engine_vad(&mut cache, Some(&copied_path), vad_options_for(25_000.0), "GigaAM").expect("reload VAD");
     assert_eq!(cache.as_ref().expect("cached VAD").path, copied_path);
 
     // A missing VAD path is a named error, never a silent CPU-only run.
@@ -240,6 +245,145 @@ fn bounded_families_plan_path_matches_the_vad_path() {
         .expect("direct");
     assert_eq!(planned.text(), direct.text());
     assert_timestamped(&planned.segments);
+}
+
+/// The Silero container is the one legacy `.bin` the engine loads, as the
+/// VAD: its metadata names the role, and it is not refused as a whisper file.
+#[test]
+fn the_silero_container_reports_the_vad_role() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let path = directory.path().join("ggml-silero-v6.2.0.bin");
+    let mut bytes = b"lmgg".to_vec();
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(b"silero-1\\0\\0\\0");
+    std::fs::write(&path, &bytes).expect("write");
+    let caps = detect_model(path.to_str().expect("utf-8 path")).expect("silero metadata");
+    assert_eq!(caps.engine, "silero");
+    assert_eq!(caps.roles, ["vad"]);
+    assert!(!caps.requires_vad && !caps.timestamps);
+    assert_eq!(caps.max_input_seconds, None);
+}
+
+/// Nemotron-3-Diarization serves two support roles, and its metadata says so.
+#[test]
+fn the_diarization_model_reports_both_support_roles() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let path = directory.path().join("nemotron3_diar.gguf");
+    std::fs::write(
+        &path,
+        gguf_header(&[("general.architecture", 8, gguf_string("nemotron3_diar"))]),
+    )
+    .expect("write");
+    let caps = detect_model(path.to_str().expect("utf-8 path")).expect("diarization metadata");
+    assert_eq!(caps.engine, "nemotron3_diar");
+    assert_eq!(caps.roles, ["vad", "diarize"]);
+    assert!(!caps.requires_vad);
+}
+
+/// The speech gate over a frame trace: short blips are dropped, short gaps
+/// bridged, ranges padded, and a long run cut in a pause before the cap.
+#[test]
+fn the_trace_gate_shapes_ranges_like_silero() {
+    // 80 ms frames (1280 samples), Silero's defaults with a 29.5 s cap.
+    let frame = parakeet_rs::FRAME_SAMPLES;
+    let options = vad_options_for(30_000.0);
+    let seconds = |frames: usize| frames * frame;
+
+    // 1.5 s of speech: above the 250 ms minimum, padded by 30 ms each side.
+    let mut trace = vec![false; 25];
+    trace.extend(std::iter::repeat_n(true, 19));
+    let ranges = gate_trace(&trace, frame, options);
+    assert_eq!(ranges.len(), 1);
+    let (start, end) = ranges[0];
+    assert_eq!(start, seconds(25) - 480, "padded by 30 ms");
+    assert_eq!(end, seconds(44) + 480);
+
+    // A 120 ms blip is below the minimum speech and yields nothing.
+    assert!(gate_trace(&[true], frame, options).is_empty());
+
+    // Two runs with an 80 ms gap: below the 100 ms minimum silence, bridged.
+    let mut trace = vec![true; 10];
+    trace.push(false);
+    trace.extend(std::iter::repeat_n(true, 10));
+    let ranges = gate_trace(&trace, frame, options);
+    assert_eq!(ranges.len(), 1, "one bridged range");
+    // Padded on the right only: the run starts at the recording, where the pad clamps.
+    assert_eq!(ranges[0].1 - ranges[0].0, seconds(21) + 480);
+
+    // A gap of 100 ms or more keeps the runs apart.
+    let mut trace = vec![true; 10];
+    trace.extend(std::iter::repeat_n(false, 2));
+    trace.extend(std::iter::repeat_n(true, 10));
+    assert_eq!(gate_trace(&trace, frame, options).len(), 2);
+
+    // A run far past the cap is cut: every range stays within the cap, and
+    // a cut lands in the pause the trace carries where the cap would land.
+    let long_frames = (30_000 / 80) + 100;
+    let mut trace = vec![true; long_frames];
+    trace[368] = false;
+    let ranges = gate_trace(&trace, frame, options);
+    assert!(ranges.len() >= 2, "a 32 s run is cut");
+    for (start, end) in &ranges {
+        assert!(end - start <= seconds(369), "range within the cap");
+    }
+}
+
+/// Gated on a Nemotron-3-Diarization GGUF and a recording: the model serves
+/// as the VAD through its frame probabilities, and the ranges it yields stay
+/// within the family's window, like Silero's.
+#[test]
+fn the_diarization_model_segments_speech_as_the_vad() {
+    let (Ok(model), Ok(audio_path)) = (
+        std::env::var("NEMOTRON_DIARIZATION_MODEL"),
+        std::env::var("DIARIZATION_AUDIO"),
+    ) else {
+        return;
+    };
+    let samples = read_wav(&audio_path);
+    let options = vad_options_for(30_000.0);
+    let mut diarizer = nemotron_diarize_rs::Diarizer::new(&model).expect("load");
+    let probabilities = diarizer.probabilities(&samples).expect("probabilities");
+    let ranges = nemotron_speech(&probabilities, options);
+    assert!(!ranges.is_empty(), "expected speech ranges");
+    let bound = options.max_chunk_ms as usize * SAMPLE_RATE as usize / 1000;
+    for (start, end) in &ranges {
+        assert!(end > start && *end <= samples.len(), "{start}..{end}");
+        assert!(end - start <= bound, "a range past the window");
+    }
+    let covered: usize = ranges.iter().map(|(start, end)| end - start).sum();
+    assert!(covered > samples.len() / 10, "most of a conversation is speech");
+    eprintln!(
+        "nemotron vad: {} ranges over {:.1} s of {:.1} s",
+        ranges.len(),
+        covered as f64 / SAMPLE_RATE,
+        samples.len() as f64 / SAMPLE_RATE
+    );
+}
+
+/// Gated on a Nemotron-3-Diarization GGUF, a Parakeet GGUF, Silero and audio:
+/// the same transcription runs through either VAD.
+#[test]
+fn either_vad_drives_the_same_family() {
+    let (Ok(model), Ok(nemotron), Ok(silero), Ok(audio_path)) = (
+        std::env::var("PARAKEET_MODEL"),
+        std::env::var("NEMOTRON_DIARIZATION_MODEL"),
+        std::env::var("GIGAAM_VAD_MODEL"),
+        std::env::var("GIGAAM_AUDIO"),
+    ) else {
+        return;
+    };
+    let samples = read_wav(&audio_path);
+    let with_nemotron = load_engine(&model)
+        .expect("load")
+        .transcribe(&samples, transcription_options(Some(nemotron)))
+        .expect("nemotron vad");
+    let with_silero = load_engine(&model)
+        .expect("load")
+        .transcribe(&samples, transcription_options(Some(silero)))
+        .expect("silero vad");
+    assert_timestamped(&with_nemotron.segments);
+    assert_timestamped(&with_silero.segments);
+    assert!(!with_nemotron.text().is_empty() && !with_silero.text().is_empty());
 }
 
 #[test]

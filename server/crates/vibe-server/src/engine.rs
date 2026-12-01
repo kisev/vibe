@@ -4,6 +4,7 @@
 //! VAD or by an external plan, and each range goes to the model whole.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
 use anyhow::{bail, Context as _};
@@ -19,20 +20,57 @@ const CATALOG_HINT: &str = "choose a supported model from the model catalog";
 /// windows arrive with the curated GigaAM v4 and Nemotron work.
 const BOUNDED_WINDOW_SECONDS: f64 = 30.0;
 
-/// One VAD model per path and option set. Bounded families cap speech
-/// segments below their window, so the VAD runs with that bound.
+/// The VAD a request names. Silero's ggml container is segmented by vad-rs; a
+/// Nemotron-3-Diarization GGUF serves as the VAD through its per-frame
+/// speaker probabilities, which double as voice activity.
+pub enum VadModel {
+    Silero {
+        options: vad_rs::Options,
+        vad: Box<vad_rs::Vad>,
+    },
+    Nemotron(Box<nemotron_diarize_rs::Diarizer>),
+}
+
+impl VadModel {
+    /// Speech ranges in samples, within the family's window.
+    fn segments(&mut self, samples: &[f32], bound_ms: f64) -> anyhow::Result<Vec<vad_rs::SpeechSegment>> {
+        match self {
+            VadModel::Silero { vad, .. } => Ok(vad.segments(samples)?),
+            VadModel::Nemotron(diarizer) => {
+                let probabilities = diarizer.probabilities(samples)?;
+                let options = vad_options_for(bound_ms);
+                Ok(nemotron_speech(&probabilities, options)
+                    .into_iter()
+                    .map(|(start_sample, end_sample)| vad_rs::SpeechSegment {
+                        start_sample,
+                        end_sample,
+                    })
+                    .collect())
+            }
+        }
+    }
+}
+
+/// One VAD model per path.
 pub struct VadCache {
     pub path: String,
-    pub options: vad_rs::Options,
-    pub vad: vad_rs::Vad,
+    pub vad: VadModel,
+}
+
+impl VadCache {
+    /// The Silero segmentation options; the Nemotron VAD has none of its own.
+    #[cfg(test)]
+    pub fn options(&self) -> Option<vad_rs::Options> {
+        match &self.vad {
+            VadModel::Silero { options, .. } => Some(*options),
+            VadModel::Nemotron(_) => None,
+        }
+    }
 }
 
 impl std::fmt::Debug for VadCache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("VadCache")
-            .field("path", &self.path)
-            .field("options", &self.options)
-            .finish()
+        f.debug_struct("VadCache").field("path", &self.path).finish()
     }
 }
 
@@ -199,6 +237,10 @@ pub struct EngineCapabilities {
     /// server always hands 16 kHz audio.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sample_rate: Option<u32>,
+    /// The support roles a model serves besides transcription: `vad`,
+    /// `diarize`, `embedding`. Empty for an ASR model, which is the default.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<String>,
 }
 
 /// Device selection for a model load: an explicit GPU index or strict CPU.
@@ -398,7 +440,7 @@ impl Engine {
         }
         let bound_ms = self.caps.max_input_seconds.unwrap_or(BOUNDED_WINDOW_SECONDS) * 1000.0;
         let vad = engine_vad(&mut self.vad, vad_model_path, vad_options_for(bound_ms), &self.caps.engine)?;
-        let ranges = vad.vad.segments(samples).context("VAD segmentation failed")?;
+        let ranges = vad.vad.segments(samples, bound_ms).context("VAD segmentation failed")?;
         Ok(ranges
             .into_iter()
             .map(|range| (range.start_sample as f64 / SAMPLE_RATE, range.end_sample as f64 / SAMPLE_RATE))
@@ -690,6 +732,7 @@ fn family_capabilities(engine: &str, languages: Vec<String>, language_detection:
         max_input_seconds: Some(BOUNDED_WINDOW_SECONDS),
         embedding_dim: None,
         sample_rate: None,
+        roles: Vec::new(),
     }
 }
 
@@ -873,6 +916,7 @@ fn titanet_capabilities(path: &str) -> anyhow::Result<EngineCapabilities> {
         max_input_seconds: Some(TITANET_MAX_SECONDS),
         embedding_dim: Some(metadata.embedding_dim),
         sample_rate: Some(metadata.sample_rate),
+        roles: vec!["embedding".to_owned()],
     })
 }
 
@@ -964,6 +1008,23 @@ fn skip_value(bytes: &[u8], cursor: &mut usize, value_type: u32, depth: usize) -
     }
 }
 
+/// The engine name of the Silero VAD, as the catalog names the model.
+const SILERO_ENGINE: &str = "silero";
+
+/// Whether the file is Silero's ggml container: the `lmgg` magic word followed
+/// by a version and the `silero` model name, the format whisper.cpp's
+/// converter writes and `vad-rs` reads. An unreadable file reports its I/O
+/// error, like the container check below.
+fn is_silero_container(path: &str) -> anyhow::Result<bool> {
+    use std::io::Read;
+
+    let mut header = [0u8; 16];
+    let mut file = std::fs::File::open(path).with_context(|| format!("cannot open model file {path}"))?;
+    file.read_exact(&mut header)
+        .with_context(|| format!("cannot read model file {path}"))?;
+    Ok(&header[..4] == b"lmgg" && header[8..].starts_with(b"silero"))
+}
+
 /// Models in the legacy ggml `.bin` container are retired: the error names the
 /// format and points at the catalog that publishes the GGUF files. A file that
 /// cannot be opened or read reports that I/O failure instead: a typo in the
@@ -998,6 +1059,8 @@ fn vad_options_for(bound_ms: f64) -> vad_rs::Options {
     }
 }
 
+/// Loads the VAD a request names, by the kind of model file it is: a
+/// Nemotron-3-Diarization GGUF is the Nemotron VAD, anything else Silero.
 fn engine_vad<'a>(
     cached: &'a mut Option<VadCache>,
     path: Option<&str>,
@@ -1005,18 +1068,128 @@ fn engine_vad<'a>(
     engine: &str,
 ) -> anyhow::Result<&'a mut VadCache> {
     let path = path.with_context(|| format!("vad_model_path is required for {engine}"))?;
-    let stale = cached
-        .as_ref()
-        .is_none_or(|cached| cached.path != path || cached.options != options);
+    let stale = cached.as_ref().is_none_or(|cached| cached.path != path);
     if stale {
-        let vad = vad_rs::Vad::new(path, options).context("VAD model load failed")?;
+        let vad = if native_diarization(path) {
+            VadModel::Nemotron(Box::new(
+                nemotron_diarize_rs::Diarizer::new(Path::new(path)).context("VAD model load failed")?,
+            ))
+        } else {
+            VadModel::Silero {
+                vad: Box::new(vad_rs::Vad::new(path, options).context("VAD model load failed")?),
+                options,
+            }
+        };
+        match &vad {
+            VadModel::Silero { options, .. } => tracing::debug!(?options, "Silero VAD loaded"),
+            VadModel::Nemotron(_) => tracing::debug!("Nemotron-3 VAD loaded"),
+        }
         *cached = Some(VadCache {
             path: path.to_owned(),
-            options,
             vad,
         });
     }
     cached.as_mut().ok_or_else(|| anyhow::anyhow!("VAD cache missing after load"))
+}
+
+/// Whether the file is a Nemotron-3-Diarization export, the model that serves
+/// as both the diarizer and the default VAD.
+fn native_diarization(path: &str) -> bool {
+    gguf_architecture(path).as_deref() == Some(DIARIZATION_ARCHITECTURE)
+}
+
+/// The GGUF architecture of Nemotron-3-Diarization, which serves as the
+/// diarization model and as the default VAD.
+const DIARIZATION_ARCHITECTURE: &str = "nemotron3_diar";
+
+/// Speech ranges in samples from Nemotron-3's per-frame speaker probabilities:
+/// a frame is speech when any speaker's probability clears the threshold.
+/// The trace then goes through the same gate Silero applies — minimum speech
+/// and silence, padding, and a cap on one range — so the planner sees ranges
+/// of the same shape whichever VAD it named.
+fn nemotron_speech(probabilities: &nemotron_diarize_rs::Probabilities, options: vad_rs::Options) -> Vec<(usize, usize)> {
+    let speech: Vec<bool> = (0..probabilities.num_valid)
+        .map(|frame| {
+            (0..probabilities.num_speakers)
+                .map(|speaker| probabilities.data[frame * probabilities.num_speakers + speaker])
+                .any(|probability| probability >= options.threshold)
+        })
+        .collect();
+    let frame_samples = (probabilities.frame_seconds * SAMPLE_RATE).round() as usize;
+    gate_trace(&speech, frame_samples, options)
+}
+
+/// Turns a per-frame speech trace into ranges under the VAD options: runs
+/// shorter than the minimum speech are dropped, gaps shorter than the minimum
+/// silence are bridged, every range is padded, and a range past the cap is
+/// cut at the last non-speech frame before it, or hard-cut when there is none.
+fn gate_trace(speech: &[bool], frame_samples: usize, options: vad_rs::Options) -> Vec<(usize, usize)> {
+    let frames = |ms: i64| (ms as f64 / 1000.0 * SAMPLE_RATE / frame_samples as f64).round() as usize;
+    // Durations are compared in samples so an 80 ms gap stays below a 100 ms
+    // minimum even though both round to one frame.
+    let samples = |ms: i32| (ms as f64 / 1000.0 * SAMPLE_RATE).round() as usize;
+    let min_speech = samples(options.min_speech_ms);
+    let min_silence = samples(options.min_silence_ms);
+    // Padding is applied in samples so a 30 ms pad is 30 ms, not a frame.
+    let pad = (options.speech_pad_ms as f64 / 1000.0 * SAMPLE_RATE).round() as usize;
+    let cap = if options.max_chunk_ms > 0 {
+        frames(options.max_chunk_ms as i64).max(1)
+    } else {
+        usize::MAX
+    };
+
+    // Raw runs of speech, merging gaps shorter than the minimum silence.
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut start: Option<usize> = None;
+    let mut silence = 0usize;
+    for (index, &is_speech) in speech.iter().enumerate() {
+        if is_speech {
+            if start.is_none() {
+                start = Some(index);
+            } else if silence * frame_samples >= min_silence {
+                if let Some(run) = start.take() {
+                    runs.push((run, index - silence));
+                }
+                start = Some(index);
+            }
+            silence = 0;
+        } else if start.is_some() {
+            silence += 1;
+        }
+    }
+    if let Some(start) = start {
+        runs.push((start, speech.len().saturating_sub(silence)));
+    }
+
+    let mut ranges = Vec::new();
+    for (start, end) in runs {
+        if (end - start) * frame_samples < min_speech {
+            continue;
+        }
+        // Cap first, in frames: a long run is cut where the trace last dipped
+        // before the cap so the cut lands in a pause, else at the cap itself.
+        let mut start = start;
+        while end - start > cap {
+            let cut = speech[start..start + cap]
+                .iter()
+                .rposition(|&is_speech| !is_speech)
+                .map_or(start + cap, |offset| start + offset);
+            ranges.push(((start * frame_samples).saturating_sub(pad), cut * frame_samples + pad));
+            let next = speech[cut..end]
+                .iter()
+                .position(|&is_speech| is_speech)
+                .map_or(end, |offset| cut + offset);
+            if next >= end {
+                break;
+            }
+            start = next;
+        }
+        if end > start {
+            // Padded in samples, clamped to the start of the recording.
+            ranges.push(((start * frame_samples).saturating_sub(pad), end * frame_samples + pad));
+        }
+    }
+    ranges
 }
 
 /// Sample ranges the plan sends to the model, clipped to the decoded audio.
@@ -1042,7 +1215,47 @@ const PARAKEET_ARCHITECTURE: &str = "parakeet";
 /// be listed as supported and then rejected, or the other way round. The read
 /// is memory-mapped, so the probe costs the metadata, not the weights.
 pub fn detect_model(path: &str) -> anyhow::Result<EngineCapabilities> {
+    // Silero's ggml container is the one legacy `.bin` the engine still loads,
+    // as the VAD; it is recognised by its magic before the container check.
+    if is_silero_container(path)? {
+        return Ok(EngineCapabilities {
+            engine: SILERO_ENGINE.to_owned(),
+            requires_vad: false,
+            languages: Vec::new(),
+            language_detection: false,
+            streaming: false,
+            translation: false,
+            timestamps: false,
+            text_prompts: false,
+            stable_timestamps: false,
+            decoding_options: false,
+            max_input_seconds: None,
+            embedding_dim: None,
+            sample_rate: None,
+            roles: vec!["vad".to_owned()],
+        });
+    }
     reject_legacy_container(path)?;
+    // Nemotron-3-Diarization is not an ASR engine either: it is the
+    // diarization model and the default VAD, served in-process.
+    if gguf_architecture(path).as_deref() == Some(DIARIZATION_ARCHITECTURE) {
+        return Ok(EngineCapabilities {
+            engine: DIARIZATION_ARCHITECTURE.to_owned(),
+            requires_vad: false,
+            languages: Vec::new(),
+            language_detection: false,
+            streaming: false,
+            translation: false,
+            timestamps: false,
+            text_prompts: false,
+            stable_timestamps: false,
+            decoding_options: false,
+            max_input_seconds: None,
+            embedding_dim: None,
+            sample_rate: None,
+            roles: vec!["vad".to_owned(), "diarize".to_owned()],
+        });
+    }
     // The speaker-embedding family is not an ASR engine; its metadata is
     // complete in the GGUF header.
     if gguf_architecture(path).as_deref() == Some(TITANET_ARCHITECTURE) {

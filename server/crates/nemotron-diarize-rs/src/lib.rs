@@ -70,6 +70,11 @@ pub struct Diarizer {
     threshold: f32,
 }
 
+// SAFETY: the diarizer owns its graphs, runtime and weights exclusively and
+// every method takes `&mut self`, so ownership may move between threads (the
+// server hands it to a blocking worker) while nothing is ever shared.
+unsafe impl Send for Diarizer {}
+
 impl Diarizer {
     /// Loads a GGUF exported by `scripts/export.py`.
     pub fn new(model_path: impl AsRef<Path>) -> Result<Self> {
