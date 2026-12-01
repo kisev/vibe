@@ -18,6 +18,14 @@ pub struct MelConfig {
     pub pre_emphasis: f32,
     pub f_min: f32,
     pub f_max: f32,
+    /// NeMo's FastConformer-TDT frontend reports floor(n / hop) valid frames;
+    /// the RNN-T exports count the centered window too and report one more.
+    pub extra_frame: bool,
+    /// `FilterbankFeatures(normalize="per_feature")`: per-mel sample variance
+    /// over time, which the RNN-T exports apply and TDT v3 does not.
+    pub per_feature_normalize: bool,
+    /// The family name, for the one error the frontend can raise.
+    pub family: &'static str,
 }
 
 impl Default for MelConfig {
@@ -31,6 +39,9 @@ impl Default for MelConfig {
             pre_emphasis: 0.97,
             f_min: 0.0,
             f_max: 8_000.0,
+            extra_frame: false,
+            per_feature_normalize: true,
+            family: "parakeet",
         }
     }
 }
@@ -82,11 +93,15 @@ impl MelFrontend {
         let cfg = &self.config;
         let pad = cfg.n_fft / 2;
         if pcm.len() < pad + 1 {
-            return Err(Error::Load(
-                "audio is too short for Nemotron's reflect-padded frontend".into(),
-            ));
+            return Err(Error::Load(format!(
+                "audio is too short for {}'s reflect-padded frontend",
+                cfg.family
+            )));
         }
-        let num_frames = pcm.len() / cfg.hop_length + 1;
+        // NeMo reports floor(n_samples / hop) valid frames even though
+        // centered padding makes one additional FFT window available; the
+        // RNN-T exports count that window.
+        let num_frames = pcm.len() / cfg.hop_length + usize::from(cfg.extra_frame);
         let mut emphasized = vec![0.0f64; pcm.len()];
         emphasized[0] = pcm[0] as f64;
         for i in 1..pcm.len() {
@@ -129,6 +144,28 @@ impl MelFrontend {
         for (t, frame) in frames.iter().enumerate() {
             for m in 0..cfg.num_mels {
                 output[m * num_frames + t] = frame[m];
+            }
+        }
+        if cfg.per_feature_normalize {
+            // NeMo FilterbankFeatures(normalize="per_feature"): sample
+            // variance over time (Bessel correction), then epsilon is added
+            // to std outside sqrt.
+            let denominator = num_frames.saturating_sub(1).max(1) as f64;
+            for m in 0..cfg.num_mels {
+                let row = &mut output[m * num_frames..(m + 1) * num_frames];
+                let mean = row.iter().map(|&value| value as f64).sum::<f64>() / num_frames.max(1) as f64;
+                let variance = row
+                    .iter()
+                    .map(|&value| {
+                        let delta = value as f64 - mean;
+                        delta * delta
+                    })
+                    .sum::<f64>()
+                    / denominator;
+                let scale = 1.0 / (variance.sqrt() as f32 + 1.0e-5);
+                for value in row {
+                    *value = (*value - mean as f32) * scale;
+                }
             }
         }
         Ok(MelFeatures {
@@ -195,10 +232,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nemotron_geometry() {
+    fn parakeet_geometry() {
         let frontend = MelFrontend::new(MelConfig::default()).unwrap();
         let features = frontend.compute(&vec![0.0; 16_000]).unwrap();
-        assert_eq!((features.num_mels, features.num_frames), (128, 101));
+        assert_eq!((features.num_mels, features.num_frames), (128, 100));
         assert!(features.data.iter().all(|x| x.is_finite()));
     }
 }

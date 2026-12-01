@@ -1,6 +1,7 @@
 use crate::model::Model;
-use crate::ops::{add_conv_bias, attention, conv_2d_depthwise, conv_module, layer_norm, macaron, Context, Tensor};
 use crate::sys;
+use asr_core::ops::{self, add_conv_bias, attention, conv_2d_depthwise, layer_norm, macaron, Context, Tensor};
+use asr_core::ConvStyle;
 
 unsafe fn symmetric_pad(ctx: Context, mut x: Tensor) -> Tensor {
     let ty = (*x).type_;
@@ -114,19 +115,19 @@ unsafe fn block(
     );
     x = sys::ggml_add(ctx, x, attn);
     let norm = layer_norm(ctx, x, w("norm_conv.weight"), w("norm_conv.bias"));
-    let conv = conv_module(
+    let conv = ops::conv_module(
         ctx,
         norm,
         w("conv.pointwise1.weight"),
         w("conv.depthwise.weight"),
         w("conv.bn.weight"),
         w("conv.bn.bias"),
-        w("conv.bn.running_mean"),
-        w("conv.bn.running_var"),
+        Some((w("conv.bn.running_mean"), w("conv.bn.running_var"))),
         w("conv.pointwise2.weight"),
         model.info().encoder_dimension as i64,
         model.info().encoder_conv_kernel as i64,
         promote_pointwise,
+        ConvStyle::SymmetricBatchNorm,
     );
     x = sys::ggml_add(ctx, x, conv);
     x = macaron(

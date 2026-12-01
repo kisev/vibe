@@ -1,13 +1,7 @@
 use crate::model::Model;
-use crate::runtime::{CpuRuntime, Graph};
 use crate::{sys, Error, Result};
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Token {
-    pub id: u32,
-    pub frame: usize,
-    pub duration_frames: usize,
-}
+use asr_core::runtime::{CpuRuntime, Graph};
+use asr_core::Token;
 
 struct StepGraph {
     graph: Graph,

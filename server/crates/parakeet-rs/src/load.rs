@@ -4,13 +4,17 @@
 //!
 //! Inference itself lives in [`crate::model`]; nothing here runs a graph.
 
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::path::Path;
 use std::ptr;
 use std::time::Instant;
 
-use crate::model::{DeviceWeights, Model, ModelInfo};
-use crate::{sys, Error, Result, Tokenizer};
+use crate::model::{Model, ModelInfo};
+use asr_core::devices::{DeviceWeights, LoadOptions};
+use asr_core::gguf;
+use asr_core::{sys, Error, Result, Tokenizer};
+
+pub use asr_core::devices::gpu_devices;
 
 impl Model {
     /// Read model metadata without allocating or uploading tensor data.
@@ -52,7 +56,7 @@ impl Model {
     pub fn load_with(path: impl AsRef<Path>, options: LoadOptions) -> Result<Self> {
         let started = Instant::now();
         if options.threads > 0 {
-            crate::runtime::set_default_threads(options.threads);
+            asr_core::runtime::set_default_threads(options.threads);
         }
         eprintln!("[parakeet][load] begin path={}", path.as_ref().display());
         let path = CString::new(path.as_ref().to_string_lossy().as_bytes()).map_err(|_| Error::InvalidPath)?;
@@ -101,7 +105,7 @@ impl Model {
                 sys::ggml_free(weights);
                 sys::gguf_free(gguf);
             }
-            return Err(Error::UnsupportedArchitecture(info.architecture));
+            return Err(Error::UnsupportedArchitecture(info.architecture, "parakeet"));
         }
         if info.head_kind != "tdt" {
             // SAFETY: on the failure path nothing else owns the two contexts
@@ -110,7 +114,7 @@ impl Model {
                 sys::ggml_free(weights);
                 sys::gguf_free(gguf);
             }
-            return Err(Error::UnsupportedHead(info.head_kind));
+            return Err(Error::UnsupportedHead(info.head_kind, "tdt"));
         }
         let model = Self {
             gguf,
@@ -133,7 +137,7 @@ impl Model {
         let mut model = model;
         // SAFETY: the weights context is live and owned by `model`; the uploader
         // only duplicates its tensors into the device buffer.
-        model.device = unsafe { DeviceWeights::load(model.weights, options)? };
+        model.device = unsafe { DeviceWeights::load(model.weights, options, Some("PARAKEET_CPU"))? };
         eprintln!(
             "[parakeet][load] done elapsed_ms={} variant={} tensors={} backend={}",
             started.elapsed().as_millis(),
@@ -240,119 +244,55 @@ impl Model {
     }
 }
 
-impl DeviceWeights {
-    /// # Safety
-    ///
-    /// `source` must be a live context holding the model's tensors for as long
-    /// as the returned weights are used.
-    pub(crate) unsafe fn load(source: *mut sys::ggml_context, options: LoadOptions) -> Result<Option<Self>> {
-        if options.force_cpu || std::env::var_os("PARAKEET_CPU").is_some() {
-            return Ok(None);
-        }
-        // Dynamic Linux GPU backends are registered by loading their
-        // modules; static Metal builds treat this as a harmless no-op.
-        sys::ggml_backend_load_all();
-        let Some(device) = pick_gpu_device(options.gpu_device) else {
-            return Ok(None);
-        };
-        let backend = sys::ggml_backend_dev_init(device, ptr::null());
-        if backend.is_null() {
-            return Ok(None);
-        }
-        let mut count = 0usize;
-        let mut tensor = sys::ggml_get_first_tensor(source);
-        while !tensor.is_null() {
-            count += 1;
-            tensor = sys::ggml_get_next_tensor(source, tensor);
-        }
-        eprintln!("[parakeet][load] uploading_tensors={} backend=gpu", count);
-        let ctx = sys::ggml_init(sys::ggml_init_params {
-            mem_size: sys::ggml_tensor_overhead() * (count + 32),
-            mem_buffer: ptr::null_mut(),
-            no_alloc: true,
-        });
-        if ctx.is_null() {
-            sys::ggml_backend_free(backend);
-            return Err(Error::Ggml("device weight context"));
-        }
-        tensor = sys::ggml_get_first_tensor(source);
-        while !tensor.is_null() {
-            let copy = sys::ggml_dup_tensor(ctx, tensor);
-            sys::ggml_set_name(copy, sys::ggml_get_name(tensor));
-            tensor = sys::ggml_get_next_tensor(source, tensor);
-        }
-        let buffer = sys::ggml_backend_alloc_ctx_tensors(ctx, backend);
-        if buffer.is_null() {
-            sys::ggml_free(ctx);
-            sys::ggml_backend_free(backend);
-            return Err(Error::Ggml("device weight buffer"));
-        }
-        let mut src = sys::ggml_get_first_tensor(source);
-        while !src.is_null() {
-            let dst = sys::ggml_get_tensor(ctx, sys::ggml_get_name(src));
-            if dst.is_null() {
-                sys::ggml_backend_buffer_free(buffer);
-                sys::ggml_free(ctx);
-                sys::ggml_backend_free(backend);
-                return Err(Error::Ggml("device weight lookup"));
-            }
-            sys::ggml_backend_tensor_set(dst, (*src).data, 0, sys::ggml_nbytes(src));
-            src = sys::ggml_get_next_tensor(source, src);
-        }
-        eprintln!("[parakeet][load] upload_complete tensors={}", count);
-        Ok(Some(Self { ctx, buffer, backend }))
-    }
-}
-
 /// # Safety
 ///
 /// `ctx` must be a live GGUF context.
 unsafe fn read_info(ctx: *const sys::gguf_context) -> Result<ModelInfo> {
-    if find_key(ctx, "stt.variant").is_none() {
+    if gguf::optional_key(ctx, "stt.variant").is_none() {
         return Ok(ModelInfo {
-            architecture: string(ctx, "general.architecture")?,
+            architecture: gguf::string(ctx, "general.architecture")?,
             variant: "tdt-0.6b-v3".into(),
             head_kind: "tdt".into(),
             languages: V3_LANGUAGES.iter().map(|value| (*value).to_owned()).collect(),
             language_detection: true,
             tensor_count: sys::gguf_get_n_tensors(ctx) as usize,
-            encoder_layers: u32_fallback(ctx, "parakeet.n_layers")? as i32,
-            encoder_dimension: u32_fallback(ctx, "parakeet.d_model")? as i32,
-            encoder_heads: u32_fallback(ctx, "parakeet.n_heads")? as i32,
+            encoder_layers: gguf::u32_fallback(ctx, "parakeet.n_layers")? as i32,
+            encoder_dimension: gguf::u32_fallback(ctx, "parakeet.d_model")? as i32,
+            encoder_heads: gguf::u32_fallback(ctx, "parakeet.n_heads")? as i32,
             encoder_uses_bias: false,
             encoder_xscaling: true,
-            encoder_conv_kernel: u32_fallback(ctx, "parakeet.conv_kernel")? as i32,
-            vocabulary_size: u32_fallback(ctx, "parakeet.vocab_size")? as i32 + 1,
-            predictor_hidden: u32_fallback(ctx, "parakeet.pred_hidden")? as i32,
-            predictor_layers: u32_fallback(ctx, "parakeet.pred_layers")? as i32,
-            joint_hidden: u32_fallback(ctx, "parakeet.joint_hidden")? as i32,
-            joint_extra_outputs: u32_fallback(ctx, "parakeet.n_tdt_durations")? as i32,
+            encoder_conv_kernel: gguf::u32_fallback(ctx, "parakeet.conv_kernel")? as i32,
+            vocabulary_size: gguf::u32_fallback(ctx, "parakeet.vocab_size")? as i32 + 1,
+            predictor_hidden: gguf::u32_fallback(ctx, "parakeet.pred_hidden")? as i32,
+            predictor_layers: gguf::u32_fallback(ctx, "parakeet.pred_layers")? as i32,
+            joint_hidden: gguf::u32_fallback(ctx, "parakeet.joint_hidden")? as i32,
+            joint_extra_outputs: gguf::u32_fallback(ctx, "parakeet.n_tdt_durations")? as i32,
             joint_activation: "relu".into(),
-            tdt_durations: i32_array(ctx, "parakeet.tdt_durations")?,
+            tdt_durations: gguf::i32_array(ctx, "parakeet.tdt_durations")?,
             tdt_max_symbols: 10,
         });
     }
     Ok(ModelInfo {
-        architecture: string(ctx, "general.architecture")?,
-        variant: string(ctx, "stt.variant")?,
-        head_kind: string(ctx, "stt.parakeet.head_kind")?,
-        languages: strings(ctx, "general.languages")?,
-        language_detection: optional_bool(ctx, "stt.capability.lang_detect").unwrap_or(false),
+        architecture: gguf::string(ctx, "general.architecture")?,
+        variant: gguf::string(ctx, "stt.variant")?,
+        head_kind: gguf::string(ctx, "stt.parakeet.head_kind")?,
+        languages: gguf::strings(ctx, "general.languages")?,
+        language_detection: gguf::optional_bool(ctx, "stt.capability.lang_detect").unwrap_or(false),
         tensor_count: sys::gguf_get_n_tensors(ctx) as usize,
-        encoder_layers: u32_value(ctx, "stt.parakeet.encoder.n_layers")? as i32,
-        encoder_dimension: u32_value(ctx, "stt.parakeet.encoder.d_model")? as i32,
-        encoder_heads: u32_value(ctx, "stt.parakeet.encoder.n_heads")? as i32,
-        encoder_uses_bias: bool_value(ctx, "stt.parakeet.encoder.use_bias")?,
-        encoder_xscaling: optional_bool(ctx, "stt.parakeet.encoder.xscaling").unwrap_or(false),
-        encoder_conv_kernel: u32_value(ctx, "stt.parakeet.encoder.conv_kernel")? as i32,
-        vocabulary_size: u32_value(ctx, "stt.parakeet.predictor.vocab")? as i32,
-        predictor_hidden: u32_value(ctx, "stt.parakeet.predictor.hidden")? as i32,
-        predictor_layers: u32_value(ctx, "stt.parakeet.predictor.n_layers")? as i32,
-        joint_hidden: u32_value(ctx, "stt.parakeet.joint.hidden")? as i32,
-        joint_extra_outputs: u32_value(ctx, "stt.parakeet.joint.num_extra_outputs")? as i32,
-        joint_activation: string(ctx, "stt.parakeet.joint.activation")?,
-        tdt_durations: i32_array(ctx, "stt.parakeet.tdt.durations")?,
-        tdt_max_symbols: optional_u32(ctx, "stt.parakeet.tdt.max_symbols").unwrap_or(10) as i32,
+        encoder_layers: gguf::u32(ctx, "stt.parakeet.encoder.n_layers")? as i32,
+        encoder_dimension: gguf::u32(ctx, "stt.parakeet.encoder.d_model")? as i32,
+        encoder_heads: gguf::u32(ctx, "stt.parakeet.encoder.n_heads")? as i32,
+        encoder_uses_bias: gguf::boolean(ctx, "stt.parakeet.encoder.use_bias")?,
+        encoder_xscaling: gguf::optional_bool(ctx, "stt.parakeet.encoder.xscaling").unwrap_or(false),
+        encoder_conv_kernel: gguf::u32(ctx, "stt.parakeet.encoder.conv_kernel")? as i32,
+        vocabulary_size: gguf::u32(ctx, "stt.parakeet.predictor.vocab")? as i32,
+        predictor_hidden: gguf::u32(ctx, "stt.parakeet.predictor.hidden")? as i32,
+        predictor_layers: gguf::u32(ctx, "stt.parakeet.predictor.n_layers")? as i32,
+        joint_hidden: gguf::u32(ctx, "stt.parakeet.joint.hidden")? as i32,
+        joint_extra_outputs: gguf::u32(ctx, "stt.parakeet.joint.num_extra_outputs")? as i32,
+        joint_activation: gguf::string(ctx, "stt.parakeet.joint.activation")?,
+        tdt_durations: gguf::i32_array(ctx, "stt.parakeet.tdt.durations")?,
+        tdt_max_symbols: gguf::optional_u32(ctx, "stt.parakeet.tdt.max_symbols").unwrap_or(10) as i32,
     })
 }
 
@@ -360,24 +300,6 @@ const V3_LANGUAGES: &[&str] = &[
     "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "ru", "sk",
     "sl", "es", "sv", "uk",
 ];
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn find_key(ctx: *const sys::gguf_context, name: &str) -> Option<i64> {
-    let name = CString::new(name).ok()?;
-    let id = sys::gguf_find_key(ctx, name.as_ptr());
-    (id >= 0).then_some(id)
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn u32_fallback(ctx: *const sys::gguf_context, name: &'static str) -> Result<u32> {
-    find_key(ctx, name)
-        .map(|id| sys::gguf_get_val_u32(ctx, id))
-        .ok_or(Error::MissingMetadata(name))
-}
 
 fn tensor_alias(name: &str) -> Option<String> {
     let direct = match name {
@@ -429,138 +351,4 @@ pub(crate) fn lookup_tensor(ctx: *mut sys::ggml_context, name: &str) -> Option<*
         }
     }
     None
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn key(ctx: *const sys::gguf_context, name: &'static str) -> Result<i64> {
-    let c_name = CString::new(name).map_err(|_| Error::MissingMetadata(name))?;
-    let id = sys::gguf_find_key(ctx, c_name.as_ptr());
-    (id >= 0).then_some(id).ok_or(Error::MissingMetadata(name))
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn string(ctx: *const sys::gguf_context, name: &'static str) -> Result<String> {
-    let value = sys::gguf_get_val_str(ctx, key(ctx, name)?);
-    if value.is_null() {
-        return Err(Error::InvalidMetadata {
-            key: name,
-            message: "null string".into(),
-        });
-    }
-    Ok(CStr::from_ptr(value).to_string_lossy().into_owned())
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn strings(ctx: *const sys::gguf_context, name: &'static str) -> Result<Vec<String>> {
-    let id = key(ctx, name)?;
-    let count = sys::gguf_get_arr_n(ctx, id);
-    (0..count)
-        .map(|index| {
-            let value = sys::gguf_get_arr_str(ctx, id, index);
-            if value.is_null() {
-                Err(Error::InvalidMetadata {
-                    key: name,
-                    message: format!("null string at {index}"),
-                })
-            } else {
-                Ok(CStr::from_ptr(value).to_string_lossy().into_owned())
-            }
-        })
-        .collect()
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn u32_value(ctx: *const sys::gguf_context, name: &'static str) -> Result<u32> {
-    Ok(sys::gguf_get_val_u32(ctx, key(ctx, name)?))
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn optional_u32(ctx: *const sys::gguf_context, name: &'static str) -> Option<u32> {
-    let c_name = CString::new(name).ok()?;
-    let id = sys::gguf_find_key(ctx, c_name.as_ptr());
-    (id >= 0).then(|| sys::gguf_get_val_u32(ctx, id))
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn i32_array(ctx: *const sys::gguf_context, name: &'static str) -> Result<Vec<i32>> {
-    let id = key(ctx, name)?;
-    let count = sys::gguf_get_arr_n(ctx, id);
-    let data = sys::gguf_get_arr_data(ctx, id).cast::<i32>();
-    if data.is_null() {
-        return Err(Error::InvalidMetadata {
-            key: name,
-            message: "null array".into(),
-        });
-    }
-    Ok(std::slice::from_raw_parts(data, count).to_vec())
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn bool_value(ctx: *const sys::gguf_context, name: &'static str) -> Result<bool> {
-    Ok(sys::gguf_get_val_bool(ctx, key(ctx, name)?))
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn optional_bool(ctx: *const sys::gguf_context, name: &'static str) -> Option<bool> {
-    let c_name = CString::new(name).ok()?;
-    let id = sys::gguf_find_key(ctx, c_name.as_ptr());
-    (id >= 0).then(|| sys::gguf_get_val_bool(ctx, id))
-}
-
-/// How a model is loaded: which GPU holds the weights, or the CPU, and how
-/// many threads the CPU backend uses. The defaults honour the crate's
-/// `PARAKEET_CPU` and `PARAKEET_THREADS` variables; an explicit value wins.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct LoadOptions {
-    /// The n-th GPU of the registry's GPU list, counting from zero. `None`
-    /// takes the first one there is; with `force_cpu`, none at all.
-    pub gpu_device: Option<usize>,
-    pub force_cpu: bool,
-    /// CPU threads for every CPU backend the crate creates; 0 keeps the default.
-    pub threads: usize,
-}
-
-/// The GPUs the backend registry exposes, in the order the host lists them:
-/// discrete GPUs first, then integrated ones (GGML files unified-memory
-/// devices such as NVIDIA GB10 under IGPU although they drive the GPU backend).
-pub fn gpu_devices() -> Vec<sys::ggml_backend_dev_t> {
-    // SAFETY: enumerating the registry reads process-global state that the
-    // once-only backend load has already published; nothing is mutated.
-    unsafe {
-        sys::ggml_backend_load_all();
-        let mut devices = Vec::new();
-        for index in 0..sys::ggml_backend_dev_count() {
-            let device = sys::ggml_backend_dev_get(index);
-            match sys::ggml_backend_dev_type(device) {
-                sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU
-                | sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU => devices.push(device),
-                _ => {}
-            }
-        }
-        devices
-    }
-}
-
-fn pick_gpu_device(index: Option<usize>) -> Option<sys::ggml_backend_dev_t> {
-    let devices = gpu_devices();
-    match index {
-        Some(index) => devices.get(index).copied(),
-        None => devices.first().copied(),
-    }
 }

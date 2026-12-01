@@ -1,0 +1,17 @@
+[package]
+name = "asr-core"
+version = "0.1.0"
+edition.workspace = true
+description = "Shared infrastructure for the native ASR families: GGUF loading, the GGML runtime, mel, tokenizers, decoders and segments"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+ggml-rs-sys = { path = "../ggml-rs-sys" }
+rayon = "1.12"
+rustfft = "6.4"
+thiserror = "2"
+tracing = "0.1"
+
+[lints]
+workspace = true

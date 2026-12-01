@@ -1,12 +1,13 @@
 use std::collections::HashMap;
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::path::Path;
 use std::ptr;
 
 use crate::encoder::{build_encoder, build_pre_encode, chunk_mask, positional_embedding};
-use crate::runtime::Graph;
-use crate::MelFeatures;
-use crate::{sys, Error, Result, Tokenizer};
+use asr_core::devices::{DeviceWeights, LoadOptions};
+use asr_core::gguf;
+use asr_core::runtime::Graph;
+use asr_core::{sys, Error, MelFeatures, MelFrontend, Result, Sentence, Tokenizer, Transcription};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelInfo {
@@ -25,12 +26,6 @@ pub struct ModelInfo {
     pub predictor_hidden: i32,
     pub predictor_layers: i32,
     pub joint_hidden: i32,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Transcription {
-    pub text: String,
-    pub tokens: Vec<crate::Token>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -61,24 +56,6 @@ pub struct Model {
     prompts: HashMap<String, usize>,
     auto_prompt: usize,
     device: Option<DeviceWeights>,
-}
-
-struct DeviceWeights {
-    ctx: *mut sys::ggml_context,
-    buffer: sys::ggml_backend_buffer_t,
-    backend: sys::ggml_backend_t,
-}
-
-impl Drop for DeviceWeights {
-    fn drop(&mut self) {
-        // SAFETY: the buffer, context and backend were created by the loader
-        // for this value alone and are released here once.
-        unsafe {
-            sys::ggml_backend_buffer_free(self.buffer);
-            sys::ggml_free(self.ctx);
-            sys::ggml_backend_free(self.backend);
-        }
-    }
 }
 
 // SAFETY: the model owns its contexts exclusively and carries no thread-bound
@@ -124,7 +101,7 @@ impl Model {
 
     pub fn load_with(path: impl AsRef<Path>, options: LoadOptions) -> Result<Self> {
         if options.threads > 0 {
-            crate::runtime::set_default_threads(options.threads);
+            asr_core::runtime::set_default_threads(options.threads);
         }
         let path = CString::new(path.as_ref().to_string_lossy().as_bytes()).map_err(|_| Error::InvalidPath)?;
         let mut weights = ptr::null_mut();
@@ -172,7 +149,7 @@ impl Model {
                 sys::ggml_free(weights);
                 sys::gguf_free(gguf);
             }
-            return Err(Error::UnsupportedArchitecture(info.architecture));
+            return Err(Error::UnsupportedArchitecture(info.architecture, "parakeet"));
         }
         if info.head_kind != "rnnt" {
             // SAFETY: on the failure path nothing else owns the two contexts
@@ -181,7 +158,7 @@ impl Model {
                 sys::ggml_free(weights);
                 sys::gguf_free(gguf);
             }
-            return Err(Error::UnsupportedHead(info.head_kind));
+            return Err(Error::UnsupportedHead(info.head_kind, "rnnt"));
         }
         let model = Self {
             gguf,
@@ -196,7 +173,7 @@ impl Model {
         let mut model = model;
         // SAFETY: the weights context is live and owned by `model`; the uploader
         // only duplicates its tensors into the device buffer.
-        model.device = unsafe { DeviceWeights::load(model.weights, options)? };
+        model.device = unsafe { DeviceWeights::load(model.weights, options, Some("NEMOTRON_CPU"))? };
         Ok(model)
     }
 
@@ -219,7 +196,7 @@ impl Model {
     }
 
     fn transcribe_chunk(&self, samples: &[f32], language: &str) -> Result<Transcription> {
-        let features = crate::MelFrontend::new(crate::MelConfig::default())?.compute(samples)?;
+        let features = MelFrontend::new(crate::mel_config())?.compute(samples)?;
         let (encoded, shape) = self.encode(&features, self.prompt_id(language)?)?;
         let tokens = self.decode(&encoded, shape[1] as usize)?;
         let ids = tokens.iter().map(|token| token.id).collect::<Vec<_>>();
@@ -269,7 +246,7 @@ impl Model {
                 transcription.text = self.tokenizer.decode_clean(&ids);
             }
             last_frame = transcription.tokens.last().map(|token| token.frame).or(last_frame);
-            for segment in crate::segment::split_sentences(transcription.tokens, &self.tokenizer) {
+            for segment in asr_core::segment::split_sentences(transcription.tokens, &self.tokenizer) {
                 on_segment(&segment);
                 result.segments.push(segment);
             }
@@ -287,15 +264,15 @@ impl Model {
     }
 
     /// The sentences of a transcribed range, each with the frames it spans.
-    pub fn sentences(&self, transcription: Transcription) -> Vec<crate::segment::Sentence> {
-        crate::segment::sentences(transcription.tokens, &self.tokenizer)
+    pub fn sentences(&self, transcription: Transcription) -> Vec<Sentence> {
+        asr_core::segment::sentences(transcription.tokens, &self.tokenizer, false)
     }
 
     pub fn encode_stem(&self, features: &MelFeatures) -> Result<(Vec<f32>, [i64; 3])> {
         // SAFETY: the model's contexts outlive the graph built here, and every
         // tensor is created in that graph's context from the model's catalog.
         unsafe {
-            let runtime = crate::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
+            let runtime = asr_core::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
             let mut graph = Graph::new()?;
             let input = sys::ggml_new_tensor_4d(
                 graph.ctx,
@@ -326,7 +303,7 @@ impl Model {
         // SAFETY: the model's contexts outlive the graph built here, and every
         // tensor is created in that graph's context from the model's catalog.
         unsafe {
-            let runtime = crate::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
+            let runtime = asr_core::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
             let mut graph = Graph::new()?;
             let input = sys::ggml_new_tensor_4d(
                 graph.ctx,
@@ -475,65 +452,6 @@ impl Model {
     }
 }
 
-impl DeviceWeights {
-    /// # Safety
-    ///
-    /// `source` must be a live context holding the model's tensors for as long
-    /// as the returned weights are used.
-    unsafe fn load(source: *mut sys::ggml_context, options: LoadOptions) -> Result<Option<Self>> {
-        if options.force_cpu || std::env::var_os("NEMOTRON_CPU").is_some() {
-            return Ok(None);
-        }
-        let Some(device) = pick_gpu_device(options.gpu_device) else {
-            return Ok(None);
-        };
-        let backend = sys::ggml_backend_dev_init(device, ptr::null());
-        if backend.is_null() {
-            return Ok(None);
-        }
-        let mut count = 0usize;
-        let mut tensor = sys::ggml_get_first_tensor(source);
-        while !tensor.is_null() {
-            count += 1;
-            tensor = sys::ggml_get_next_tensor(source, tensor);
-        }
-        let ctx = sys::ggml_init(sys::ggml_init_params {
-            mem_size: sys::ggml_tensor_overhead() * (count + 32),
-            mem_buffer: ptr::null_mut(),
-            no_alloc: true,
-        });
-        if ctx.is_null() {
-            sys::ggml_backend_free(backend);
-            return Err(Error::Ggml("device weight context"));
-        }
-        tensor = sys::ggml_get_first_tensor(source);
-        while !tensor.is_null() {
-            let copy = sys::ggml_dup_tensor(ctx, tensor);
-            sys::ggml_set_name(copy, sys::ggml_get_name(tensor));
-            tensor = sys::ggml_get_next_tensor(source, tensor);
-        }
-        let buffer = sys::ggml_backend_alloc_ctx_tensors(ctx, backend);
-        if buffer.is_null() {
-            sys::ggml_free(ctx);
-            sys::ggml_backend_free(backend);
-            return Err(Error::Ggml("device weight buffer"));
-        }
-        let mut src = sys::ggml_get_first_tensor(source);
-        while !src.is_null() {
-            let dst = sys::ggml_get_tensor(ctx, sys::ggml_get_name(src));
-            if dst.is_null() {
-                sys::ggml_backend_buffer_free(buffer);
-                sys::ggml_free(ctx);
-                sys::ggml_backend_free(backend);
-                return Err(Error::Ggml("device weight lookup"));
-            }
-            sys::ggml_backend_tensor_set(dst, (*src).data, 0, sys::ggml_nbytes(src));
-            src = sys::ggml_get_next_tensor(source, src);
-        }
-        Ok(Some(Self { ctx, buffer, backend }))
-    }
-}
-
 impl Drop for Model {
     fn drop(&mut self) {
         // SAFETY: the weights context and the GGUF context were created by the
@@ -550,106 +468,30 @@ impl Drop for Model {
 /// `ctx` must be a live GGUF context.
 unsafe fn read_info(ctx: *const sys::gguf_context) -> Result<ModelInfo> {
     Ok(ModelInfo {
-        architecture: string(ctx, "general.architecture")?,
-        variant: string(ctx, "stt.variant")?,
-        head_kind: string(ctx, "stt.parakeet.head_kind")?,
-        languages: strings(ctx, "general.languages")?,
-        language_detection: optional_bool(ctx, "stt.capability.lang_detect").unwrap_or(false),
+        architecture: gguf::string(ctx, "general.architecture")?,
+        variant: gguf::string(ctx, "stt.variant")?,
+        head_kind: gguf::string(ctx, "stt.parakeet.head_kind")?,
+        languages: gguf::strings(ctx, "general.languages")?,
+        language_detection: gguf::optional_bool(ctx, "stt.capability.lang_detect").unwrap_or(false),
         tensor_count: sys::gguf_get_n_tensors(ctx) as usize,
-        encoder_layers: u32_value(ctx, "stt.parakeet.encoder.n_layers")? as i32,
-        encoder_dimension: u32_value(ctx, "stt.parakeet.encoder.d_model")? as i32,
-        encoder_heads: u32_value(ctx, "stt.parakeet.encoder.n_heads")? as i32,
-        encoder_uses_bias: bool_value(ctx, "stt.parakeet.encoder.use_bias")?,
-        vocabulary_size: u32_value(ctx, "stt.parakeet.predictor.vocab")? as i32,
-        prompt_count: optional_u32(ctx, "stt.parakeet.prompt.num_prompts").unwrap_or(0) as i32,
-        predictor_hidden: u32_value(ctx, "stt.parakeet.predictor.hidden")? as i32,
-        predictor_layers: u32_value(ctx, "stt.parakeet.predictor.n_layers")? as i32,
-        joint_hidden: u32_value(ctx, "stt.parakeet.joint.hidden")? as i32,
+        encoder_layers: gguf::u32(ctx, "stt.parakeet.encoder.n_layers")? as i32,
+        encoder_dimension: gguf::u32(ctx, "stt.parakeet.encoder.d_model")? as i32,
+        encoder_heads: gguf::u32(ctx, "stt.parakeet.encoder.n_heads")? as i32,
+        encoder_uses_bias: gguf::boolean(ctx, "stt.parakeet.encoder.use_bias")?,
+        vocabulary_size: gguf::u32(ctx, "stt.parakeet.predictor.vocab")? as i32,
+        prompt_count: gguf::optional_u32(ctx, "stt.parakeet.prompt.num_prompts").unwrap_or(0) as i32,
+        predictor_hidden: gguf::u32(ctx, "stt.parakeet.predictor.hidden")? as i32,
+        predictor_layers: gguf::u32(ctx, "stt.parakeet.predictor.n_layers")? as i32,
+        joint_hidden: gguf::u32(ctx, "stt.parakeet.joint.hidden")? as i32,
     })
 }
 
 /// # Safety
 ///
 /// `ctx` must be a live GGUF context.
-unsafe fn key(ctx: *const sys::gguf_context, name: &'static str) -> Result<i64> {
-    let c_name = CString::new(name).map_err(|_| Error::MissingMetadata(name))?;
-    let id = sys::gguf_find_key(ctx, c_name.as_ptr());
-    (id >= 0).then_some(id).ok_or(Error::MissingMetadata(name))
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn string(ctx: *const sys::gguf_context, name: &'static str) -> Result<String> {
-    let value = sys::gguf_get_val_str(ctx, key(ctx, name)?);
-    if value.is_null() {
-        return Err(Error::InvalidMetadata {
-            key: name,
-            message: "null string".into(),
-        });
-    }
-    Ok(CStr::from_ptr(value).to_string_lossy().into_owned())
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn strings(ctx: *const sys::gguf_context, name: &'static str) -> Result<Vec<String>> {
-    let id = key(ctx, name)?;
-    let count = sys::gguf_get_arr_n(ctx, id);
-    (0..count)
-        .map(|index| {
-            let value = sys::gguf_get_arr_str(ctx, id, index);
-            if value.is_null() {
-                Err(Error::InvalidMetadata {
-                    key: name,
-                    message: format!("null string at {index}"),
-                })
-            } else {
-                Ok(CStr::from_ptr(value).to_string_lossy().into_owned())
-            }
-        })
-        .collect()
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn u32_value(ctx: *const sys::gguf_context, name: &'static str) -> Result<u32> {
-    Ok(sys::gguf_get_val_u32(ctx, key(ctx, name)?))
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn optional_u32(ctx: *const sys::gguf_context, name: &'static str) -> Option<u32> {
-    let c_name = CString::new(name).ok()?;
-    let id = sys::gguf_find_key(ctx, c_name.as_ptr());
-    (id >= 0).then(|| sys::gguf_get_val_u32(ctx, id))
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn bool_value(ctx: *const sys::gguf_context, name: &'static str) -> Result<bool> {
-    Ok(sys::gguf_get_val_bool(ctx, key(ctx, name)?))
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn optional_bool(ctx: *const sys::gguf_context, name: &'static str) -> Option<bool> {
-    let c_name = CString::new(name).ok()?;
-    let id = sys::gguf_find_key(ctx, c_name.as_ptr());
-    (id >= 0).then(|| sys::gguf_get_val_bool(ctx, id))
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
 unsafe fn read_prompts(ctx: *const sys::gguf_context) -> Result<(HashMap<String, usize>, usize)> {
-    let locales = strings(ctx, "stt.parakeet.prompt.dictionary.locales")?;
-    let indices_key = key(ctx, "stt.parakeet.prompt.dictionary.indices")?;
+    let locales = gguf::strings(ctx, "stt.parakeet.prompt.dictionary.locales")?;
+    let indices_key = gguf::key(ctx, "stt.parakeet.prompt.dictionary.indices")?;
     let count = sys::gguf_get_arr_n(ctx, indices_key);
     if count != locales.len() {
         return Err(Error::InvalidMetadata {
@@ -659,46 +501,6 @@ unsafe fn read_prompts(ctx: *const sys::gguf_context) -> Result<(HashMap<String,
     }
     let indices = std::slice::from_raw_parts(sys::gguf_get_arr_data(ctx, indices_key).cast::<i32>(), count);
     let prompts = locales.into_iter().zip(indices.iter().map(|&value| value as usize)).collect();
-    let auto_prompt = sys::gguf_get_val_u32(ctx, key(ctx, "stt.parakeet.prompt.auto_id")?) as usize;
+    let auto_prompt = sys::gguf_get_val_u32(ctx, gguf::key(ctx, "stt.parakeet.prompt.auto_id")?) as usize;
     Ok((prompts, auto_prompt))
-}
-
-/// How a model is loaded: which GPU holds the weights, or the CPU, and how
-/// many threads the CPU backend uses. The defaults honour the crate's
-/// `NEMOTRON_CPU` and `NEMOTRON_THREADS` variables; an explicit value wins.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct LoadOptions {
-    /// The n-th GPU of the registry's GPU list, counting from zero. `None`
-    /// takes the first one there is; with `force_cpu`, none at all.
-    pub gpu_device: Option<usize>,
-    pub force_cpu: bool,
-    /// CPU threads for every CPU backend the crate creates; 0 keeps the default.
-    pub threads: usize,
-}
-
-/// The GPUs the backend registry exposes, in the order the host lists them.
-pub fn gpu_devices() -> Vec<sys::ggml_backend_dev_t> {
-    // SAFETY: enumerating the registry reads process-global state that the
-    // once-only backend load has already published; nothing is mutated.
-    unsafe {
-        sys::ggml_backend_load_all();
-        let mut devices = Vec::new();
-        for index in 0..sys::ggml_backend_dev_count() {
-            let device = sys::ggml_backend_dev_get(index);
-            match sys::ggml_backend_dev_type(device) {
-                sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU
-                | sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU => devices.push(device),
-                _ => {}
-            }
-        }
-        devices
-    }
-}
-
-fn pick_gpu_device(index: Option<usize>) -> Option<sys::ggml_backend_dev_t> {
-    let devices = gpu_devices();
-    match index {
-        Some(index) => devices.get(index).copied(),
-        None => devices.first().copied(),
-    }
 }

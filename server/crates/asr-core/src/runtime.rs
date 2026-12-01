@@ -1,39 +1,20 @@
-use std::ptr;
-use std::time::Instant;
+//! The GGML runtime every ASR family computes on: one CPU backend per
+//! process, optional GPU backends from the registry, and the graph
+//! allocator a family's encoder and decoder run through.
 
+use std::ptr;
+use std::sync::Once;
+
+use crate::devices::{self, LoadOptions};
 use crate::{sys, Error, Result};
 
-pub(crate) struct CpuRuntime {
+/// A CPU or GPU backend a graph executes on, with the scheduler a split
+/// graph needs when its nodes live on more than one backend.
+pub struct CpuRuntime {
     backend: sys::ggml_backend_t,
     owned: bool,
     scheduler: sys::ggml_backend_sched_t,
     scheduler_cpu: sys::ggml_backend_t,
-}
-
-static DEFAULT_THREADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// The thread count every CPU backend of this crate uses from now on; 0
-/// keeps the default.
-pub fn set_default_threads(threads: usize) {
-    DEFAULT_THREADS.store(threads, std::sync::atomic::Ordering::Relaxed);
-}
-
-fn default_threads() -> usize {
-    if let Some(threads) = std::env::var("PARAKEET_THREADS")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .filter(|threads: &usize| *threads > 0)
-    {
-        return threads;
-    }
-    let configured = DEFAULT_THREADS.load(std::sync::atomic::Ordering::Relaxed);
-    if configured > 0 {
-        return configured;
-    }
-    std::thread::available_parallelism()
-        .map(|count| count.get())
-        .map(|threads| (threads * 4 / 5).max(1))
-        .unwrap_or(4)
 }
 
 impl CpuRuntime {
@@ -57,9 +38,13 @@ impl CpuRuntime {
         }
     }
 
+    /// Allocates the graph on first use, uploads `inputs` and computes it.
+    ///
+    /// # Safety
+    ///
+    /// `graph` must be a live graph whose input tensors accept the slices
+    /// handed in, and the runtime must not be shared across threads.
     pub unsafe fn execute(&self, graph: &mut Graph, inputs: &[(*mut sys::ggml_tensor, &[f32])]) -> Result<()> {
-        let started = Instant::now();
-        let nodes = sys::ggml_graph_n_nodes(graph.graph);
         for &(tensor, _) in inputs {
             sys::ggml_set_input(tensor);
         }
@@ -95,13 +80,6 @@ impl CpuRuntime {
             sys::ggml_backend_sched_graph_compute(self.scheduler, graph.graph)
         };
         if status == sys::ggml_status_GGML_STATUS_SUCCESS {
-            eprintln!(
-                "[parakeet][ggml] backend={} nodes={} inputs={} elapsed_ms={}",
-                if self.owned { "cpu" } else { "gpu" },
-                nodes,
-                inputs.len(),
-                started.elapsed().as_millis()
-            );
             Ok(())
         } else {
             Err(Error::Ggml("ggml graph compute"))
@@ -109,7 +87,9 @@ impl CpuRuntime {
     }
 }
 
-pub(crate) fn accelerated_runtime(backend: Option<sys::ggml_backend_t>) -> Result<CpuRuntime> {
+/// A runtime on `backend` (the backend the weights live on), else a fresh
+/// CPU backend with the configured thread count.
+pub fn accelerated_runtime(backend: Option<sys::ggml_backend_t>) -> Result<CpuRuntime> {
     match backend {
         Some(backend) => Ok(CpuRuntime {
             backend,
@@ -139,7 +119,43 @@ impl Drop for CpuRuntime {
     }
 }
 
-pub(crate) struct Graph {
+static DEFAULT_THREADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The thread count every CPU backend uses from now on; 0 keeps the default.
+pub fn set_default_threads(threads: usize) {
+    DEFAULT_THREADS.store(threads, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The thread count a CPU backend is created with: an explicit setting, else
+/// the `ASR_CORE_THREADS` variable, else four fifths of the CPUs.
+pub fn default_threads() -> usize {
+    if let Some(threads) = std::env::var("ASR_CORE_THREADS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .filter(|threads: &usize| *threads > 0)
+    {
+        return threads;
+    }
+    let configured = DEFAULT_THREADS.load(std::sync::atomic::Ordering::Relaxed);
+    if configured > 0 {
+        return configured;
+    }
+    std::thread::available_parallelism()
+        .map(|count| count.get())
+        .map(|threads| (threads * 4 / 5).max(1))
+        .unwrap_or(4)
+}
+
+/// Metadata arena for one graph context; ggml aborts the process rather than
+/// returning an error when it runs out, so the arena is generous.
+const GRAPH_META_BYTES: usize = 64 * 1024 * 1024;
+/// Node ceiling for `ggml_new_graph_custom`; the largest family graph is
+/// well under this.
+const GRAPH_MAX_NODES: usize = 8192;
+
+/// A graph under construction: its metadata context, the graph, and the
+/// allocator the first execution reserves.
+pub struct Graph {
     pub ctx: *mut sys::ggml_context,
     pub graph: *mut sys::ggml_cgraph,
     allocator: sys::ggml_gallocr_t,
@@ -152,7 +168,7 @@ impl Graph {
         // allocate its own buffer; the call only reads the block.
         let ctx = unsafe {
             sys::ggml_init(sys::ggml_init_params {
-                mem_size: 64 * 1024 * 1024,
+                mem_size: GRAPH_META_BYTES,
                 mem_buffer: ptr::null_mut(),
                 no_alloc: true,
             })
@@ -161,7 +177,7 @@ impl Graph {
             return Err(Error::Ggml("ggml_init"));
         }
         // SAFETY: `ctx` is the live context created above.
-        let graph = unsafe { sys::ggml_new_graph_custom(ctx, 8192, false) };
+        let graph = unsafe { sys::ggml_new_graph_custom(ctx, GRAPH_MAX_NODES, false) };
         if graph.is_null() {
             // SAFETY: nothing else owns the context on the failure path.
             unsafe { sys::ggml_free(ctx) };
@@ -174,6 +190,7 @@ impl Graph {
             scheduled: false,
         })
     }
+
     /// # Safety
     ///
     /// `tensor` must belong to this graph's context.
@@ -182,6 +199,7 @@ impl Graph {
         sys::ggml_build_forward_expand(self.graph, tensor);
     }
 }
+
 impl Drop for Graph {
     fn drop(&mut self) {
         // SAFETY: freeing the allocator and context this graph created, once,
@@ -195,19 +213,19 @@ impl Drop for Graph {
     }
 }
 
-/// Loads dynamically-built backends once per process. A no-op on static
-/// builds (macOS); on GGML_BACKEND_DL builds (x86 Linux/Windows) this picks
-/// the best CPU-variant module for the running machine by cpuid score.
+/// Loads statically linked backends once per process (a no-op where the
+/// registry is already populated by the linker).
 fn load_backends_once() {
-    static LOAD: std::sync::Once = std::sync::Once::new();
+    static LOAD: Once = Once::new();
     // SAFETY: the registry is process-global and the `Once` makes this the
     // single, synchronized call that populates it.
     LOAD.call_once(|| unsafe { sys::ggml_backend_load_all() });
 }
 
-/// Sets the thread count through the backend registry. The direct
+/// Sets the thread count through the backend registry; the direct
 /// `ggml_backend_cpu_set_n_threads` symbol does not exist in
 /// GGML_BACKEND_DL builds, where the CPU backend is a loadable module.
+///
 /// # Safety
 ///
 /// `backend` must be a live backend whose device is registered.
@@ -231,22 +249,42 @@ unsafe fn set_backend_n_threads(backend: sys::ggml_backend_t, n_threads: i32) {
 
 /// Registry-based CPU backend init (`ggml_backend_cpu_init` does not link
 /// against GGML_BACKEND_DL builds).
+///
 /// # Safety
 ///
-/// Loads the backend registry on first use; safe to call from any thread
-/// before the first model is loaded.
+/// Loads the backend registry on first use; safe to call before the first
+/// model is loaded.
 unsafe fn init_cpu_backend(n_threads: i32) -> sys::ggml_backend_t {
     load_backends_once();
-    let backend = sys::ggml_backend_init_by_type(sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_CPU, std::ptr::null());
+    let backend = sys::ggml_backend_init_by_type(sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_CPU, ptr::null());
     if !backend.is_null() {
         set_backend_n_threads(backend, n_threads);
     }
     backend
 }
 
+/// Applies the thread count of `options` to every CPU backend from now on.
+pub fn apply_threads(options: LoadOptions) {
+    if options.threads > 0 {
+        set_default_threads(options.threads);
+    }
+}
+
+/// Confirms that the shared GGML backend registry is available.
+pub fn backend_device_count() -> usize {
+    // SAFETY: a pure registry query with no preconditions.
+    unsafe { sys::ggml_backend_dev_count() }
+}
+
+/// The GPUs of the registry, exposed for the host's device list.
+pub fn gpu_devices() -> Vec<sys::ggml_backend_dev_t> {
+    devices::gpu_devices()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn executes_direct_ggml_graph() {
         // SAFETY: the test builds its own runtime and graph and frees them
@@ -259,11 +297,11 @@ mod tests {
             let out = sys::ggml_add(graph.ctx, a, b);
             graph.output(out);
             runtime
-                .execute(&mut graph, &[(a, &[1., 2., 3., 4.]), (b, &[4., 3., 2., 1.])])
+                .execute(&mut graph, &[(a, &[1.0, 2.0, 3.0, 4.0]), (b, &[10.0, 20.0, 30.0, 40.0])])
                 .unwrap();
-            let mut values = [0.0f32; 4];
-            sys::ggml_backend_tensor_get(out, values.as_mut_ptr().cast(), 0, 16);
-            assert_eq!(values, [5.0f32; 4]);
+            let mut result = [0.0f32; 4];
+            sys::ggml_backend_tensor_get(out, result.as_mut_ptr().cast(), 0, 16);
+            assert_eq!(result, [11.0, 22.0, 33.0, 44.0]);
         }
     }
 }

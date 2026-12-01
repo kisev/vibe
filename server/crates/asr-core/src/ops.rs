@@ -1,11 +1,26 @@
-//! Unsafe graph-building primitives for the FastConformer port.
+//! Unsafe graph-building primitives for the FastConformer encoders both ASR
+//! families share: norms, the macaron feed-forward, relative shift, depthwise
+//! convolutions and the convolution module of every Conformer block.
 
 use crate::sys;
 
-pub(crate) type Tensor = *mut sys::ggml_tensor;
-pub(crate) type Context = *mut sys::ggml_context;
+/// How a Conformer block's convolution module is padded and normalised:
+/// the TDT v3 export pads symmetrically and normalises with batch statistics,
+/// the RNN-T exports are causal and normalise with layer statistics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConvStyle {
+    SymmetricBatchNorm,
+    CausalLayerNorm,
+}
 
-pub(crate) unsafe fn layer_norm(ctx: Context, x: Tensor, gamma: Tensor, beta: Tensor) -> Tensor {
+pub type Tensor = *mut sys::ggml_tensor;
+pub type Context = *mut sys::ggml_context;
+
+/// # Safety
+///
+/// `ctx` must be a live context and every tensor an F32 tensor in it with
+/// the shapes the operation expects.
+pub unsafe fn layer_norm(ctx: Context, x: Tensor, gamma: Tensor, beta: Tensor) -> Tensor {
     let mut y = sys::ggml_norm(ctx, x, 1.0e-5);
     y = sys::ggml_mul(ctx, y, gamma);
     if !beta.is_null() {
@@ -14,7 +29,11 @@ pub(crate) unsafe fn layer_norm(ctx: Context, x: Tensor, gamma: Tensor, beta: Te
     y
 }
 
-pub(crate) unsafe fn feed_forward(ctx: Context, x: Tensor, w1: Tensor, b1: Tensor, w2: Tensor, b2: Tensor) -> Tensor {
+/// # Safety
+///
+/// `ctx` must be a live context and every tensor an F32 tensor in it with
+/// the shapes the operation expects.
+pub unsafe fn feed_forward(ctx: Context, x: Tensor, w1: Tensor, b1: Tensor, w2: Tensor, b2: Tensor) -> Tensor {
     let mut y = sys::ggml_mul_mat(ctx, w1, x);
     if !b1.is_null() {
         y = sys::ggml_add(ctx, y, b1);
@@ -27,8 +46,12 @@ pub(crate) unsafe fn feed_forward(ctx: Context, x: Tensor, w1: Tensor, b1: Tenso
     y
 }
 
+/// # Safety
+///
+/// `ctx` must be a live context and every tensor an F32 tensor in it with
+/// the shapes the operation expects.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn macaron(
+pub unsafe fn macaron(
     ctx: Context,
     x: Tensor,
     norm_w: Tensor,
@@ -44,7 +67,11 @@ pub(crate) unsafe fn macaron(
     sys::ggml_add(ctx, x, y)
 }
 
-pub(crate) unsafe fn rel_shift(ctx: Context, x: Tensor) -> Tensor {
+/// # Safety
+///
+/// `ctx` must be a live context and every tensor an F32 tensor in it with
+/// the shapes the operation expects.
+pub unsafe fn rel_shift(ctx: Context, x: Tensor) -> Tensor {
     let ne = (*x).ne;
     let pos = ne[0];
     let tq = ne[1];
@@ -59,7 +86,11 @@ pub(crate) unsafe fn rel_shift(ctx: Context, x: Tensor) -> Tensor {
     sys::ggml_reshape_4d(ctx, y, pos, tq, heads, batch)
 }
 
-pub(crate) unsafe fn add_conv_bias(ctx: Context, output: Tensor, bias: Tensor) -> Tensor {
+/// # Safety
+///
+/// `ctx` must be a live context and every tensor an F32 tensor in it with
+/// the shapes the operation expects.
+pub unsafe fn add_conv_bias(ctx: Context, output: Tensor, bias: Tensor) -> Tensor {
     if bias.is_null() {
         return output;
     }
@@ -67,7 +98,11 @@ pub(crate) unsafe fn add_conv_bias(ctx: Context, output: Tensor, bias: Tensor) -
     sys::ggml_add(ctx, output, bias)
 }
 
-pub(crate) unsafe fn conv_2d_depthwise(
+/// # Safety
+///
+/// `ctx` must be a live context and every tensor an F32 tensor in it with
+/// the shapes the operation expects.
+pub unsafe fn conv_2d_depthwise(
     ctx: Context,
     kernel: Tensor,
     data: Tensor,
@@ -99,8 +134,12 @@ pub(crate) unsafe fn conv_2d_depthwise(
     sys::ggml_reshape_4d(ctx, out, (*cols).ne[1], (*cols).ne[2], (*data).ne[2], (*data).ne[3])
 }
 
+/// # Safety
+///
+/// `ctx` must be a live context and every tensor an F32 tensor in it with
+/// the shapes the operation expects.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn attention(
+pub unsafe fn attention(
     ctx: Context,
     x: Tensor,
     pos: Tensor,
@@ -160,20 +199,26 @@ pub(crate) unsafe fn attention(
     sys::ggml_mul_mat(ctx, out_w, output)
 }
 
+/// # Safety
+///
+/// `ctx` must be a live context and every tensor an F32 tensor in it with
+/// the shapes the operation expects.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn conv_module(
+pub unsafe fn conv_module(
     ctx: Context,
     x: Tensor,
     pw1_w: Tensor,
     dw_w: Tensor,
     norm_w: Tensor,
     norm_b: Tensor,
-    running_mean: Tensor,
-    running_var: Tensor,
+    // The batch-norm running statistics, required by
+    // `ConvStyle::SymmetricBatchNorm` and unused by the causal style.
+    running: Option<(Tensor, Tensor)>,
     pw2_w: Tensor,
     d_model: i64,
     kernel: i64,
     promote_pointwise: bool,
+    style: ConvStyle,
 ) -> Tensor {
     let time = (*x).ne[1];
     let batch = (*x).ne[2];
@@ -209,18 +254,32 @@ pub(crate) unsafe fn conv_module(
     let sigmoid = sys::ggml_div(ctx, ones, sys::ggml_add(ctx, ones, exp));
     y = sys::ggml_mul(ctx, gate, sigmoid);
     y = sys::ggml_cont(ctx, sys::ggml_permute(ctx, y, 1, 0, 2, 3));
-    let pad = (kernel - 1) / 2;
-    let left = sys::ggml_fill(ctx, sys::ggml_new_tensor_4d(ctx, (*y).type_, pad, d_model, batch, 1), 0.0);
-    let right = sys::ggml_fill(ctx, sys::ggml_new_tensor_4d(ctx, (*y).type_, pad, d_model, batch, 1), 0.0);
-    y = sys::ggml_concat(ctx, sys::ggml_concat(ctx, left, y, 0), right, 0);
+    let pad = match style {
+        ConvStyle::SymmetricBatchNorm => (kernel - 1) / 2,
+        ConvStyle::CausalLayerNorm => kernel - 1,
+    };
+    let zero = sys::ggml_fill(ctx, sys::ggml_new_tensor_4d(ctx, (*y).type_, pad, d_model, batch, 1), 0.0);
+    y = match style {
+        ConvStyle::SymmetricBatchNorm => {
+            let right = sys::ggml_fill(ctx, sys::ggml_new_tensor_4d(ctx, (*y).type_, pad, d_model, batch, 1), 0.0);
+            sys::ggml_concat(ctx, sys::ggml_concat(ctx, zero, y, 0), right, 0)
+        }
+        ConvStyle::CausalLayerNorm => sys::ggml_concat(ctx, zero, y, 0),
+    };
     let kernel4 = sys::ggml_reshape_4d(ctx, dw_w, kernel, 1, 1, d_model);
     let data4 = sys::ggml_reshape_4d(ctx, y, (*y).ne[0], 1, d_model, batch);
     y = conv_2d_depthwise(ctx, kernel4, data4, 1, 1, 0, 0);
     y = sys::ggml_reshape_3d(ctx, y, (*y).ne[0], d_model, batch);
     y = sys::ggml_cont(ctx, sys::ggml_permute(ctx, y, 1, 0, 2, 3));
-    let epsilon = sys::ggml_fill(ctx, sys::ggml_dup_tensor(ctx, running_var), 1.0e-5);
-    let scale = sys::ggml_div(ctx, norm_w, sys::ggml_sqrt(ctx, sys::ggml_add(ctx, running_var, epsilon)));
-    y = sys::ggml_add(ctx, sys::ggml_mul(ctx, sys::ggml_sub(ctx, y, running_mean), scale), norm_b);
+    y = match (style, running) {
+        (ConvStyle::SymmetricBatchNorm, Some((running_mean, running_var))) => {
+            let epsilon = sys::ggml_fill(ctx, sys::ggml_dup_tensor(ctx, running_var), 1.0e-5);
+            let scale = sys::ggml_div(ctx, norm_w, sys::ggml_sqrt(ctx, sys::ggml_add(ctx, running_var, epsilon)));
+            sys::ggml_add(ctx, sys::ggml_mul(ctx, sys::ggml_sub(ctx, y, running_mean), scale), norm_b)
+        }
+        (ConvStyle::CausalLayerNorm, _) => layer_norm(ctx, y, norm_w, norm_b),
+        (ConvStyle::SymmetricBatchNorm, None) => layer_norm(ctx, y, norm_w, norm_b),
+    };
     y = sys::ggml_silu(ctx, y);
     sys::ggml_mul_mat(ctx, sys::ggml_reshape_2d(ctx, pw2_w, d_model, d_model), y)
 }

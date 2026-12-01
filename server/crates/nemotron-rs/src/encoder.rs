@@ -1,6 +1,7 @@
 use crate::model::Model;
-use crate::ops::{add_conv_bias, attention, conv_2d_depthwise, conv_module, layer_norm, macaron, Context, Tensor};
 use crate::sys;
+use asr_core::ops::{self, add_conv_bias, attention, conv_2d_depthwise, layer_norm, macaron, Context, Tensor};
+use asr_core::ConvStyle;
 
 unsafe fn causal_pad(ctx: Context, mut x: Tensor) -> Tensor {
     let ty = (*x).type_;
@@ -114,17 +115,19 @@ unsafe fn block(
     );
     x = sys::ggml_add(ctx, x, attn);
     let norm = layer_norm(ctx, x, w("norm_conv.weight"), w("norm_conv.bias"));
-    let conv = conv_module(
+    let conv = ops::conv_module(
         ctx,
         norm,
         w("conv.pointwise1.weight"),
         w("conv.depthwise.weight"),
         w("conv.bn.weight"),
         w("conv.bn.bias"),
+        None,
         w("conv.pointwise2.weight"),
         model.info().encoder_dimension as i64,
         9,
         promote_pointwise,
+        ConvStyle::CausalLayerNorm,
     );
     x = sys::ggml_add(ctx, x, conv);
     x = macaron(

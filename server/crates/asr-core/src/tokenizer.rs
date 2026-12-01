@@ -1,5 +1,7 @@
-use std::ffi::{CStr, CString};
+//! The SentencePiece tokenizer every NeMo export ships: tokens, the blank
+//! and unknown ids, and the byte-fallback decode.
 
+use crate::gguf;
 use crate::{sys, Error, Result};
 
 #[derive(Debug, Clone)]
@@ -10,8 +12,11 @@ pub struct Tokenizer {
 }
 
 impl Tokenizer {
-    pub(crate) unsafe fn load(ctx: *const sys::gguf_context) -> Result<Self> {
-        let model = string(ctx, "tokenizer.ggml.model")?;
+    /// # Safety
+    ///
+    /// `ctx` must be a live GGUF context.
+    pub unsafe fn load(ctx: *const sys::gguf_context) -> Result<Self> {
+        let model = gguf::optional_string(ctx, "tokenizer.ggml.model").unwrap_or_else(|| "bpe".into());
         if model != "bpe" && model != "unigram" {
             return Err(Error::InvalidMetadata {
                 key: "tokenizer.ggml.model",
@@ -19,9 +24,11 @@ impl Tokenizer {
             });
         }
         Ok(Self {
-            tokens: strings(ctx, "tokenizer.ggml.tokens")?,
-            blank_id: uint(ctx, "tokenizer.ggml.blank_token_id")?,
-            unknown_id: uint(ctx, "tokenizer.ggml.unknown_token_id")?,
+            tokens: gguf::strings(ctx, "tokenizer.ggml.tokens")?,
+            blank_id: gguf::optional_u32(ctx, "tokenizer.ggml.blank_token_id")
+                .or_else(|| gguf::optional_u32(ctx, "parakeet.blank_id"))
+                .ok_or(Error::MissingMetadata("tokenizer.ggml.blank_token_id"))?,
+            unknown_id: gguf::optional_u32(ctx, "tokenizer.ggml.unknown_token_id").unwrap_or(0),
         })
     }
 
@@ -76,59 +83,4 @@ impl Tokenizer {
 fn byte_fallback(piece: &str) -> Option<u8> {
     let hex = piece.strip_prefix("<0x")?.strip_suffix('>')?;
     (hex.len() == 2).then(|| u8::from_str_radix(hex, 16).ok()).flatten()
-}
-
-/// # Safety
-///
-/// `ctx` must be a live GGUF context.
-unsafe fn id(ctx: *const sys::gguf_context, key: &'static str) -> Result<i64> {
-    let key_c = CString::new(key).map_err(|_| Error::MissingMetadata(key))?;
-    let id = sys::gguf_find_key(ctx, key_c.as_ptr());
-    (id >= 0).then_some(id).ok_or(Error::MissingMetadata(key))
-}
-
-unsafe fn string(ctx: *const sys::gguf_context, key: &'static str) -> Result<String> {
-    let value = sys::gguf_get_val_str(ctx, id(ctx, key)?);
-    if value.is_null() {
-        return Err(Error::InvalidMetadata {
-            key,
-            message: "null string".into(),
-        });
-    }
-    Ok(CStr::from_ptr(value).to_string_lossy().into_owned())
-}
-
-unsafe fn strings(ctx: *const sys::gguf_context, key: &'static str) -> Result<Vec<String>> {
-    let id = id(ctx, key)?;
-    (0..sys::gguf_get_arr_n(ctx, id))
-        .map(|index| {
-            let value = sys::gguf_get_arr_str(ctx, id, index);
-            if value.is_null() {
-                Err(Error::InvalidMetadata {
-                    key,
-                    message: format!("null string at {index}"),
-                })
-            } else {
-                Ok(CStr::from_ptr(value).to_string_lossy().into_owned())
-            }
-        })
-        .collect()
-}
-
-unsafe fn uint(ctx: *const sys::gguf_context, key: &'static str) -> Result<u32> {
-    Ok(sys::gguf_get_val_u32(ctx, id(ctx, key)?))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn decodes_sentencepiece_and_byte_fallback() {
-        let tokenizer = Tokenizer {
-            tokens: vec!["▁hi".into(), "<0xE2>".into(), "<0x82>".into(), "<0xAC>".into()],
-            blank_id: 4,
-            unknown_id: 0,
-        };
-        assert_eq!(tokenizer.decode(&[0, 1, 2, 3]), " hi€");
-    }
 }

@@ -1,12 +1,7 @@
 use crate::model::Model;
-use crate::runtime::{CpuRuntime, Graph};
 use crate::{sys, Error, Result};
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Token {
-    pub id: u32,
-    pub frame: usize,
-}
+use asr_core::runtime::{CpuRuntime, Graph};
+use asr_core::Token;
 
 struct StepGraph {
     graph: Graph,
@@ -204,7 +199,11 @@ impl Model {
                         sys::ggml_backend_tensor_get(step_graph.next_h[layer], h[layer].as_mut_ptr().cast(), 0, hidden * 4);
                         sys::ggml_backend_tensor_get(step_graph.next_c[layer], c[layer].as_mut_ptr().cast(), 0, hidden * 4);
                     }
-                    output.push(Token { id: token as u32, frame });
+                    output.push(Token {
+                        id: token as u32,
+                        frame,
+                        duration_frames: 1,
+                    });
                     embedding = embedding_graph.lookup(&runtime, token as u32, hidden)?;
                     symbols += 1;
                     if symbols >= 10 {

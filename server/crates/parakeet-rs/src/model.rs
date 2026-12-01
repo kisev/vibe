@@ -8,9 +8,10 @@ use std::time::Instant;
 
 use crate::encoder::{build_encoder, build_pre_encode, full_mask, positional_embedding};
 use crate::load::lookup_tensor;
-use crate::runtime::Graph;
-use crate::MelFeatures;
 use crate::{sys, Error, Result, Tokenizer};
+use asr_core::devices::DeviceWeights;
+use asr_core::runtime::Graph;
+use asr_core::{MelConfig, MelFeatures, MelFrontend, Sentence, Transcription};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelInfo {
@@ -34,12 +35,6 @@ pub struct ModelInfo {
     pub joint_activation: String,
     pub tdt_durations: Vec<i32>,
     pub tdt_max_symbols: i32,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Transcription {
-    pub text: String,
-    pub tokens: Vec<crate::Token>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -68,23 +63,6 @@ pub struct Model {
     pub(crate) info: ModelInfo,
     pub(crate) tokenizer: Tokenizer,
     pub(crate) device: Option<DeviceWeights>,
-}
-pub(crate) struct DeviceWeights {
-    pub(crate) ctx: *mut sys::ggml_context,
-    pub(crate) buffer: sys::ggml_backend_buffer_t,
-    pub(crate) backend: sys::ggml_backend_t,
-}
-
-impl Drop for DeviceWeights {
-    fn drop(&mut self) {
-        // SAFETY: the buffer, context and backend were created by the loader
-        // for this value alone and are released here once.
-        unsafe {
-            sys::ggml_backend_buffer_free(self.buffer);
-            sys::ggml_free(self.ctx);
-            sys::ggml_backend_free(self.backend);
-        }
-    }
 }
 impl Drop for Model {
     fn drop(&mut self) {
@@ -122,7 +100,7 @@ impl Model {
         self.validate_language(language)?;
         let started = Instant::now();
         let mel_started = Instant::now();
-        let features = crate::MelFrontend::new(crate::MelConfig::default())?.compute(samples)?;
+        let features = MelFrontend::new(MelConfig::default())?.compute(samples)?;
         eprintln!(
             "[parakeet][chunk] mel_ms={} samples={} frames={}",
             mel_started.elapsed().as_millis(),
@@ -206,7 +184,7 @@ impl Model {
                 transcription.text = self.tokenizer.decode_clean(&ids);
             }
             last_frame = transcription.tokens.last().map(|token| token.frame).or(last_frame);
-            for segment in crate::segment::split_sentences(transcription.tokens, &self.tokenizer) {
+            for segment in asr_core::segment::split_sentences(transcription.tokens, &self.tokenizer) {
                 on_segment(&segment);
                 result.segments.push(segment);
             }
@@ -230,15 +208,15 @@ impl Model {
     }
 
     /// The sentences of a transcribed range, each with the frames it spans.
-    pub fn sentences(&self, transcription: Transcription) -> Vec<crate::segment::Sentence> {
-        crate::segment::sentences(transcription.tokens, &self.tokenizer)
+    pub fn sentences(&self, transcription: Transcription) -> Vec<Sentence> {
+        asr_core::segment::sentences(transcription.tokens, &self.tokenizer, true)
     }
 
     pub fn encode_stem(&self, features: &MelFeatures) -> Result<(Vec<f32>, [i64; 3])> {
         // SAFETY: the model's contexts outlive the graph built here, and every
         // tensor is created in that graph's context from the model's catalog.
         unsafe {
-            let runtime = crate::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
+            let runtime = asr_core::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
             let mut graph = Graph::new()?;
             let input = sys::ggml_new_tensor_4d(
                 graph.ctx,
@@ -263,7 +241,7 @@ impl Model {
         // SAFETY: the model's contexts outlive the graph built here, and every
         // tensor is created in that graph's context from the model's catalog.
         unsafe {
-            let runtime = crate::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
+            let runtime = asr_core::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
             let mut graph = Graph::new()?;
             let input = sys::ggml_new_tensor_4d(
                 graph.ctx,

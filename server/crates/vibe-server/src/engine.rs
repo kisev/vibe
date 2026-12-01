@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use anyhow::{bail, Context as _};
-use parakeet_rs::sys;
+use asr_core::sys;
 use serde::{Deserialize, Serialize};
 
 use crate::plan::SAMPLE_RATE;
@@ -226,7 +226,7 @@ pub enum GPUDeviceType {
 /// The GPU devices this build can see, in the CLI's stable order: discrete
 /// GPUs first, then integrated ones, as the backend registry lists them.
 pub fn list_gpu_devices() -> Vec<GpuDevice> {
-    parakeet_rs::gpu_devices()
+    asr_core::runtime::gpu_devices()
         .into_iter()
         .enumerate()
         .map(|(index, device)| {
@@ -310,10 +310,10 @@ impl Engine {
         let strict_cpu = options.no_gpu;
         let load = |load_options: LoadOptions| -> anyhow::Result<Family> {
             match caps.engine.as_str() {
-                "parakeet" => parakeet_rs::Model::load_with(path, load_options.parakeet())
+                "parakeet" => parakeet_rs::Model::load_with(path, load_options.family())
                     .map(Family::Parakeet)
                     .with_context(|| unsupported_or_failed(path)),
-                "nemotron" => nemotron_rs::Model::load_with(path, load_options.nemotron())
+                "nemotron" => nemotron_rs::Model::load_with(path, load_options.family())
                     .map(Family::Nemotron)
                     .with_context(|| unsupported_or_failed(path)),
                 other => bail!("unsupported ASR engine {other}; {CATALOG_HINT}"),
@@ -516,11 +516,7 @@ impl Engine {
     ) -> anyhow::Result<Vec<Segment>> {
         warn_ignored(options);
         if options.threads > 0 {
-            let threads = options.threads as usize;
-            match &self.family {
-                Family::Parakeet(_) => parakeet_rs::set_threads(threads),
-                Family::Nemotron(_) => nemotron_rs::set_threads(threads),
-            }
+            asr_core::runtime::set_default_threads(options.threads as usize);
         }
         // The crates take one language per run and detect it themselves on
         // "auto"; a single-language family always runs its own.
@@ -636,16 +632,8 @@ impl LoadOptions {
         }
     }
 
-    fn parakeet(self) -> parakeet_rs::LoadOptions {
-        parakeet_rs::LoadOptions {
-            gpu_device: self.gpu_device,
-            force_cpu: self.force_cpu,
-            threads: 0,
-        }
-    }
-
-    fn nemotron(self) -> nemotron_rs::LoadOptions {
-        nemotron_rs::LoadOptions {
+    fn family(self) -> asr_core::devices::LoadOptions {
+        asr_core::devices::LoadOptions {
             gpu_device: self.gpu_device,
             force_cpu: self.force_cpu,
             threads: 0,

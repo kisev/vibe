@@ -1,4 +1,20 @@
-use crate::{Token, Tokenizer, Transcription};
+use crate::Tokenizer;
+
+/// One decoded token: its id, the frame it starts at, and for TDT heads the
+/// frames it spans.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Token {
+    pub id: u32,
+    pub frame: usize,
+    pub duration_frames: usize,
+}
+
+/// A decoded range: its text and tokens.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Transcription {
+    pub text: String,
+    pub tokens: Vec<Token>,
+}
 
 /// Samples one decoder frame spans: 80 ms at 16 kHz, the encoder's output stride.
 pub const FRAME_SAMPLES: usize = 1280;
@@ -13,13 +29,15 @@ pub struct Sentence {
     pub end_frame: usize,
 }
 
-/// The sentences of a range, with their frame spans.
-pub fn sentences(tokens: Vec<Token>, tokenizer: &Tokenizer) -> Vec<Sentence> {
+/// The sentences of a range, with their frame spans. `durations` says
+/// whether the tokens carry TDT durations; an RNN-T token spans one frame.
+pub fn sentences(tokens: Vec<Token>, tokenizer: &Tokenizer, durations: bool) -> Vec<Sentence> {
     split_sentences(tokens, tokenizer)
         .into_iter()
         .filter_map(|sentence| {
+            let last = sentence.tokens.last()?;
+            let end_frame = last.frame + if durations { last.duration_frames.max(1) } else { 1 };
             let start_frame = sentence.tokens.first()?.frame;
-            let end_frame = sentence.tokens.last()?.frame + 1;
             Some(Sentence {
                 text: sentence.text.trim().to_owned(),
                 start_frame,
@@ -30,7 +48,7 @@ pub fn sentences(tokens: Vec<Token>, tokenizer: &Tokenizer) -> Vec<Sentence> {
         .collect()
 }
 
-pub(crate) fn split_sentences(tokens: Vec<Token>, tokenizer: &Tokenizer) -> Vec<Transcription> {
+pub fn split_sentences(tokens: Vec<Token>, tokenizer: &Tokenizer) -> Vec<Transcription> {
     split_with(tokens, |slice| {
         let ids = slice.iter().map(|token| token.id).collect::<Vec<_>>();
         tokenizer.decode_clean(&ids)
@@ -76,6 +94,7 @@ mod tests {
             .map(|index| Token {
                 id: index as u32,
                 frame: index * 10,
+                duration_frames: 1,
             })
             .collect();
         let pieces = ["Hello", " world.", "How", " are", " you?"];
@@ -92,7 +111,18 @@ mod tests {
 
     #[test]
     fn keeps_unpunctuated_remainder() {
-        let tokens = vec![Token { id: 0, frame: 4 }, Token { id: 1, frame: 8 }];
+        let tokens = vec![
+            Token {
+                id: 0,
+                frame: 4,
+                duration_frames: 1,
+            },
+            Token {
+                id: 1,
+                frame: 8,
+                duration_frames: 1,
+            },
+        ];
         let pieces = ["still", " talking"];
         let result = split_with(tokens, |slice| slice.iter().map(|token| pieces[token.id as usize]).collect());
 

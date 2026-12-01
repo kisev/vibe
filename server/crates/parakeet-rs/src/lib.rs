@@ -1,57 +1,26 @@
-//! Native Parakeet ASR inference built on vibe-server's shared GGML runtime.
+//! Native GGML inference for NVIDIA Parakeet ASR over the shared ASR core:
+//! this crate owns the FastConformer-TDT encoder, its heads and the export's
+//! metadata; the loader, runtime, tokenizer, mel frontend and decoders'
+//! scaffolding live in `asr-core`.
+
+pub use asr_core::sys;
+pub use asr_core::{Error, Result};
 
 mod decoder;
 mod encoder;
 mod load;
-mod mel;
 mod model;
-mod ops;
-mod runtime;
-mod segment;
-mod tokenizer;
 
-pub use decoder::Token;
-pub use ggml_rs_sys as sys;
-pub use load::{gpu_devices, LoadOptions};
-pub use mel::{MelConfig, MelFeatures, MelFrontend};
-pub use model::{LongFormTranscription, Transcription};
-pub use model::{Model, ModelInfo};
-pub use runtime::set_default_threads as set_threads;
-pub use segment::{Sentence, FRAME_SAMPLES};
-pub use tokenizer::Tokenizer;
-
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("model path contains an interior NUL")]
-    InvalidPath,
-    #[error("failed to load GGUF model: {0}")]
-    Load(String),
-    #[error("missing GGUF metadata key: {0}")]
-    MissingMetadata(&'static str),
-    #[error("invalid GGUF metadata {key}: {message}")]
-    InvalidMetadata { key: &'static str, message: String },
-    #[error("unsupported model architecture {0:?}; expected parakeet")]
-    UnsupportedArchitecture(String),
-    #[error("unsupported Parakeet head {0:?}; expected tdt")]
-    UnsupportedHead(String),
-    #[error("model is missing required tensor {0}")]
-    MissingTensor(String),
-    #[error("unsupported transcription language {0:?}")]
-    UnsupportedLanguage(String),
-    #[error("GGML operation failed: {0}")]
-    Ggml(&'static str),
-    #[error("VAD failed: {0}")]
-    Vad(String),
-    #[error("transcription aborted")]
-    Aborted,
-}
-
-pub type Result<T> = std::result::Result<T, Error>;
+pub use asr_core::devices::LoadOptions;
+pub use asr_core::ops::ConvStyle;
+pub use asr_core::runtime::set_default_threads as set_threads;
+pub use asr_core::{MelConfig, MelFeatures, MelFrontend, Sentence, Token, Tokenizer, Transcription, FRAME_SAMPLES};
+pub use load::gpu_devices;
+pub use model::{LongFormTranscription, Model, ModelInfo};
 
 /// Confirms that the shared GGML backend registry is available.
 pub fn backend_device_count() -> usize {
-    // SAFETY: a pure registry query with no preconditions.
-    unsafe { sys::ggml_backend_dev_count() }
+    asr_core::runtime::backend_device_count()
 }
 
 #[cfg(test)]

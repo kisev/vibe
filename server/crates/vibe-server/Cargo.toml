@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 # The native engine: every ASR family runs through its Rust crate over the
 # prebuilt GGML libraries, with no C++ engine in the binary.
+asr-core = { path = "../asr-core" }
 nemotron-rs = { path = "../nemotron-rs" }
 parakeet-rs = { path = "../parakeet-rs" }
 vad-rs = { path = "../vad-rs" }
