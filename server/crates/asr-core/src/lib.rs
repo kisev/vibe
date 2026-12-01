@@ -5,6 +5,7 @@
 //! encoder, head, config and language conditioning, and depends on this crate
 //! for everything both families do the same way.
 
+pub mod decoder;
 pub mod devices;
 pub mod error;
 pub mod gguf;
@@ -14,6 +15,7 @@ pub mod runtime;
 pub mod segment;
 pub mod tokenizer;
 
+pub use decoder::{Predictor, PredictorModel};
 pub use error::{Error, Result};
 pub use mel::{MelConfig, MelFeatures, MelFrontend};
 pub use ops::ConvStyle;
