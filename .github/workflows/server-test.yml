@@ -30,7 +30,9 @@ jobs:
             archive: vibe-server-linux-arm64
             binary: vibe-server
             raw: true
-          - runner: macos-14
+          # macos-15, not macos-14: GitHub retired the macOS 14 image on
+          # 2026-11-02 and cancels such jobs before a runner picks them up.
+          - runner: macos-15
             archive: vibe-server-darwin-arm64-with-ffmpeg.tar.gz
             binary: vibe-server
           - runner: macos-15-intel
