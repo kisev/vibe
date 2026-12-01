@@ -1,8 +1,5 @@
-use transcribe_cpp::{DiarizeOptions, Model};
-
 /// The Nemotron-3-Diarization GGUF architecture, served by the native GGML
-/// stack in the vibe-diarize-native helper. Everything else — Sortformer
-/// today — stays on the transcribe.cpp engine.
+/// stack in the vibe-diarize-native helper until the diarizer moves in-process.
 const NATIVE_ARCHITECTURE: &str = "nemotron3_diar";
 
 #[derive(Debug, Clone)]
@@ -25,54 +22,27 @@ pub(crate) fn wait_with_deadline(
     native::wait_with_deadline(child, timeout)
 }
 
-/// Diarizes on whichever engine owns the model's architecture.
+/// Diarizes a Nemotron-3-Diarization export. Every other diarization
+/// architecture is retired with the C++ engine that hosted it and yields no
+/// speakers, with a warning that names it.
 ///
 /// The server's speaker ids are one-based along the whole path: the
 /// diarization engine's ids below, the planner's chunk speaker sets, and the
 /// transcript's `speaker` fields all use 1 for the first speaker, and 0 means
 /// "unattributed". `format::speaker_label` prints the id unchanged.
 pub fn diarize(model_path: &str, samples: &[f32]) -> Vec<Segment> {
-    if native_diarization(model_path) {
-        diarize_native(model_path, samples)
-    } else {
-        diarize_transcribe_cpp(model_path, samples)
+    if !native_diarization(model_path) {
+        let architecture = crate::engine::gguf_architecture(model_path).unwrap_or_else(|| "unknown".to_owned());
+        tracing::warn!("unsupported diarization architecture {architecture}; skipping speakers");
+        return Vec::new();
     }
+    diarize_native(model_path, samples)
 }
 
 /// Whether the GGUF at `model_path` is a Nemotron-3-Diarization export, read
 /// from the container header alone.
 pub(crate) fn native_diarization(model_path: &str) -> bool {
     crate::engine::gguf_architecture(model_path).as_deref() == Some(NATIVE_ARCHITECTURE)
-}
-
-/// Sortformer GGUFs through the transcribe.cpp FFI, as before the native
-/// stack arrived.
-fn diarize_transcribe_cpp(model_path: &str, samples: &[f32]) -> Vec<Segment> {
-    let result = (|| -> anyhow::Result<Vec<Segment>> {
-        let model = Model::load(model_path)?;
-        let mut session = model.diarize_session()?;
-        let segments = session.run(samples, &DiarizeOptions::default())?;
-        Ok(segments
-            .into_iter()
-            .map(|segment| Segment {
-                start: segment.t0_ms as f64 / 1000.0,
-                end: segment.t1_ms as f64 / 1000.0,
-                // transcribe.cpp numbers diarization turns from 1 (its
-                // `probs_to_segments` writes `s + 1`) and documents
-                // `[1, max_speakers]`, so no shift is applied; the clamp only
-                // keeps a malformed 0 out of the planner, where it would read
-                // as an unattributed stretch.
-                speaker_id: segment.speaker_id.max(1) as usize,
-            })
-            .collect())
-    })();
-    match result {
-        Ok(segments) => segments,
-        Err(err) => {
-            tracing::warn!("diarization failed, skipping speakers: {err:#}");
-            Vec::new()
-        }
-    }
 }
 
 /// Nemotron-3-Diarization GGUFs on the native GGML stack, in the
@@ -259,15 +229,13 @@ mod tests {
     }
 
     #[test]
-    fn transcribe_cpp_ids_are_already_one_based_and_not_shifted_again() {
-        // transcribe.cpp documents diarization ids in [1, max_speakers]; the
-        // server keeps them, so its first speaker is labelled "Speaker 1".
-        let engine_ids = [1usize, 2];
-        let labels: Vec<String> = engine_ids
-            .iter()
-            .map(|id| crate::server::format::speaker_label((*id).max(1)))
-            .collect();
-        assert_eq!(labels, ["Speaker 1", "Speaker 2"]);
+    fn a_retired_diarization_architecture_yields_no_speakers() {
+        // Sortformer left with the C++ engine: a selection that still names it
+        // warns and continues without speakers instead of failing the request.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let sortformer = dir.path().join("sortformer.gguf");
+        std::fs::write(&sortformer, gguf_header("sortformer")).expect("write");
+        assert!(diarize(sortformer.to_str().expect("utf-8 path"), &[]).is_empty());
     }
 
     #[cfg(unix)]

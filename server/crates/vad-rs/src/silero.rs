@@ -31,10 +31,14 @@ pub(crate) struct Silero {
     prob: Tensor,
 }
 
+// SAFETY: the backend, allocator and contexts belong to this value alone and
+// no method shares them across threads; `Send` only moves the whole owner.
 unsafe impl Send for Silero {}
 
 impl Drop for Silero {
     fn drop(&mut self) {
+        // SAFETY: freeing the handles this value created, once, with no graph
+        // or tensor left that references them.
         unsafe {
             if !self.allocator.is_null() {
                 sys::ggml_gallocr_free(self.allocator);
@@ -61,6 +65,8 @@ impl Silero {
     }
 
     pub(crate) fn new(model: Model) -> Option<Self> {
+        // SAFETY: each call creates fresh handles and links them together;
+        // null results are checked before use.
         unsafe {
             let backend = init_cpu_backend(N_THREADS);
             if backend.is_null() {
@@ -118,6 +124,10 @@ impl Silero {
     /// Mirror of `whisper_vad_build_graph`. `h_state`/`c_state` are read by
     /// the LSTM and written back through `ggml_cpy`, carrying the recurrent
     /// state from one window to the next.
+    /// # Safety
+    ///
+    /// The caller holds live `graph_ctx`, allocator and state tensors that
+    /// this graph's nodes reference.
     unsafe fn build_graph(&mut self, h_state: Tensor, c_state: Tensor) -> Option<()> {
         let ctx0 = self.graph_ctx;
         let model = &self.model;
@@ -209,6 +219,8 @@ impl Silero {
         let n_chunks = samples.len().div_ceil(n_window);
         let mut probs = Vec::with_capacity(n_chunks);
         let mut window = vec![0.0f32; n_window];
+        // SAFETY: the buffer, graph and backend were built by `new` and are
+        // reused in place; each chunk's input is fully written before compute.
         unsafe {
             sys::ggml_backend_buffer_clear(self.state_buffer, 0);
             for chunk in 0..n_chunks {
@@ -239,12 +251,17 @@ impl Silero {
 /// the best CPU-variant module for the running machine by cpuid score.
 fn load_backends_once() {
     static LOAD: std::sync::Once = std::sync::Once::new();
+    // SAFETY: the registry is process-global and the `Once` makes this the
+    // single, synchronized call that populates it.
     LOAD.call_once(|| unsafe { sys::ggml_backend_load_all() });
 }
 
 /// Sets the thread count through the backend registry. The direct
 /// `ggml_backend_cpu_set_n_threads` symbol does not exist in
 /// GGML_BACKEND_DL builds, where the CPU backend is a loadable module.
+/// # Safety
+///
+/// `backend` must be a live CPU backend.
 unsafe fn set_backend_n_threads(backend: sys::ggml_backend_t, n_threads: i32) {
     let dev = sys::ggml_backend_get_device(backend);
     if dev.is_null() {
@@ -265,6 +282,9 @@ unsafe fn set_backend_n_threads(backend: sys::ggml_backend_t, n_threads: i32) {
 
 /// Registry-based CPU backend init (`ggml_backend_cpu_init` does not link
 /// against GGML_BACKEND_DL builds).
+/// # Safety
+///
+/// The backend registry must already be loaded; this function loads it.
 unsafe fn init_cpu_backend(n_threads: i32) -> sys::ggml_backend_t {
     load_backends_once();
     let backend = sys::ggml_backend_init_by_type(sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_CPU, std::ptr::null());

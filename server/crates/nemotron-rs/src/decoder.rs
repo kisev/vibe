@@ -26,15 +26,24 @@ struct EmbeddingGraph {
 }
 
 impl EmbeddingGraph {
+    /// # Safety
+    ///
+    /// The model's tensor catalog must be validated by its loader.
     unsafe fn new(model: &Model) -> Result<Self> {
         let mut graph = Graph::new()?;
         let id = sys::ggml_new_tensor_1d(graph.ctx, sys::ggml_type_GGML_TYPE_F32, 1);
         let id_i32 = sys::ggml_cast(graph.ctx, id, sys::ggml_type_GGML_TYPE_I32);
-        let output = sys::ggml_get_rows(graph.ctx, model.cpu_tensor("pred.embed.weight").unwrap(), id_i32);
+        let embed = model
+            .cpu_tensor("pred.embed.weight")
+            .ok_or(Error::MissingTensor("pred.embed.weight".into()))?;
+        let output = sys::ggml_get_rows(graph.ctx, embed, id_i32);
         graph.output(output);
         Ok(Self { graph, id, output })
     }
 
+    /// # Safety
+    ///
+    /// `runtime` must be a live runtime; the graph was built by `new`.
     unsafe fn lookup(&mut self, runtime: &CpuRuntime, token: u32, hidden: usize) -> Result<Vec<f32>> {
         runtime.execute(&mut self.graph, &[(self.id, &[token as f32])])?;
         let mut result = vec![0.0f32; hidden];
@@ -44,6 +53,9 @@ impl EmbeddingGraph {
 }
 
 impl StepGraph {
+    /// # Safety
+    ///
+    /// The model's tensor catalog must be validated by its loader.
     unsafe fn new(model: &Model) -> Result<Self> {
         let mut graph = Graph::new()?;
         let hidden = model.info().predictor_hidden as i64;
@@ -60,9 +72,15 @@ impl StepGraph {
             let c = sys::ggml_new_tensor_1d(graph.ctx, sys::ggml_type_GGML_TYPE_F32, hidden);
             prev_h.push(h);
             prev_c.push(c);
-            let wx = model.cpu_tensor(&format!("pred.lstm.{layer}.Wx")).unwrap();
-            let wh = model.cpu_tensor(&format!("pred.lstm.{layer}.Wh")).unwrap();
-            let bias = model.cpu_tensor(&format!("pred.lstm.{layer}.bias")).unwrap();
+            let wx = model
+                .cpu_tensor(&format!("pred.lstm.{layer}.Wx"))
+                .ok_or(Error::MissingTensor(format!("pred.lstm.{layer}.Wx")))?;
+            let wh = model
+                .cpu_tensor(&format!("pred.lstm.{layer}.Wh"))
+                .ok_or(Error::MissingTensor(format!("pred.lstm.{layer}.Wh")))?;
+            let bias = model
+                .cpu_tensor(&format!("pred.lstm.{layer}.bias"))
+                .ok_or(Error::MissingTensor(format!("pred.lstm.{layer}.bias")))?;
             let gates = sys::ggml_add(
                 graph.ctx,
                 sys::ggml_add(
@@ -92,21 +110,39 @@ impl StepGraph {
             next_c.push(nc);
             input = nh;
         }
+        let joint_enc_weight = model
+            .cpu_tensor("joint.enc.weight")
+            .ok_or(Error::MissingTensor("joint.enc.weight".into()))?;
+        let joint_enc_bias = model
+            .cpu_tensor("joint.enc.bias")
+            .ok_or(Error::MissingTensor("joint.enc.bias".into()))?;
         let enc = sys::ggml_add(
             graph.ctx,
-            sys::ggml_mul_mat(graph.ctx, model.cpu_tensor("joint.enc.weight").unwrap(), encoder),
-            model.cpu_tensor("joint.enc.bias").unwrap(),
+            sys::ggml_mul_mat(graph.ctx, joint_enc_weight, encoder),
+            joint_enc_bias,
         );
+        let joint_pred_weight = model
+            .cpu_tensor("joint.pred.weight")
+            .ok_or(Error::MissingTensor("joint.pred.weight".into()))?;
+        let joint_pred_bias = model
+            .cpu_tensor("joint.pred.bias")
+            .ok_or(Error::MissingTensor("joint.pred.bias".into()))?;
         let pred = sys::ggml_add(
             graph.ctx,
-            sys::ggml_mul_mat(graph.ctx, model.cpu_tensor("joint.pred.weight").unwrap(), input),
-            model.cpu_tensor("joint.pred.bias").unwrap(),
+            sys::ggml_mul_mat(graph.ctx, joint_pred_weight, input),
+            joint_pred_bias,
         );
         let joined = sys::ggml_relu(graph.ctx, sys::ggml_add(graph.ctx, enc, pred));
+        let joint_out_weight = model
+            .cpu_tensor("joint.out.weight")
+            .ok_or(Error::MissingTensor("joint.out.weight".into()))?;
+        let joint_out_bias = model
+            .cpu_tensor("joint.out.bias")
+            .ok_or(Error::MissingTensor("joint.out.bias".into()))?;
         let logits = sys::ggml_add(
             graph.ctx,
-            sys::ggml_mul_mat(graph.ctx, model.cpu_tensor("joint.out.weight").unwrap(), joined),
-            model.cpu_tensor("joint.out.bias").unwrap(),
+            sys::ggml_mul_mat(graph.ctx, joint_out_weight, joined),
+            joint_out_bias,
         );
         graph.output(logits);
         Ok(Self {
@@ -128,6 +164,8 @@ impl Model {
         if encoded.len() != frames * dimension {
             return Err(Error::Ggml("encoder output shape"));
         }
+        // SAFETY: the step and embedding graphs are built from the validated
+        // catalog and read only buffers sized to match their tensors.
         unsafe {
             let runtime = CpuRuntime::new()?;
             let mut step_graph = StepGraph::new(self)?;
@@ -157,7 +195,7 @@ impl Model {
                     .enumerate()
                     .max_by(|a, b| a.1.total_cmp(b.1))
                     .map(|x| x.0)
-                    .unwrap();
+                    .ok_or(Error::Ggml("empty logits"))?;
                 if token as u32 == self.tokenizer().blank_id() {
                     frame += 1;
                     symbols = 0;

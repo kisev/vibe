@@ -28,7 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         total_ms += started.elapsed().as_secs_f64() * 1000.0;
     }
     eprintln!("average: total={:.2} ms", total_ms / repeat as f64);
-    let result = result.unwrap();
+    let result = result.ok_or("no run")?;
     println!("segments={}\ntext={:?}", result.segments.len(), result.text());
     Ok(())
 }

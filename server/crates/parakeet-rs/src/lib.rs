@@ -12,9 +12,12 @@ mod tokenizer;
 
 pub use decoder::Token;
 pub use ggml_rs_sys as sys;
+pub use load::{gpu_devices, LoadOptions};
 pub use mel::{MelConfig, MelFeatures, MelFrontend};
 pub use model::{LongFormTranscription, Transcription};
 pub use model::{Model, ModelInfo};
+pub use runtime::set_default_threads as set_threads;
+pub use segment::{Sentence, FRAME_SAMPLES};
 pub use tokenizer::Tokenizer;
 
 #[derive(Debug, thiserror::Error)]
@@ -47,6 +50,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// Confirms that the shared GGML backend registry is available.
 pub fn backend_device_count() -> usize {
+    // SAFETY: a pure registry query with no preconditions.
     unsafe { sys::ggml_backend_dev_count() }
 }
 

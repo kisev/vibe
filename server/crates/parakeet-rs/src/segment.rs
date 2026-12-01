@@ -1,5 +1,35 @@
 use crate::{Token, Tokenizer, Transcription};
 
+/// Samples one decoder frame spans: 80 ms at 16 kHz, the encoder's output stride.
+pub const FRAME_SAMPLES: usize = 1280;
+
+/// One sentence of a transcribed range: its text and the frames it spans,
+/// counted from the range's first sample. The host converts frames to time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sentence {
+    pub text: String,
+    pub start_frame: usize,
+    /// Exclusive: the frame after the sentence's last one.
+    pub end_frame: usize,
+}
+
+/// The sentences of a range, with their frame spans.
+pub fn sentences(tokens: Vec<Token>, tokenizer: &Tokenizer) -> Vec<Sentence> {
+    split_sentences(tokens, tokenizer)
+        .into_iter()
+        .filter_map(|sentence| {
+            let end_frame = sentence.tokens.last()?.frame + sentence.tokens.last()?.duration_frames.max(1);
+            let start_frame = sentence.tokens.first()?.frame;
+            Some(Sentence {
+                text: sentence.text.trim().to_owned(),
+                start_frame,
+                end_frame,
+            })
+        })
+        .filter(|sentence| !sentence.text.is_empty())
+        .collect()
+}
+
 pub(crate) fn split_sentences(tokens: Vec<Token>, tokenizer: &Tokenizer) -> Vec<Transcription> {
     split_with(tokens, |slice| {
         let ids = slice.iter().map(|token| token.id).collect::<Vec<_>>();

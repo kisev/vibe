@@ -7,12 +7,14 @@ repository.workspace = true
 description = "Native GGML inference for NVIDIA Nemotron streaming ASR"
 
 [dependencies]
-hound = "3.5"
 rayon = "1.12"
 rustfft = "6.4"
 thiserror = "2"
 ggml-rs-sys = { path = "../ggml-rs-sys" }
 vad-rs = { path = "../vad-rs" }
+
+[dev-dependencies]
+hound = "3.5"
 
 # Fork-side opt-out: upstream-owned crate, intentionally outside server:clippy.
 # Keep this empty table and the test allowlist through upstream restores.

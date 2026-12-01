@@ -17,6 +17,8 @@ impl Model {
     pub fn metadata(path: impl AsRef<Path>) -> Result<ModelInfo> {
         let path = CString::new(path.as_ref().to_string_lossy().as_bytes()).map_err(|_| Error::InvalidPath)?;
         let mut weights = ptr::null_mut();
+        // SAFETY: the path is a valid C string, `weights` is a live slot the call
+        // fills, and the params block is plain data.
         let gguf = unsafe {
             sys::gguf_init_from_file(
                 path.as_ptr(),
@@ -29,7 +31,11 @@ impl Model {
         if gguf.is_null() {
             return Err(Error::Load(path.to_string_lossy().into_owned()));
         }
+        // SAFETY: `gguf` is the live context created above; `read_info` only
+        // queries its metadata.
         let result = unsafe { read_info(gguf) };
+        // SAFETY: the contexts created above are released here on every path of
+        // this probe, which never hands them out.
         unsafe {
             if !weights.is_null() {
                 sys::ggml_free(weights);
@@ -40,10 +46,19 @@ impl Model {
     }
 
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
+        Self::load_with(path, LoadOptions::default())
+    }
+
+    pub fn load_with(path: impl AsRef<Path>, options: LoadOptions) -> Result<Self> {
         let started = Instant::now();
+        if options.threads > 0 {
+            crate::runtime::set_default_threads(options.threads);
+        }
         eprintln!("[parakeet][load] begin path={}", path.as_ref().display());
         let path = CString::new(path.as_ref().to_string_lossy().as_bytes()).map_err(|_| Error::InvalidPath)?;
         let mut weights = ptr::null_mut();
+        // SAFETY: the path is a valid C string, `weights` is a live slot the call
+        // fills, and the params block is plain data.
         let gguf = unsafe {
             sys::gguf_init_from_file(
                 path.as_ptr(),
@@ -55,14 +70,22 @@ impl Model {
         };
         if gguf.is_null() || weights.is_null() {
             if !gguf.is_null() {
+                // SAFETY: the GGUF context created above has no owner on the
+                // failure path; it is released here.
                 unsafe { sys::gguf_free(gguf) };
             }
             return Err(Error::Load(path.to_string_lossy().into_owned()));
         }
 
-        let loaded = match unsafe { read_info(gguf).and_then(|info| Tokenizer::load(gguf).map(|tok| (info, tok))) } {
+        let loaded = match unsafe {
+            // SAFETY: `gguf` is the live context created above; both readers only
+            // query its metadata.
+            read_info(gguf).and_then(|info| Tokenizer::load(gguf).map(|tok| (info, tok)))
+        } {
             Ok(loaded) => loaded,
             Err(error) => {
+                // SAFETY: on the failure path nothing else owns the two contexts
+                // created above; each is released here exactly once.
                 unsafe {
                     sys::ggml_free(weights);
                     sys::gguf_free(gguf);
@@ -72,6 +95,8 @@ impl Model {
         };
         let (info, tokenizer) = loaded;
         if info.architecture != "parakeet" {
+            // SAFETY: on the failure path nothing else owns the two contexts
+            // created above; each is released here exactly once.
             unsafe {
                 sys::ggml_free(weights);
                 sys::gguf_free(gguf);
@@ -79,6 +104,8 @@ impl Model {
             return Err(Error::UnsupportedArchitecture(info.architecture));
         }
         if info.head_kind != "tdt" {
+            // SAFETY: on the failure path nothing else owns the two contexts
+            // created above; each is released here exactly once.
             unsafe {
                 sys::ggml_free(weights);
                 sys::gguf_free(gguf);
@@ -104,7 +131,9 @@ impl Model {
         }
         model.validate_tensor_catalog()?;
         let mut model = model;
-        model.device = unsafe { DeviceWeights::load(model.weights)? };
+        // SAFETY: the weights context is live and owned by `model`; the uploader
+        // only duplicates its tensors into the device buffer.
+        model.device = unsafe { DeviceWeights::load(model.weights, options)? };
         eprintln!(
             "[parakeet][load] done elapsed_ms={} variant={} tensors={} backend={}",
             started.elapsed().as_millis(),
@@ -212,19 +241,21 @@ impl Model {
 }
 
 impl DeviceWeights {
-    pub(crate) unsafe fn load(source: *mut sys::ggml_context) -> Result<Option<Self>> {
-        if std::env::var_os("PARAKEET_CPU").is_some() {
+    /// # Safety
+    ///
+    /// `source` must be a live context holding the model's tensors for as long
+    /// as the returned weights are used.
+    pub(crate) unsafe fn load(source: *mut sys::ggml_context, options: LoadOptions) -> Result<Option<Self>> {
+        if options.force_cpu || std::env::var_os("PARAKEET_CPU").is_some() {
             return Ok(None);
         }
         // Dynamic Linux GPU backends are registered by loading their
         // modules; static Metal builds treat this as a harmless no-op.
         sys::ggml_backend_load_all();
-        let mut backend = sys::ggml_backend_init_by_type(sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU, ptr::null());
-        if backend.is_null() {
-            // Unified-memory GPUs such as NVIDIA GB10 are classified as
-            // IGPU by GGML even though they provide the Vulkan/CUDA backend.
-            backend = sys::ggml_backend_init_by_type(sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU, ptr::null());
-        }
+        let Some(device) = pick_gpu_device(options.gpu_device) else {
+            return Ok(None);
+        };
+        let backend = sys::ggml_backend_dev_init(device, ptr::null());
         if backend.is_null() {
             return Ok(None);
         }
@@ -273,6 +304,9 @@ impl DeviceWeights {
     }
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn read_info(ctx: *const sys::gguf_context) -> Result<ModelInfo> {
     if find_key(ctx, "stt.variant").is_none() {
         return Ok(ModelInfo {
@@ -327,12 +361,18 @@ const V3_LANGUAGES: &[&str] = &[
     "sl", "es", "sv", "uk",
 ];
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn find_key(ctx: *const sys::gguf_context, name: &str) -> Option<i64> {
     let name = CString::new(name).ok()?;
     let id = sys::gguf_find_key(ctx, name.as_ptr());
     (id >= 0).then_some(id)
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn u32_fallback(ctx: *const sys::gguf_context, name: &'static str) -> Result<u32> {
     find_key(ctx, name)
         .map(|id| sys::gguf_get_val_u32(ctx, id))
@@ -382,6 +422,7 @@ fn tensor_alias(name: &str) -> Option<String> {
 pub(crate) fn lookup_tensor(ctx: *mut sys::ggml_context, name: &str) -> Option<*mut sys::ggml_tensor> {
     for candidate in [Some(name.to_owned()), tensor_alias(name)].into_iter().flatten() {
         let candidate = CString::new(candidate).ok()?;
+        // SAFETY: `ctx` is a live context and `candidate` a valid C string.
         let tensor = unsafe { sys::ggml_get_tensor(ctx, candidate.as_ptr()) };
         if !tensor.is_null() {
             return Some(tensor);
@@ -390,12 +431,18 @@ pub(crate) fn lookup_tensor(ctx: *mut sys::ggml_context, name: &str) -> Option<*
     None
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn key(ctx: *const sys::gguf_context, name: &'static str) -> Result<i64> {
-    let c_name = CString::new(name).unwrap();
+    let c_name = CString::new(name).map_err(|_| Error::MissingMetadata(name))?;
     let id = sys::gguf_find_key(ctx, c_name.as_ptr());
     (id >= 0).then_some(id).ok_or(Error::MissingMetadata(name))
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn string(ctx: *const sys::gguf_context, name: &'static str) -> Result<String> {
     let value = sys::gguf_get_val_str(ctx, key(ctx, name)?);
     if value.is_null() {
@@ -407,6 +454,9 @@ unsafe fn string(ctx: *const sys::gguf_context, name: &'static str) -> Result<St
     Ok(CStr::from_ptr(value).to_string_lossy().into_owned())
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn strings(ctx: *const sys::gguf_context, name: &'static str) -> Result<Vec<String>> {
     let id = key(ctx, name)?;
     let count = sys::gguf_get_arr_n(ctx, id);
@@ -425,16 +475,25 @@ unsafe fn strings(ctx: *const sys::gguf_context, name: &'static str) -> Result<V
         .collect()
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn u32_value(ctx: *const sys::gguf_context, name: &'static str) -> Result<u32> {
     Ok(sys::gguf_get_val_u32(ctx, key(ctx, name)?))
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn optional_u32(ctx: *const sys::gguf_context, name: &'static str) -> Option<u32> {
-    let c_name = CString::new(name).unwrap();
+    let c_name = CString::new(name).ok()?;
     let id = sys::gguf_find_key(ctx, c_name.as_ptr());
     (id >= 0).then(|| sys::gguf_get_val_u32(ctx, id))
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn i32_array(ctx: *const sys::gguf_context, name: &'static str) -> Result<Vec<i32>> {
     let id = key(ctx, name)?;
     let count = sys::gguf_get_arr_n(ctx, id);
@@ -448,12 +507,60 @@ unsafe fn i32_array(ctx: *const sys::gguf_context, name: &'static str) -> Result
     Ok(std::slice::from_raw_parts(data, count).to_vec())
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn bool_value(ctx: *const sys::gguf_context, name: &'static str) -> Result<bool> {
     Ok(sys::gguf_get_val_bool(ctx, key(ctx, name)?))
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn optional_bool(ctx: *const sys::gguf_context, name: &'static str) -> Option<bool> {
-    let c_name = CString::new(name).unwrap();
+    let c_name = CString::new(name).ok()?;
     let id = sys::gguf_find_key(ctx, c_name.as_ptr());
     (id >= 0).then(|| sys::gguf_get_val_bool(ctx, id))
+}
+
+/// How a model is loaded: which GPU holds the weights, or the CPU, and how
+/// many threads the CPU backend uses. The defaults honour the crate's
+/// `PARAKEET_CPU` and `PARAKEET_THREADS` variables; an explicit value wins.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LoadOptions {
+    /// The n-th GPU of the registry's GPU list, counting from zero. `None`
+    /// takes the first one there is; with `force_cpu`, none at all.
+    pub gpu_device: Option<usize>,
+    pub force_cpu: bool,
+    /// CPU threads for every CPU backend the crate creates; 0 keeps the default.
+    pub threads: usize,
+}
+
+/// The GPUs the backend registry exposes, in the order the host lists them:
+/// discrete GPUs first, then integrated ones (GGML files unified-memory
+/// devices such as NVIDIA GB10 under IGPU although they drive the GPU backend).
+pub fn gpu_devices() -> Vec<sys::ggml_backend_dev_t> {
+    // SAFETY: enumerating the registry reads process-global state that the
+    // once-only backend load has already published; nothing is mutated.
+    unsafe {
+        sys::ggml_backend_load_all();
+        let mut devices = Vec::new();
+        for index in 0..sys::ggml_backend_dev_count() {
+            let device = sys::ggml_backend_dev_get(index);
+            match sys::ggml_backend_dev_type(device) {
+                sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU
+                | sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU => devices.push(device),
+                _ => {}
+            }
+        }
+        devices
+    }
+}
+
+fn pick_gpu_device(index: Option<usize>) -> Option<sys::ggml_backend_dev_t> {
+    let devices = gpu_devices();
+    match index {
+        Some(index) => devices.get(index).copied(),
+        None => devices.first().copied(),
+    }
 }

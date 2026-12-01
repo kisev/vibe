@@ -6,7 +6,8 @@
 
 ## 2. Native host restore
 
-- [ ] 2.1 Restore the native engine host from `d46a6f95` and replace the `transcribe_cpp` types in `engine.rs`, `engine_tests.rs` and `diarization.rs`; verify the server builds without `transcribe-cpp`, cmake or a C++ compiler
+- [x] 2.1 Restore the native engine host from `d46a6f95` and replace the `transcribe_cpp` types in `engine.rs`, `engine_tests.rs` and `diarization.rs`; verify the server builds without `transcribe-cpp`, cmake or a C++ compiler
+  - 2026-12-02: `engine.rs` is the native host again — `Family::{Parakeet, Nemotron}` over `parakeet-rs`/`nemotron-rs`, VAD through `vad-rs`, devices through the GGML registry — with the server's current contract kept (option-level `RequestError` codes, `speech_ranges`, `transcribe_chunks`, the legacy-container rejection, TitaNet metadata). `vibe-server/Cargo.toml` no longer names `transcribe-cpp`; the crate compiles and tests without cmake or a C++ compiler. The dormant crates were brought to the workspace lint bar on the way (SAFETY comments, no unwrap/expect), since entering the server's graph made them inherit it.
 - [ ] 2.2 Wire `ggml-rs-sys` and the prebuilt CPU/Vulkan/Metal archives as the only native binding; verify CPU, Vulkan and Metal loads and the CPU fallback on a GPU failure
 - [ ] 2.3 Prove the host with a vertical slice before any core work: one dormant family crate — `parakeet-rs` on a Parakeet TDT v3 GGUF — loads, transcribes a fixture and reports devices end-to-end; verify the green run exists before the `asr-core` extraction starts
 - [ ] 2.4 Make `nemotron-diarize-rs` run in-process and delete `vibe-diarize-native`, its IPC, `externalBin` entries, build task and workflow steps; verify diarization produces the same speaker turns without the sidecar

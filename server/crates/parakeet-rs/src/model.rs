@@ -77,6 +77,8 @@ pub(crate) struct DeviceWeights {
 
 impl Drop for DeviceWeights {
     fn drop(&mut self) {
+        // SAFETY: the buffer, context and backend were created by the loader
+        // for this value alone and are released here once.
         unsafe {
             sys::ggml_backend_buffer_free(self.buffer);
             sys::ggml_free(self.ctx);
@@ -86,6 +88,8 @@ impl Drop for DeviceWeights {
 }
 impl Drop for Model {
     fn drop(&mut self) {
+        // SAFETY: the weights context and the GGUF context were created by the
+        // loader and are freed once, after every tensor borrowed from them.
         unsafe {
             sys::ggml_free(self.weights);
             sys::gguf_free(self.gguf);
@@ -93,6 +97,8 @@ impl Drop for Model {
     }
 }
 
+// SAFETY: the model owns its contexts exclusively and carries no thread-bound
+// state; `Send` only moves the whole owner, never shares it.
 unsafe impl Send for Model {}
 
 impl Model {
@@ -216,7 +222,21 @@ impl Model {
         Ok(result)
     }
 
+    /// Transcribe one range the caller cut: no VAD and no long-form logic,
+    /// for a host whose planner owns the ranges. Frames count from the range's
+    /// first sample.
+    pub fn transcribe_range(&self, samples: &[f32], language: &str) -> Result<Transcription> {
+        self.transcribe_chunk(samples, language)
+    }
+
+    /// The sentences of a transcribed range, each with the frames it spans.
+    pub fn sentences(&self, transcription: Transcription) -> Vec<crate::segment::Sentence> {
+        crate::segment::sentences(transcription.tokens, &self.tokenizer)
+    }
+
     pub fn encode_stem(&self, features: &MelFeatures) -> Result<(Vec<f32>, [i64; 3])> {
+        // SAFETY: the model's contexts outlive the graph built here, and every
+        // tensor is created in that graph's context from the model's catalog.
         unsafe {
             let runtime = crate::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
             let mut graph = Graph::new()?;
@@ -240,6 +260,8 @@ impl Model {
     }
 
     pub fn encode(&self, features: &MelFeatures) -> Result<(Vec<f32>, [i64; 3])> {
+        // SAFETY: the model's contexts outlive the graph built here, and every
+        // tensor is created in that graph's context from the model's catalog.
         unsafe {
             let runtime = crate::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
             let mut graph = Graph::new()?;

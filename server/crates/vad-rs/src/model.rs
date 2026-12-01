@@ -42,10 +42,14 @@ pub(crate) struct Model {
 
 // The context is only touched behind &mut on one thread at a time, matching
 // the contract the other ggml crates use for their weight contexts.
+// SAFETY: the context holds mapped weights and no thread-bound state; every
+// method takes `&self` immutably and GGML's context is not mutated by reads.
 unsafe impl Send for Model {}
 
 impl Drop for Model {
     fn drop(&mut self) {
+        // SAFETY: `ctx` was created by this model's loader and is freed once,
+        // here, after every tensor borrowed from it is gone with the model.
         unsafe { sys::ggml_free(self.ctx) };
     }
 }
@@ -114,6 +118,8 @@ impl Model {
         let records = read_tensor_records(&mut cursor)?;
         let ctx = create_context(&records)?;
         let model = (|| {
+            // SAFETY: `ctx` is the live context created above with room for
+            // every record, and `records` outlives the call.
             let tensors = unsafe { upload_tensors(ctx, &records) }?;
             let encoder_pair = |layer: usize| {
                 Some((
@@ -140,6 +146,8 @@ impl Model {
             })
         })();
         if model.is_none() {
+            // SAFETY: the context was created above and nothing owns it on
+            // the failure path; freeing it here is its only release.
             unsafe { sys::ggml_free(ctx) };
         }
         model
@@ -174,6 +182,7 @@ fn read_tensor_records<'a>(cursor: &mut Cursor<'a>) -> Option<Vec<TensorRecord<'
 }
 
 fn create_context(records: &[TensorRecord<'_>]) -> Option<*mut sys::ggml_context> {
+    // SAFETY: a pure size query with no preconditions.
     let overhead = unsafe { sys::ggml_tensor_overhead() };
     let mem_size = records
         .iter()
@@ -181,6 +190,8 @@ fn create_context(records: &[TensorRecord<'_>]) -> Option<*mut sys::ggml_context
         .map(|record| record.data.len().div_ceil(16) * 16 + overhead)
         .sum::<usize>()
         + 4096;
+    // SAFETY: the parameter block is fully initialised and asks ggml to
+    // allocate its own buffer; the call only reads the block.
     let ctx = unsafe {
         sys::ggml_init(sys::ggml_init_params {
             mem_size,
@@ -194,6 +205,9 @@ fn create_context(records: &[TensorRecord<'_>]) -> Option<*mut sys::ggml_context
     Some(ctx)
 }
 
+/// # Safety
+///
+/// `ctx` must be a live context with room for every record's tensor.
 unsafe fn upload_tensors<'a>(ctx: *mut sys::ggml_context, records: &'a [TensorRecord<'_>]) -> Option<HashMap<&'a str, Tensor>> {
     let mut tensors = HashMap::new();
     for record in records {

@@ -80,8 +80,11 @@ fn byte_fallback(piece: &str) -> Option<u8> {
     (hex.len() == 2).then(|| u8::from_str_radix(hex, 16).ok()).flatten()
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn id(ctx: *const sys::gguf_context, key: &'static str) -> Result<i64> {
-    let key_c = CString::new(key).unwrap();
+    let key_c = CString::new(key).map_err(|_| Error::MissingMetadata(key))?;
     let id = sys::gguf_find_key(ctx, key_c.as_ptr());
     (id >= 0).then_some(id).ok_or(Error::MissingMetadata(key))
 }

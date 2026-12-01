@@ -1,9 +1,8 @@
 [workspace]
-# vibe-server runs the fork's transcribe.cpp unified engine. The pure-Rust
-# crates are upstream's native stack; Nemotron diarization is served through
-# vibe-diarize-native, a runtime-loaded module (the two GGML builds cannot
-# share a binary). The rest stay dormant until their models route to them
-# (see openspec/changes/archive/2026-11-08-sync-upstream-main).
+# vibe-server runs the native Rust engine: every ASR family loads through its
+# crate over the prebuilt GGML libraries, with no C++ engine in the binary.
+# Nemotron diarization and speaker embeddings are served through
+# vibe-diarize-native until they move in-process.
 members = [
     "crates/nemotron-diarize-rs",
     "crates/nemotron-rs",
@@ -18,9 +17,8 @@ members = [
 resolver = "2"
 
 [workspace.dependencies]
-# Exact pin: engine upgrades are deliberate events (parity re-run), never a
-# cargo update side effect. Members add only their platform feature set.
-transcribe-cpp = { version = "=0.4.2", default-features = false }
+# Engine upgrades are deliberate events (parity re-run), never a cargo update
+# side effect. Members add only their platform feature set.
 
 [workspace.package]
 edition = "2021"

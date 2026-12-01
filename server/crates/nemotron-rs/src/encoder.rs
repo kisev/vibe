@@ -30,10 +30,20 @@ unsafe fn causal_pad(ctx: Context, mut x: Tensor) -> Tensor {
     sys::ggml_concat(ctx, x, bottom, 1)
 }
 
+/// # Safety
+///
+/// The model's tensor catalog must have been validated by its loader, which
+/// guarantees every name the graph builders ask for is present.
 unsafe fn weight(model: &Model, name: &str) -> Tensor {
-    model.tensor(name).expect("validated tensor catalog")
+    model
+        .tensor(name)
+        .unwrap_or_else(|| panic!("validated tensor catalog lacks {name}"))
 }
 
+/// # Safety
+///
+/// `ctx` must be a live context, the inputs tensors in it, and the model's
+/// catalog validated.
 pub(crate) unsafe fn build_pre_encode(ctx: Context, model: &Model, mel: Tensor) -> Tensor {
     let mut x = sys::ggml_cont(ctx, sys::ggml_permute(ctx, mel, 1, 0, 2, 3));
     x = causal_pad(ctx, x);
@@ -137,6 +147,10 @@ pub(crate) struct EncoderBuild {
     pub prompt: Tensor,
 }
 
+/// # Safety
+///
+/// `ctx` must be a live context, the inputs tensors in it, and the model's
+/// catalog validated.
 pub(crate) unsafe fn build_encoder(ctx: Context, model: &Model, mel: Tensor, promote_pointwise: bool) -> EncoderBuild {
     let mut x = build_pre_encode(ctx, model, mel);
     let time = (*x).ne[1];

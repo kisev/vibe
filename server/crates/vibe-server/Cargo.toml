@@ -11,13 +11,11 @@ name = "vibe-server"
 path = "src/main.rs"
 
 [dependencies]
-# Exact pin lives in [workspace.dependencies]; only the platform feature set
-# is chosen here. Engine upgrades are deliberate events (parity re-run), never
-# a cargo update side effect.
-transcribe-cpp = { workspace = true }
-# Nemotron-3-Diarization runs in the vibe-diarize-native helper beside the
-# executable — transcribe.cpp's GGML and the native stack's prebuilt GGML
-# cannot share a binary, so the native engine is a separate process.
+# The native engine: every ASR family runs through its Rust crate over the
+# prebuilt GGML libraries, with no C++ engine in the binary.
+nemotron-rs = { path = "../nemotron-rs" }
+parakeet-rs = { path = "../parakeet-rs" }
+vad-rs = { path = "../vad-rs" }
 
 anyhow = "1"
 axum = { version = "0.8", features = ["multipart"] }
@@ -28,7 +26,6 @@ futures-util = "0.3"
 hound = "3.5"
 humantime = "2"
 libc = "0.2"
-log = "0.4"
 reqwest = { version = "0.13", features = ["stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -46,16 +43,9 @@ utoipa-swagger-ui = { version = "10", features = ["axum"] }
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
 
-# Metal on Apple targets, matching the legacy build (ggml-rs-sys linked
-# ggml-metal + the Metal frameworks there). The feature is a no-op elsewhere.
-[target.'cfg(target_os = "macos")'.dependencies]
-transcribe-cpp = { workspace = true, features = ["metal"] }
-
-# Vulkan is the GPU backend on Windows and Linux, matching the pre-port ggml
-# libraries; the loader is opened from the GPU driver at runtime, so building
-# needs only the Vulkan headers and glslc.
-[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
-transcribe-cpp = { workspace = true, features = ["vulkan"] }
+# The GPU backends come with the prebuilt GGML libraries ggml-rs-sys links:
+# Metal on Apple targets, Vulkan on Windows and Linux, with the loader opened
+# from the GPU driver at runtime.
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }

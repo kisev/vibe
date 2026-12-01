@@ -71,6 +71,8 @@ struct DeviceWeights {
 
 impl Drop for DeviceWeights {
     fn drop(&mut self) {
+        // SAFETY: the buffer, context and backend were created by the loader
+        // for this value alone and are released here once.
         unsafe {
             sys::ggml_backend_buffer_free(self.buffer);
             sys::ggml_free(self.ctx);
@@ -79,6 +81,8 @@ impl Drop for DeviceWeights {
     }
 }
 
+// SAFETY: the model owns its contexts exclusively and carries no thread-bound
+// state; `Send` only moves the whole owner, never shares it.
 unsafe impl Send for Model {}
 
 impl Model {
@@ -86,6 +90,8 @@ impl Model {
     pub fn metadata(path: impl AsRef<Path>) -> Result<ModelInfo> {
         let path = CString::new(path.as_ref().to_string_lossy().as_bytes()).map_err(|_| Error::InvalidPath)?;
         let mut weights = ptr::null_mut();
+        // SAFETY: the path is a valid C string, `weights` is a live slot the call
+        // fills, and the params block is plain data.
         let gguf = unsafe {
             sys::gguf_init_from_file(
                 path.as_ptr(),
@@ -98,7 +104,11 @@ impl Model {
         if gguf.is_null() {
             return Err(Error::Load(path.to_string_lossy().into_owned()));
         }
+        // SAFETY: `gguf` is the live context created above; `read_info` only
+        // queries its metadata.
         let result = unsafe { read_info(gguf) };
+        // SAFETY: the contexts created above are released here on every path of
+        // this probe, which never hands them out.
         unsafe {
             if !weights.is_null() {
                 sys::ggml_free(weights);
@@ -109,8 +119,17 @@ impl Model {
     }
 
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
+        Self::load_with(path, LoadOptions::default())
+    }
+
+    pub fn load_with(path: impl AsRef<Path>, options: LoadOptions) -> Result<Self> {
+        if options.threads > 0 {
+            crate::runtime::set_default_threads(options.threads);
+        }
         let path = CString::new(path.as_ref().to_string_lossy().as_bytes()).map_err(|_| Error::InvalidPath)?;
         let mut weights = ptr::null_mut();
+        // SAFETY: the path is a valid C string, `weights` is a live slot the call
+        // fills, and the params block is plain data.
         let gguf = unsafe {
             sys::gguf_init_from_file(
                 path.as_ptr(),
@@ -122,16 +141,22 @@ impl Model {
         };
         if gguf.is_null() || weights.is_null() {
             if !gguf.is_null() {
+                // SAFETY: the GGUF context created above has no owner on the
+                // failure path; it is released here.
                 unsafe { sys::gguf_free(gguf) };
             }
             return Err(Error::Load(path.to_string_lossy().into_owned()));
         }
 
         let loaded = match unsafe {
+            // SAFETY: `gguf` is the live context created above; every reader only
+            // queries its metadata.
             read_info(gguf).and_then(|info| Tokenizer::load(gguf).and_then(|tok| read_prompts(gguf).map(|p| (info, tok, p))))
         } {
             Ok(loaded) => loaded,
             Err(error) => {
+                // SAFETY: on the failure path nothing else owns the two contexts
+                // created above; each is released here exactly once.
                 unsafe {
                     sys::ggml_free(weights);
                     sys::gguf_free(gguf);
@@ -141,6 +166,8 @@ impl Model {
         };
         let (info, tokenizer, (prompts, auto_prompt)) = loaded;
         if info.architecture != "parakeet" {
+            // SAFETY: on the failure path nothing else owns the two contexts
+            // created above; each is released here exactly once.
             unsafe {
                 sys::ggml_free(weights);
                 sys::gguf_free(gguf);
@@ -148,6 +175,8 @@ impl Model {
             return Err(Error::UnsupportedArchitecture(info.architecture));
         }
         if info.head_kind != "rnnt" {
+            // SAFETY: on the failure path nothing else owns the two contexts
+            // created above; each is released here exactly once.
             unsafe {
                 sys::ggml_free(weights);
                 sys::gguf_free(gguf);
@@ -165,7 +194,9 @@ impl Model {
         };
         model.validate_tensor_catalog()?;
         let mut model = model;
-        model.device = unsafe { DeviceWeights::load(model.weights)? };
+        // SAFETY: the weights context is live and owned by `model`; the uploader
+        // only duplicates its tensors into the device buffer.
+        model.device = unsafe { DeviceWeights::load(model.weights, options)? };
         Ok(model)
     }
 
@@ -248,7 +279,21 @@ impl Model {
         Ok(result)
     }
 
+    /// Transcribe one range the caller cut: no VAD and no long-form logic,
+    /// for a host whose planner owns the ranges. Frames count from the range's
+    /// first sample.
+    pub fn transcribe_range(&self, samples: &[f32], language: &str) -> Result<Transcription> {
+        self.transcribe_chunk(samples, language)
+    }
+
+    /// The sentences of a transcribed range, each with the frames it spans.
+    pub fn sentences(&self, transcription: Transcription) -> Vec<crate::segment::Sentence> {
+        crate::segment::sentences(transcription.tokens, &self.tokenizer)
+    }
+
     pub fn encode_stem(&self, features: &MelFeatures) -> Result<(Vec<f32>, [i64; 3])> {
+        // SAFETY: the model's contexts outlive the graph built here, and every
+        // tensor is created in that graph's context from the model's catalog.
         unsafe {
             let runtime = crate::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
             let mut graph = Graph::new()?;
@@ -278,6 +323,8 @@ impl Model {
                 message: format!("prompt id {prompt_id} is out of range"),
             });
         }
+        // SAFETY: the model's contexts outlive the graph built here, and every
+        // tensor is created in that graph's context from the model's catalog.
         unsafe {
             let runtime = crate::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
             let mut graph = Graph::new()?;
@@ -318,6 +365,8 @@ impl Model {
     pub(crate) fn tensor(&self, name: &str) -> Option<*mut sys::ggml_tensor> {
         if let Some(device) = &self.device {
             let name = CString::new(name).ok()?;
+            // SAFETY: the device context is live while the model owns it and
+            // `name` is a valid C string.
             let tensor = unsafe { sys::ggml_get_tensor(device.ctx, name.as_ptr()) };
             return (!tensor.is_null()).then_some(tensor);
         }
@@ -326,6 +375,8 @@ impl Model {
 
     pub(crate) fn cpu_tensor(&self, name: &str) -> Option<*mut sys::ggml_tensor> {
         let name = CString::new(name).ok()?;
+        // SAFETY: the weights context is live while the model owns it and
+        // `name` is a valid C string.
         let tensor = unsafe { sys::ggml_get_tensor(self.weights, name.as_ptr()) };
         (!tensor.is_null()).then_some(tensor)
     }
@@ -425,12 +476,18 @@ impl Model {
 }
 
 impl DeviceWeights {
-    unsafe fn load(source: *mut sys::ggml_context) -> Result<Option<Self>> {
-        if std::env::var_os("NEMOTRON_CPU").is_some() {
+    /// # Safety
+    ///
+    /// `source` must be a live context holding the model's tensors for as long
+    /// as the returned weights are used.
+    unsafe fn load(source: *mut sys::ggml_context, options: LoadOptions) -> Result<Option<Self>> {
+        if options.force_cpu || std::env::var_os("NEMOTRON_CPU").is_some() {
             return Ok(None);
         }
-        sys::ggml_backend_load_all();
-        let backend = sys::ggml_backend_init_by_type(sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU, ptr::null());
+        let Some(device) = pick_gpu_device(options.gpu_device) else {
+            return Ok(None);
+        };
+        let backend = sys::ggml_backend_dev_init(device, ptr::null());
         if backend.is_null() {
             return Ok(None);
         }
@@ -479,6 +536,8 @@ impl DeviceWeights {
 
 impl Drop for Model {
     fn drop(&mut self) {
+        // SAFETY: the weights context and the GGUF context were created by the
+        // loader and are freed once, after every tensor borrowed from them.
         unsafe {
             sys::ggml_free(self.weights);
             sys::gguf_free(self.gguf);
@@ -486,6 +545,9 @@ impl Drop for Model {
     }
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn read_info(ctx: *const sys::gguf_context) -> Result<ModelInfo> {
     Ok(ModelInfo {
         architecture: string(ctx, "general.architecture")?,
@@ -506,12 +568,18 @@ unsafe fn read_info(ctx: *const sys::gguf_context) -> Result<ModelInfo> {
     })
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn key(ctx: *const sys::gguf_context, name: &'static str) -> Result<i64> {
-    let c_name = CString::new(name).unwrap();
+    let c_name = CString::new(name).map_err(|_| Error::MissingMetadata(name))?;
     let id = sys::gguf_find_key(ctx, c_name.as_ptr());
     (id >= 0).then_some(id).ok_or(Error::MissingMetadata(name))
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn string(ctx: *const sys::gguf_context, name: &'static str) -> Result<String> {
     let value = sys::gguf_get_val_str(ctx, key(ctx, name)?);
     if value.is_null() {
@@ -523,6 +591,9 @@ unsafe fn string(ctx: *const sys::gguf_context, name: &'static str) -> Result<St
     Ok(CStr::from_ptr(value).to_string_lossy().into_owned())
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn strings(ctx: *const sys::gguf_context, name: &'static str) -> Result<Vec<String>> {
     let id = key(ctx, name)?;
     let count = sys::gguf_get_arr_n(ctx, id);
@@ -541,26 +612,41 @@ unsafe fn strings(ctx: *const sys::gguf_context, name: &'static str) -> Result<V
         .collect()
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn u32_value(ctx: *const sys::gguf_context, name: &'static str) -> Result<u32> {
     Ok(sys::gguf_get_val_u32(ctx, key(ctx, name)?))
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn optional_u32(ctx: *const sys::gguf_context, name: &'static str) -> Option<u32> {
-    let c_name = CString::new(name).unwrap();
+    let c_name = CString::new(name).ok()?;
     let id = sys::gguf_find_key(ctx, c_name.as_ptr());
     (id >= 0).then(|| sys::gguf_get_val_u32(ctx, id))
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn bool_value(ctx: *const sys::gguf_context, name: &'static str) -> Result<bool> {
     Ok(sys::gguf_get_val_bool(ctx, key(ctx, name)?))
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn optional_bool(ctx: *const sys::gguf_context, name: &'static str) -> Option<bool> {
-    let c_name = CString::new(name).unwrap();
+    let c_name = CString::new(name).ok()?;
     let id = sys::gguf_find_key(ctx, c_name.as_ptr());
     (id >= 0).then(|| sys::gguf_get_val_bool(ctx, id))
 }
 
+/// # Safety
+///
+/// `ctx` must be a live GGUF context.
 unsafe fn read_prompts(ctx: *const sys::gguf_context) -> Result<(HashMap<String, usize>, usize)> {
     let locales = strings(ctx, "stt.parakeet.prompt.dictionary.locales")?;
     let indices_key = key(ctx, "stt.parakeet.prompt.dictionary.indices")?;
@@ -575,4 +661,44 @@ unsafe fn read_prompts(ctx: *const sys::gguf_context) -> Result<(HashMap<String,
     let prompts = locales.into_iter().zip(indices.iter().map(|&value| value as usize)).collect();
     let auto_prompt = sys::gguf_get_val_u32(ctx, key(ctx, "stt.parakeet.prompt.auto_id")?) as usize;
     Ok((prompts, auto_prompt))
+}
+
+/// How a model is loaded: which GPU holds the weights, or the CPU, and how
+/// many threads the CPU backend uses. The defaults honour the crate's
+/// `NEMOTRON_CPU` and `NEMOTRON_THREADS` variables; an explicit value wins.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LoadOptions {
+    /// The n-th GPU of the registry's GPU list, counting from zero. `None`
+    /// takes the first one there is; with `force_cpu`, none at all.
+    pub gpu_device: Option<usize>,
+    pub force_cpu: bool,
+    /// CPU threads for every CPU backend the crate creates; 0 keeps the default.
+    pub threads: usize,
+}
+
+/// The GPUs the backend registry exposes, in the order the host lists them.
+pub fn gpu_devices() -> Vec<sys::ggml_backend_dev_t> {
+    // SAFETY: enumerating the registry reads process-global state that the
+    // once-only backend load has already published; nothing is mutated.
+    unsafe {
+        sys::ggml_backend_load_all();
+        let mut devices = Vec::new();
+        for index in 0..sys::ggml_backend_dev_count() {
+            let device = sys::ggml_backend_dev_get(index);
+            match sys::ggml_backend_dev_type(device) {
+                sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU
+                | sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU => devices.push(device),
+                _ => {}
+            }
+        }
+        devices
+    }
+}
+
+fn pick_gpu_device(index: Option<usize>) -> Option<sys::ggml_backend_dev_t> {
+    let devices = gpu_devices();
+    match index {
+        Some(index) => devices.get(index).copied(),
+        None => devices.first().copied(),
+    }
 }
