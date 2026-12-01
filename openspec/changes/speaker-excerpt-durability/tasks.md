@@ -29,7 +29,7 @@
 
 - [x] 5.1 Add the user-facing strings for the confirmed state, the reset action and the cannot-re-run case in every locale; verify the i18n audit — all 21 locale catalogs carry the six keys (coordinator's translate pass on 2026-11-28, placeholder/key parity verified, paraglide regenerated) and `uv run scripts/check_i18n.py` ends "i18n audit passed"
 - [x] 5.2 Run the desktop test suite and `task verify`; verify the speaker panel and store suites are green — `cd desktop && pnpm test`: 84 files / 662 tests green (panel 27, file-queue 2, speaker-excerpt 10, speaker-memory 30, transcripts-store 15, meeting-store incl. save narrowing all green); `tsc --noEmit` and oxlint clean; `cargo test -p vibe`: 158/159 pass — the one failure is `data_roots::tests::the_maintainer_scripts_mirror_the_same_enumeration` in the untracked `desktop/src-tauri/src/data_roots.rs` of a parallel workstream (the `deb-postrm.sh`/`rpm-postun.sh` files it asserts against are absent from the tree), unrelated to this change which touches no Rust; the full `task verify` run is the coordinator's.
-- [ ] 5.3 Verify by hand: transcribe with diarization, restart the app twice, reopen the meeting, play every speaker's excerpt, confirm the list, reset it, rename a speaker; verify every step works after each restart — needs a human on a real desktop build.
+- [ ] 5.3 Verify by hand: transcribe with diarization, restart the app twice, reopen the meeting, play every speaker's excerpt, confirm the list, reset it, rename a speaker; verify every step works after each restart — needs a human on a real desktop build. It stays a by-hand check: the `acceptance-automation` rule keeps audible playback with a person, and no automated run closes it.
 
 ## Workflow follow-up
 

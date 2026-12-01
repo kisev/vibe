@@ -294,6 +294,11 @@ tasks:
     cmds:
       - uv run scripts/ocr_gate.py
 
+  accept:server-contract:
+    desc: Check a built server's residency answers and diarization dispatch (--server, --models, --fixture)
+    cmds:
+      - uv run scripts/check_server_contract.py {{.CLI_ARGS}}
+
   verify:
     desc: Every gate a push or PR runs that can run locally - the last step before pushing or tagging
     cmds:
