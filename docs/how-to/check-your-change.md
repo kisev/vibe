@@ -38,7 +38,7 @@ task server:fmt
 task server:clippy
 ```
 
-`task server:clippy` lints the fork-owned crates (`vibe-server`, `vibe-diarize-native`) with warnings fatal. Vendored upstream crates are upstream's lint target.
+`task server:clippy` lints the fork-owned crates (`vibe-server`, `parakeet-rs`, `nemotron-rs`, `vad-rs`, `nemotron-diarize-rs`, `titanet-rs`) with warnings fatal. Vendored upstream crates are upstream's lint target.
 
 ## Type checks
 

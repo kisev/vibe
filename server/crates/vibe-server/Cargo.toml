@@ -16,6 +16,9 @@ path = "src/main.rs"
 nemotron-rs = { path = "../nemotron-rs" }
 parakeet-rs = { path = "../parakeet-rs" }
 vad-rs = { path = "../vad-rs" }
+# Support models run in the same process on the same runtime.
+nemotron-diarize-rs = { path = "../nemotron-diarize-rs" }
+titanet-rs = { path = "../titanet-rs" }
 
 anyhow = "1"
 axum = { version = "0.8", features = ["multipart"] }

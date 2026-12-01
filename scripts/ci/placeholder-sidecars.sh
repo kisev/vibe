@@ -20,7 +20,7 @@ esac
 
 mkdir -p desktop/src-tauri/binaries
 manifest="${1:-}"
-for name in "vibe-server-$triple$exe" "vibe-diarize-native-$triple$exe" "ffmpeg-$triple$exe"; do
+for name in "vibe-server-$triple$exe" "ffmpeg-$triple$exe"; do
     path="desktop/src-tauri/binaries/$name"
     if [ ! -e "$path" ]; then
         : >"$path"

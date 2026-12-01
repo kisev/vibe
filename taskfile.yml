@@ -284,9 +284,6 @@ tasks:
       # desktop/dist the compile fails on a missing frontendDist, which the
       # lint workflow avoids by building the frontend first.
       - pnpm --dir desktop build
-      # tauri.conf names both sidecars in externalBin, so the crate refuses to
-      # compile until the diarization helper is staged as well.
-      - mise exec -- task ci:diarize-helper
       - mise exec -- bash scripts/ci/clippy.sh --manifest-path Cargo.toml --all-targets -- -D warnings
 
   review:push:
@@ -350,7 +347,7 @@ tasks:
       # lint tables only satisfy Cargo inheritance and are preserved at sync.
       # ggml-rs-sys is included explicitly because its inherited lints otherwise
       # do not make it a primary package for clippy.
-      - bash ../scripts/ci/clippy.sh -p vibe-server -p vibe-diarize-native -p nemotron-diarize-rs -p titanet-rs -p ggml-rs-sys --all-targets -- -D warnings
+      - bash ../scripts/ci/clippy.sh -p vibe-server -p parakeet-rs -p nemotron-rs -p vad-rs -p nemotron-diarize-rs -p titanet-rs -p ggml-rs-sys --all-targets -- -D warnings
 
   scripts:test:
     desc: Unit tests for the standalone Python scripts
@@ -631,11 +628,6 @@ tasks:
     desc: Fetch the pinned prebuilt ggml libraries (TRIPLE)
     cmds:
       - bash scripts/ci/ggml-libs.sh
-
-  ci:diarize-helper:
-    desc: Build the native diarization helper and stage it as a sidecar (TRIPLE, EXE)
-    cmds:
-      - bash scripts/ci/diarize-helper.sh
 
   ci:fetch-ffmpeg:
     desc: Fetch the bundled ffmpeg sidecar (FFMPEG_URL, TRIPLE, EXE, RUNNER_TEMP)

@@ -96,7 +96,7 @@ pub(super) async fn transcribe(
     }
 
     // Diarization, VAD planning and inference are blocking work that can run
-    // for minutes (and a hung diarization helper would block forever), so none
+    // for minutes (and a hung diarization would block forever), so none
     // of it may occupy an async worker: the streaming path already hands its
     // inference to `spawn_blocking`, and the plain path does the same for the
     // whole request.

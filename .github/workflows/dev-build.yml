@@ -171,6 +171,18 @@ jobs:
                   VULKAN_VERSION: 1.4.357.0
               run: mise exec -- task ci:vulkan-sdk-windows
 
+            # The server links the prebuilt GGML (the same libraries lint.yml
+            # fetches for clippy); the pin is read from server/libs so a bump
+            # never rots this step.
+            - name: Fetch the prebuilt ggml libraries
+              shell: bash
+              env:
+                  TRIPLE: ${{ matrix.triple }}
+                  # The bundle lives in a GitHub release; `gh release download`
+                  # needs an authenticated client even for a public repository.
+                  GH_TOKEN: ${{ github.token }}
+              run: mise exec -- task ci:ggml-libs
+
             - name: Build vibe-server
               shell: bash
               env:
@@ -194,26 +206,6 @@ jobs:
                   EXPECTED_VERSION: ${{ steps.dev-version.outputs.version }}
                   GITHUB_SHA: ${{ github.sha }}
               run: mise exec -- task ci:check-server
-
-            # vibe-diarize-native statically links the prebuilt GGML the native
-            # stack is built against (the same libraries lint.yml fetches for
-            # clippy); vibe-server itself stays on transcribe.cpp's GGML. The
-            # pin is read from server/libs so a bump never rots this step.
-            - name: Fetch the prebuilt ggml libraries
-              shell: bash
-              env:
-                  TRIPLE: ${{ matrix.triple }}
-                  # The bundle lives in a GitHub release; `gh release download`
-                  # needs an authenticated client even for a public repository.
-                  GH_TOKEN: ${{ github.token }}
-              run: mise exec -- task ci:ggml-libs
-
-            - name: Build the native diarization helper
-              shell: bash
-              env:
-                  TRIPLE: ${{ matrix.triple }}
-                  EXE: ${{ matrix.exe }}
-              run: mise exec -- task ci:diarize-helper
 
             # Linux takes a system ffmpeg; the other platforms bundle one as a
             # sidecar, but only where the model needs it, so this has to match

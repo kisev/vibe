@@ -1,25 +1,29 @@
-//! Speaker embeddings and excerpts for a diarized recording.
+//! Speaker embeddings and excerpts for a diarized recording, in the server
+//! process on the same prebuilt GGML runtime as the ASR families.
 //!
-//! The native engine lives in the `vibe-diarize-native` helper (the two GGML
-//! builds cannot share a binary): the server hands it the decoded audio and the
-//! diarized turns, and gets back one L2-normalized embedding per speaker plus
-//! the path of a short excerpt. Any failure — an absent or corrupt model, a
-//! helper that dies — logs and yields nothing, never fails the transcript.
+//! One embedding per speaker: the longest speech runs are visited in
+//! descending duration until the audio budget is spent, each cropped to a
+//! window, embedded by TitaNet, and the window vectors averaged and
+//! re-normalized. The longest run (capped at the window) is also written as a
+//! PCM16 excerpt so the user can identify the voice by ear. Any failure — an
+//! absent or corrupt model, a wrong sample rate — logs and yields nothing,
+//! never fails the transcript.
 
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::Duration;
 
 use anyhow::Context as _;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::server::diarization;
 
-/// A long CPU meeting can spend a while embedding every speaker; the deadline
-/// only breaks a hung helper, not normal work.
-const HELPER_TIMEOUT: Duration = Duration::from_secs(600);
+const SAMPLE_RATE: usize = 16_000;
+/// Runs below this are too short to carry a stable voice print.
+const MIN_RUN_SECONDS: f64 = 0.5;
+/// Longest contiguous window embedded or played back for one speaker.
+const MAX_WINDOW_SECONDS: f64 = 15.0;
+/// Total audio per speaker across windows.
+const BUDGET_SECONDS: f64 = 30.0;
 
 /// What the diarized pass produces: one vector and one excerpt path per
 /// one-based speaker id. Empty when voice memory is not requested or unavailable.
@@ -29,12 +33,10 @@ pub struct SpeakerAudio {
     pub excerpts: BTreeMap<u16, String>,
 }
 
-#[derive(Debug, Deserialize)]
-struct HelperSpeaker {
-    speaker: u16,
-    embedding: Vec<f32>,
-    #[serde(default)]
-    excerpt: Option<String>,
+#[derive(Debug, Clone, Copy)]
+struct Turn {
+    start: f64,
+    end: f64,
 }
 
 /// Embeds every usable speaker, writing excerpts into `excerpt_dir`.
@@ -56,85 +58,115 @@ pub fn embed_speakers(model_path: &str, samples: &[f32], turns: &[diarization::S
 }
 
 fn run(model_path: &str, samples: &[f32], turns: &[diarization::Segment], excerpt_dir: &Path) -> anyhow::Result<SpeakerAudio> {
-    let segments = turns
-        .iter()
-        .filter_map(|turn| {
-            let speaker = u16::try_from(turn.speaker_id).ok().filter(|id| *id > 0)?;
-            Some(serde_json::json!({
-                "start": turn.start,
-                "end": turn.end,
-                "speaker": speaker,
-            }))
-        })
-        .collect::<Vec<_>>();
-    if segments.is_empty() {
-        return Ok(SpeakerAudio::default());
+    let mut by_speaker: BTreeMap<u16, Vec<Turn>> = BTreeMap::new();
+    for turn in turns {
+        // Speaker 0 is the server's "unattributed" marker, not a person.
+        let Some(speaker) = u16::try_from(turn.speaker_id).ok().filter(|id| *id > 0) else {
+            continue;
+        };
+        by_speaker.entry(speaker).or_default().push(Turn {
+            start: turn.start,
+            end: turn.end,
+        });
+    }
+    let mut audio = SpeakerAudio::default();
+    if by_speaker.is_empty() {
+        return Ok(audio);
     }
 
-    let helper = diarization::helper_path()?;
-    let wav = tempfile::NamedTempFile::new()?;
-    write_wav(wav.path(), samples)?;
-    let segments_file = tempfile::NamedTempFile::new()?;
-    std::fs::write(segments_file.path(), serde_json::to_vec(&segments)?)?;
+    // One model load serves every speaker in the recording.
+    let mut embedder = titanet_rs::Embedder::new(Path::new(model_path)).context("embedding model load failed")?;
+    anyhow::ensure!(
+        embedder.sample_rate() as usize == SAMPLE_RATE,
+        "the embedding model expects {} Hz audio, the server decodes 16 kHz",
+        embedder.sample_rate()
+    );
     std::fs::create_dir_all(excerpt_dir)?;
 
-    let mut child = Command::new(&helper)
-        .arg("--embed")
-        .arg(model_path)
-        .arg(wav.path())
-        .arg(segments_file.path())
-        .arg(excerpt_dir)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("running {} failed", helper.display()))?;
-    let stdout = drain(child.stdout.take().context("helper stdout is unavailable")?);
-    let stderr = drain(child.stderr.take().context("helper stderr is unavailable")?);
-    let status = diarization::wait_with_deadline(&mut child, HELPER_TIMEOUT)
-        .with_context(|| format!("running {} failed", helper.display()))?;
-    let stdout = stdout.join().unwrap_or_default();
-    let stderr = stderr.join().unwrap_or_default();
-    if !status.success() {
-        anyhow::bail!(
-            "vibe-diarize-native --embed exited {}: {}",
-            status,
-            String::from_utf8_lossy(&stderr).trim()
-        );
-    }
-
-    let speakers: Vec<HelperSpeaker> = serde_json::from_slice(&stdout).context("helper output")?;
-    let mut audio = SpeakerAudio::default();
-    for speaker in speakers {
-        if speaker.embedding.is_empty() {
+    for (speaker, speaker_turns) in by_speaker {
+        let mut vectors = Vec::new();
+        for (start, end) in windows(&speaker_turns) {
+            let start = (start.max(0.0) * SAMPLE_RATE as f64) as usize;
+            let end = ((end * SAMPLE_RATE as f64) as usize).min(samples.len());
+            if end <= start {
+                continue;
+            }
+            vectors.push(embedder.embed_samples(&samples[start..end])?);
+            // The first window is the longest run: it is the excerpt.
+            if let std::collections::btree_map::Entry::Vacant(entry) = audio.excerpts.entry(speaker) {
+                let path = excerpt_dir.join(format!("excerpt-{speaker}.wav"));
+                write_excerpt(&path, &samples[start..end])?;
+                entry.insert(path.to_string_lossy().into_owned());
+            }
+        }
+        let Some(mut embedding) = average(&vectors) else {
             continue;
+        };
+        let norm = embedding.iter().map(|value| value * value).sum::<f32>().sqrt();
+        if norm > 1e-12 {
+            for value in &mut embedding {
+                *value /= norm;
+            }
         }
-        audio.embeddings.insert(speaker.speaker, speaker.embedding);
-        if let Some(excerpt) = speaker.excerpt {
-            audio.excerpts.insert(speaker.speaker, excerpt);
-        }
+        audio.embeddings.insert(speaker, embedding);
     }
     Ok(audio)
 }
 
-/// Read one of the helper's pipes to the end on a thread of its own.
-fn drain(mut reader: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = reader.read_to_end(&mut bytes);
-        bytes
-    })
+/// The windows to embed, longest run first: runs shorter than the minimum are
+/// skipped, each window is capped, and the total is bounded by the budget. The
+/// first window is also the excerpt.
+fn windows(turns: &[Turn]) -> Vec<(f64, f64)> {
+    let mut turns = turns.iter().collect::<Vec<_>>();
+    turns.retain(|turn| turn.end - turn.start >= MIN_RUN_SECONDS);
+    turns.sort_by(|a, b| (b.end - b.start).total_cmp(&(a.end - a.start)));
+    let mut budget = BUDGET_SECONDS;
+    let mut windows = Vec::new();
+    for turn in turns {
+        if budget <= 0.0 {
+            break;
+        }
+        let window = (turn.end - turn.start).min(MAX_WINDOW_SECONDS).min(budget);
+        if window < MIN_RUN_SECONDS {
+            continue;
+        }
+        let start = turn.start.max(0.0);
+        windows.push((start, start + window));
+        budget -= window;
+    }
+    windows
 }
 
-fn write_wav(path: &Path, samples: &[f32]) -> anyhow::Result<()> {
+fn average(vectors: &[Vec<f32>]) -> Option<Vec<f32>> {
+    let first = vectors.first()?;
+    let mut sum = vec![0.0f32; first.len()];
+    for vector in vectors {
+        if vector.len() != sum.len() {
+            return None;
+        }
+        for (total, value) in sum.iter_mut().zip(vector) {
+            *total += value;
+        }
+    }
+    let count = vectors.len() as f32;
+    for value in &mut sum {
+        *value /= count;
+    }
+    Some(sum)
+}
+
+/// Mono 16 kHz PCM16, the format every browser audio element decodes.
+fn write_excerpt(path: &Path, samples: &[f32]) -> anyhow::Result<()> {
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: 16_000,
-        bits_per_sample: 32,
-        sample_format: hound::SampleFormat::Float,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
     };
     let mut writer = hound::WavWriter::create(path, spec)?;
-    for sample in samples {
-        writer.write_sample(*sample)?;
+    for &sample in samples {
+        let scaled = (sample.clamp(-1.0, 1.0) * 32_767.0).round() as i16;
+        writer.write_sample(scaled)?;
     }
     writer.finalize()?;
     Ok(())
@@ -150,23 +182,120 @@ pub fn default_excerpt_dir() -> PathBuf {
 mod tests {
     use super::*;
 
-    fn turn(start: f64, end: f64, speaker_id: usize) -> diarization::Segment {
-        diarization::Segment { start, end, speaker_id }
+    fn turn(start: f64, end: f64) -> Turn {
+        Turn { start, end }
     }
 
     #[test]
-    fn a_missing_helper_or_model_skips_embeddings_without_failing() {
-        // The helper does not sit beside the test binary, which is the
-        // packaging-failure path; it must return nothing, never panic.
+    fn a_missing_model_skips_embeddings_without_failing() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let audio = embed_speakers("/nonexistent/embedding.gguf", &[0.0; 1600], &[turn(0.0, 1.0, 1)], dir.path());
+        let audio = embed_speakers(
+            "/nonexistent/embedding.gguf",
+            &[0.0; 1600],
+            &[diarization::Segment {
+                start: 0.0,
+                end: 1.0,
+                speaker_id: 1,
+            }],
+            dir.path(),
+        );
         assert!(audio.embeddings.is_empty() && audio.excerpts.is_empty());
     }
 
     #[test]
-    fn unattributed_turns_are_not_sent_to_the_helper() {
+    fn unattributed_turns_are_not_embedded() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let audio = embed_speakers("/nonexistent/embedding.gguf", &[0.0; 1600], &[turn(0.0, 1.0, 0)], dir.path());
+        let audio = embed_speakers(
+            "/nonexistent/embedding.gguf",
+            &[0.0; 1600],
+            &[diarization::Segment {
+                start: 0.0,
+                end: 1.0,
+                speaker_id: 0,
+            }],
+            dir.path(),
+        );
         assert!(audio.embeddings.is_empty() && audio.excerpts.is_empty());
+    }
+
+    /// Gated on a TitaNet GGUF, a Nemotron-3-Diarization GGUF and a 16 kHz mono
+    /// recording: every diarized speaker gets a unit-length embedding and an
+    /// excerpt, in-process, with no helper.
+    #[test]
+    fn a_real_recording_embeds_every_speaker_in_process() {
+        let (Ok(embedding), Ok(diarization_model), Ok(audio_path)) = (
+            std::env::var("TITANET_MODEL"),
+            std::env::var("NEMOTRON_DIARIZATION_MODEL"),
+            std::env::var("DIARIZATION_AUDIO"),
+        ) else {
+            return;
+        };
+        let samples = read_wav(&audio_path);
+        let turns = diarization::diarize(&diarization_model, &samples);
+        assert!(!turns.is_empty(), "the recording must diarize first");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let audio = embed_speakers(&embedding, &samples, &turns, dir.path());
+        assert!(!audio.embeddings.is_empty(), "expected speaker embeddings");
+        for (speaker, vector) in &audio.embeddings {
+            let norm = vector.iter().map(|value| value * value).sum::<f32>().sqrt();
+            assert!(
+                (norm - 1.0).abs() < 1e-3,
+                "speaker {speaker} embedding is not unit length: {norm}"
+            );
+            let excerpt = audio.excerpts.get(speaker).expect("every embedded speaker has an excerpt");
+            let reader = hound::WavReader::open(excerpt).expect("open the excerpt");
+            assert_eq!(reader.spec().sample_rate, 16_000);
+            assert_eq!(reader.spec().channels, 1);
+            assert_eq!(reader.spec().bits_per_sample, 16);
+        }
+        eprintln!(
+            "embedded {} speakers of dim {}",
+            audio.embeddings.len(),
+            audio.embeddings.values().next().map(Vec::len).unwrap_or(0)
+        );
+    }
+
+    fn read_wav(path: &str) -> Vec<f32> {
+        let mut reader = hound::WavReader::open(path).expect("open the recording");
+        reader
+            .samples::<i16>()
+            .map(|sample| sample.expect("sample") as f32 / 32768.0)
+            .collect()
+    }
+
+    #[test]
+    fn a_run_below_the_minimum_yields_no_window() {
+        assert!(windows(&[turn(0.0, 0.4)]).is_empty());
+    }
+
+    #[test]
+    fn a_long_run_is_capped_at_the_window() {
+        let selected = windows(&[turn(2.0, 42.0)]);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0], (2.0, 2.0 + MAX_WINDOW_SECONDS));
+    }
+
+    #[test]
+    fn the_budget_bounds_the_total_audio() {
+        let selected = windows(&[turn(0.0, 20.0), turn(30.0, 50.0)]);
+        assert_eq!(selected.len(), 2);
+        let total: f64 = selected.iter().map(|(start, end)| end - start).sum();
+        assert!((total - BUDGET_SECONDS).abs() < 1e-9, "total {total}");
+    }
+
+    #[test]
+    fn the_longest_run_is_selected_first() {
+        let selected = windows(&[turn(0.0, 1.0), turn(5.0, 12.0)]);
+        assert_eq!(selected[0], (5.0, 12.0));
+    }
+
+    #[test]
+    fn averaged_vectors_are_unit_length() {
+        let vectors = vec![vec![1.0, 0.0], vec![0.0, 1.0]];
+        let mean = average(&vectors).expect("two vectors");
+        let norm = mean.iter().map(|value| value * value).sum::<f32>().sqrt();
+        assert!((norm - (0.5f32).sqrt()).abs() < 1e-6);
+        assert!(average(&[]).is_none());
+        assert!(average(&[vec![1.0], vec![1.0, 2.0]]).is_none());
     }
 }

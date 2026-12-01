@@ -307,14 +307,28 @@ impl Engine {
         } else {
             LoadOptions::default()
         };
-        let family = match caps.engine.as_str() {
-            "parakeet" => Family::Parakeet(
-                parakeet_rs::Model::load_with(path, load_options.parakeet()).with_context(|| unsupported_or_failed(path))?,
-            ),
-            "nemotron" => Family::Nemotron(
-                nemotron_rs::Model::load_with(path, load_options.nemotron()).with_context(|| unsupported_or_failed(path))?,
-            ),
-            other => bail!("unsupported ASR engine {other}; {CATALOG_HINT}"),
+        let strict_cpu = options.no_gpu;
+        let load = |load_options: LoadOptions| -> anyhow::Result<Family> {
+            match caps.engine.as_str() {
+                "parakeet" => parakeet_rs::Model::load_with(path, load_options.parakeet())
+                    .map(Family::Parakeet)
+                    .with_context(|| unsupported_or_failed(path)),
+                "nemotron" => nemotron_rs::Model::load_with(path, load_options.nemotron())
+                    .map(Family::Nemotron)
+                    .with_context(|| unsupported_or_failed(path)),
+                other => bail!("unsupported ASR engine {other}; {CATALOG_HINT}"),
+            }
+        };
+        // A GPU that cannot take the model must not take the request down
+        // with it: the weights fall back to the CPU, with a warning, unless
+        // the caller asked for the CPU outright.
+        let family = match load(load_options) {
+            Ok(family) => family,
+            Err(error) if strict_cpu => return Err(error),
+            Err(error) => {
+                tracing::warn!("GPU load failed, falling back to the CPU: {error:#}");
+                load(LoadOptions::cpu())?
+            }
         };
         Ok(Engine { family, vad: None, caps })
     }
@@ -508,8 +522,13 @@ impl Engine {
                 Family::Nemotron(_) => nemotron_rs::set_threads(threads),
             }
         }
-        let language = request_language(&self.caps, options);
-        let language = language.as_deref().unwrap_or("");
+        // The crates take one language per run and detect it themselves on
+        // "auto"; a single-language family always runs its own.
+        let language = match request_language(&self.caps, options) {
+            Some(language) => language,
+            None => "auto".to_owned(),
+        };
+        let language = language.as_str();
         let sentences: Vec<(String, usize, usize, usize)> = match &self.family {
             Family::Parakeet(model) => model
                 .transcribe_range(samples, language)

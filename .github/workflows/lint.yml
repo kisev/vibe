@@ -125,11 +125,11 @@ jobs:
             - name: Frontend unit tests
               run: mise exec -- task desktop:test website:test
 
-    # Windows-only link failures of the server tree cannot surface anywhere
-    # else in CI before a dev build — this job links the native-stack helper
-    # on a real Windows runner, so an unresolved import is a red Lint run,
-    # never a burned dev tag (dev.64 taught us: ggml-cpu needs advapi32).
-    helper-link-check:
+    # Windows-only link failures of the native engine cannot surface anywhere
+    # else in CI before a dev build — this job links vibe-server itself on a
+    # real Windows runner, so an unresolved import is a red Lint run, never a
+    # burned dev tag (dev.64 taught us: ggml-cpu needs advapi32).
+    server-link-check:
         timeout-minutes: 20
         runs-on: windows-latest
         env:
@@ -164,9 +164,9 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
               run: mise exec -- task ci:ggml-libs
 
-            - name: Link the native diarization helper
+            - name: Link the server
               shell: bash
-              run: cargo build --manifest-path server/Cargo.toml -p vibe-diarize-native --target x86_64-pc-windows-msvc
+              run: cargo build --manifest-path server/Cargo.toml -p vibe-server --target x86_64-pc-windows-msvc
 
     # The release channel is not a compile gate. Dev machines without the GTK
     # stack get their first desktop Rust compile HERE — on every push to main,

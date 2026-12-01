@@ -1,14 +1,12 @@
 [workspace]
-# vibe-server runs the native Rust engine: every ASR family loads through its
-# crate over the prebuilt GGML libraries, with no C++ engine in the binary.
-# Nemotron diarization and speaker embeddings are served through
-# vibe-diarize-native until they move in-process.
+# vibe-server runs the native Rust engine: every ASR family, the diarizer and
+# the speaker embedder load through their crates over the prebuilt GGML
+# libraries in one process, with no C++ engine and no sidecar.
 members = [
     "crates/nemotron-diarize-rs",
     "crates/nemotron-rs",
     "crates/parakeet-rs",
     "crates/titanet-rs",
-    "crates/vibe-diarize-native",
     "crates/vibe-server",
     "crates/vad-rs",
     "crates/ggml-rs-sys",

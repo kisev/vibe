@@ -131,9 +131,9 @@ jobs:
             - name: setup uv
               uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-            # The server is its own workspace, and the diarization helper
-            # below links its prebuilt ggml; a root-only cache would rebuild
-            # everything from scratch on every release. The key keeps the two
+            # The server is its own workspace over the prebuilt ggML; a
+            # root-only cache would rebuild everything from scratch on every
+            # release. The key keeps the two
             # macOS cells (same arm64 runner, different --target) from evicting
             # each other.
             - name: Rust cache
@@ -182,6 +182,15 @@ jobs:
                   VULKAN_VERSION: 1.4.357.0
               run: mise exec -- task ci:vulkan-sdk-windows
 
+            # The server links the prebuilt GGML; the pin is read from
+            # server/libs so a bump never rots this step.
+            - name: Fetch the prebuilt ggml libraries
+              shell: bash
+              env:
+                  TRIPLE: ${{ matrix.target_triple }}
+                  GH_TOKEN: ${{ github.token }}
+              run: mise exec -- task ci:ggml-libs
+
             # The same server steps as dev-build.yml: the sidecar is built from
             # the tagged revision in the cell that bundles it, so the release
             # never ships an app against a server from another revision.
@@ -208,23 +217,6 @@ jobs:
                   EXPECTED_VERSION: ${{ steps.version.outputs.version }}
                   GITHUB_SHA: ${{ github.sha }}
               run: mise exec -- task ci:check-server
-
-            # vibe-diarize-native statically links the prebuilt GGML the native
-            # stack is built against; vibe-server stays on transcribe.cpp's GGML.
-            # The pin is read from server/libs so a bump never rots this step.
-            - name: Fetch the prebuilt ggml libraries
-              shell: bash
-              env:
-                  TRIPLE: ${{ matrix.target_triple }}
-                  GH_TOKEN: ${{ github.token }}
-              run: mise exec -- task ci:ggml-libs
-
-            - name: Build the native diarization helper
-              shell: bash
-              env:
-                  TRIPLE: ${{ matrix.target_triple }}
-                  EXE: ${{ matrix.exe }}
-              run: mise exec -- task ci:diarize-helper
 
             # Linux takes a system ffmpeg; the other platforms bundle one as a
             # sidecar, but only where the model needs it, so this has to match

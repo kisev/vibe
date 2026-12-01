@@ -16,7 +16,7 @@ Vibe is a desktop transcription app built with Tauri (Rust plus a TypeScript/Rea
 - **Workspace**: its own Cargo workspace; the crate and binary are `vibe-server`.
 - **Purpose**: one local process for audio transcription, model loading, streaming, and diarization, behind an OpenAI-compatible HTTP API.
 - Every ASR family (whisper, gigaam, parakeet, nemotron, canary, qwen3, voxtral) plus Silero VAD and Sortformer diarization runs through the one ggml — exactly one `ggml_*` symbol set links into the binary.
-- **Native diarization helper**: `vibe-diarize-native` runs Nemotron-3 diarization beside the server, because the native stack's prebuilt ggml cannot share a binary with transcribe.cpp's ggml.
+- **Support models**: Nemotron-3 diarization and TitaNet speaker embeddings run inside the server process on the same prebuilt ggml as the ASR families; there is no sidecar.
 - **Build**: cmake compiles the transcribe.cpp C++ sources during `cargo build`; there are no prebuilt engine libraries. `release.yml` builds `vibe-server` in the same cell as the app and uploads it to the app's release; `server-test.yml` runs a release's binaries across platforms.
 - **Distribution**: the app release `vX.Y.Z` carries the server as assets. `task setup` downloads them when the checkout's `server/` tree is that tag's tree, and builds the server from the tree otherwise; `task server:build` stages an in-tree build directly. See [Build the server](../how-to/build-the-server.md).
 
