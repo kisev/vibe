@@ -20,7 +20,7 @@ fn crate_dir(name: &str) -> PathBuf {
 }
 
 const SHARED_MODULES: [&str; 5] = ["runtime.rs", "ops.rs", "mel.rs", "tokenizer.rs", "segment.rs"];
-const FAMILY_CRATES: [&str; 2] = ["parakeet-rs", "nemotron-rs"];
+const FAMILY_CRATES: [&str; 3] = ["parakeet-rs", "nemotron-rs", "gigaam-rs"];
 /// The support models keep their own graph, cache or speaker segmentation,
 /// but no runtime, mel frontend or weight upload.
 const SUPPORT_CRATES: [&str; 3] = ["vad-rs", "titanet-rs", "nemotron-diarize-rs"];

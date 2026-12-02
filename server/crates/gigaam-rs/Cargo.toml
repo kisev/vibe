@@ -1,0 +1,14 @@
+[package]
+name = "gigaam-rs"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Native GGML inference for GigaAM ASR"
+
+[dependencies]
+asr-core = { path = "../asr-core" }
+thiserror = "2"
+
+[lints]
+workspace = true

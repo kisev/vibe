@@ -4,6 +4,7 @@
 # libraries in one process, with no C++ engine and no sidecar.
 members = [
     "crates/asr-core",
+    "crates/gigaam-rs",
     "crates/nemotron-diarize-rs",
     "crates/nemotron-rs",
     "crates/parakeet-rs",
