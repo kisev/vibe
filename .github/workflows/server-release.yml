@@ -50,14 +50,21 @@ jobs:
             cmake_args: -DGGML_NATIVE=OFF -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_F16C=ON -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_BMI2=OFF
           - runner: ubuntu-24.04-arm
             binary: vibe-server-linux-arm64
-          # The pinned Apple-silicon image, not macos-latest: on 2026-12-01 the
-          # alias went unacquired for nine runs in a row ("capacity constraints").
-          - runner: macos-15
+          # Cross-compiled on the Intel image: GitHub allocates no hosted Apple-silicon
+          # runner to this repository (macos-latest and macos-15 both went unacquired
+          # for a day; the scheduler cancels such jobs after fifteen minutes). The cc
+          # and cmake crates pass -arch arm64 themselves, the same way dev-build.yml
+          # builds the Intel bundle on an arm64 runner. Same fix as bynk-lang/bynk#4263.
+          - runner: macos-15-intel
+            target: aarch64-apple-darwin
+            arch: arm64
             binary: vibe-server-darwin-arm64
             package_os: darwin
             package_arch: arm64
             archive: vibe-server-darwin-arm64-with-ffmpeg.tar.gz
           - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            arch: x86_64
             binary: vibe-server-darwin-amd64
             cargo_flags: --no-default-features
             package_os: darwin
@@ -73,6 +80,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: ${{ matrix.target }}
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           install: true
@@ -100,12 +109,25 @@ jobs:
           TRANSCRIBE_CMAKE_ARGS: ${{ matrix.cmake_args }}
         run: |
           export VIBE_SERVER_VERSION="${VERSION#server-}"
-          cargo build -p vibe-server --release ${{ matrix.cargo_flags }}
-          src="target/release/vibe-server"
+          cargo build -p vibe-server --release ${{ matrix.cargo_flags }} ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+          target="${{ matrix.target }}"
+          src="target/${target:+$target/}release/vibe-server"
           if [[ "${{ runner.os }}" == "Windows" ]]; then
             src="${src}.exe"
           fi
           cp "$src" "${{ matrix.binary }}"
+      # Both Apple binaries are checked: one is cross-built, and the other is
+      # only Intel for as long as the "intel" image stays Intel.
+      - name: Check the binary's architecture
+        if: matrix.arch != ''
+        shell: bash
+        run: |
+          archs="$(lipo -archs "${{ matrix.binary }}")"
+          echo "architectures: $archs"
+          # Exact match: a file name contains its architecture, so grepping the
+          # whole `file` line would pass the wrong build too.
+          test "$archs" = "${{ matrix.arch }}"
+          file -b "${{ matrix.binary }}" | grep -q 'executable ${{ matrix.arch }}'
       - name: Package release bundle with ffmpeg
         if: matrix.archive != ''
         shell: bash
