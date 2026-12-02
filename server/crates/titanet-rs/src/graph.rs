@@ -10,8 +10,9 @@ use std::ptr;
 use std::time::Instant;
 
 use crate::model::{Model, Weights};
-use crate::runtime::{read_f32, Graph, Input, Runtime, Tensor};
-use crate::{sys, Result};
+use crate::{sys, Error, Result};
+use asr_core::ops::Tensor;
+use asr_core::runtime::{read_f32, CpuRuntime, Graph, Input};
 
 const F32: sys::ggml_type = sys::ggml_type_GGML_TYPE_F32;
 
@@ -75,12 +76,12 @@ impl EmbedGraph {
         }
     }
 
-    pub fn run(&mut self, runtime: &Runtime, features: &[f32]) -> Result<Vec<f32>> {
+    pub fn run(&mut self, runtime: &CpuRuntime, features: &[f32]) -> Result<Vec<f32>> {
         // SAFETY: the input buffer holds `frames * feat_dim` values, matching
         // the input tensor the graph was built with.
         unsafe {
-            runtime.execute(&mut self.graph, &[(self.input, Input::F32(features))])?;
-            read_f32(self.output)
+            runtime.execute_with(&mut self.graph, &[(self.input, Input::F32(features))])?;
+            read_f32(self.output).map_err(Error::from)
         }
     }
 }

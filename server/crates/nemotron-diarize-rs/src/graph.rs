@@ -6,8 +6,9 @@
 use std::time::Instant;
 
 use crate::model::{HParams, LayerWeights, Model};
-use crate::runtime::{read_f32, Graph, Input, Runtime, Tensor};
-use crate::{sys, Result};
+use crate::{sys, Error, Result};
+use asr_core::ops::Tensor;
+use asr_core::runtime::{read_f32, CpuRuntime, Graph, Input};
 
 const LAYER_NORM_EPS: f32 = 1e-5;
 const F32: sys::ggml_type = sys::ggml_type_GGML_TYPE_F32;
@@ -18,7 +19,7 @@ const EMBED_BLOCK: usize = 4096;
 /// Stacks `subsampling_factor` mel frames and projects them: `[frames, mels]` -> `[enc_frames, hidden]`.
 ///
 /// The time-major mel buffer, zero-padded to a multiple of the factor, already is the stacked input.
-pub(crate) fn embed(model: &Model, runtime: &Runtime, mel: &[f32], num_mel_frames: usize) -> Result<Vec<f32>> {
+pub(crate) fn embed(model: &Model, runtime: &CpuRuntime, mel: &[f32], num_mel_frames: usize) -> Result<Vec<f32>> {
     let h = &model.hparams;
     let started = Instant::now();
     let stacked_width = h.num_mels * h.subsampling_factor;
@@ -37,7 +38,7 @@ pub(crate) fn embed(model: &Model, runtime: &Runtime, mel: &[f32], num_mel_frame
             let output = sys::ggml_mul_mat(graph.ctx, model.weights.embed, input);
             graph.output(output);
             let block = &stacked[start * stacked_width..(start + frames) * stacked_width];
-            runtime.execute(&mut graph, &[(input, Input::F32(block))])?;
+            runtime.execute_with(&mut graph, &[(input, Input::F32(block))])?;
             embeds.extend_from_slice(&read_f32(output)?);
         }
     }
@@ -119,7 +120,7 @@ impl StepGraph {
 
     /// Runs the step. `embeds` is `[frames, hidden]`, `valid` the key-padding mask.
     /// Returns logits `[frames * subsampling_factor, num_speakers]`.
-    pub fn run(&mut self, runtime: &Runtime, embeds: &[f32], valid: &[bool]) -> Result<Vec<f32>> {
+    pub fn run(&mut self, runtime: &CpuRuntime, embeds: &[f32], valid: &[bool]) -> Result<Vec<f32>> {
         let n = self.frames;
         if !matches!(&self.cached_mask, Some(cache) if cache.valid.as_slice() == valid) {
             let key_bias = valid
@@ -142,7 +143,7 @@ impl StepGraph {
         // SAFETY: every tensor was created in `self.graph` and is live; all
         // input slices outlive the synchronous `execute` call.
         unsafe {
-            runtime.execute(
+            runtime.execute_with(
                 &mut self.graph,
                 &[
                     (self.input, Input::F32(embeds)),
@@ -150,7 +151,7 @@ impl StepGraph {
                     (self.mask, Input::F32(mask)),
                 ],
             )?;
-            read_f32(self.logits)
+            read_f32(self.logits).map_err(Error::from)
         }
     }
 }

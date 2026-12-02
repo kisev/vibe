@@ -9,20 +9,18 @@
 //! Set `RUST_LOG=titanet_rs=debug` (or `trace`) to see per-stage timings.
 
 mod graph;
-mod mel;
 mod model;
-mod runtime;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-pub use ggml_rs_sys as sys;
+pub use asr_core::sys;
 pub use model::{BlockHParams, HParams};
 
+use asr_core::runtime::CpuRuntime;
+use asr_core::{MelConfig, MelFrontend, Style};
 use graph::EmbedGraph;
-use mel::{MelConfig, MelFrontend};
 use model::Model;
-use runtime::Runtime;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -48,12 +46,26 @@ pub enum Error {
     Audio { path: PathBuf, message: String },
 }
 
+impl From<asr_core::Error> for Error {
+    fn from(error: asr_core::Error) -> Self {
+        match error {
+            asr_core::Error::InvalidPath => Self::InvalidPath,
+            asr_core::Error::Load(path) => Self::Load(path),
+            asr_core::Error::MissingMetadata(key) => Self::MissingMetadata(key.to_owned()),
+            asr_core::Error::InvalidMetadata { key, message } => Self::InvalidMetadata { key, message },
+            asr_core::Error::MissingTensor(name) => Self::MissingTensor(name),
+            asr_core::Error::Ggml(reason) => Self::Ggml(reason),
+            other => Self::Load(other.to_string()),
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub struct Embedder {
     // Field order is drop order: the graph, then the runtime, then the weights it references.
     graph: Option<EmbedGraph>,
-    runtime: Runtime,
+    runtime: CpuRuntime,
     mel: MelFrontend,
     model: Model,
 }
@@ -62,19 +74,24 @@ impl Embedder {
     /// Loads a GGUF exported by `scripts/export.py`.
     pub fn new(model_path: impl AsRef<Path>) -> Result<Self> {
         let model = Model::load(model_path.as_ref())?;
-        let runtime = Runtime::new(model.device_backend())?;
+        let runtime = asr_core::runtime::accelerated_runtime(model.device_backend())?;
         let h = &model.hparams;
+        // kaldi-native-fbank in sherpa-onnx's configuration for NeMo speaker
+        // models: the shared mel frontend in its kaldi style.
         let mel = MelFrontend::new(MelConfig {
             sample_rate: h.sample_rate,
             num_mels: h.feat_dim,
             n_fft: h.n_fft,
             win_length: h.frame_length,
             hop_length: h.frame_shift,
-            preemphasis: h.preemphasis,
-            mel_low_freq: h.mel_low_freq,
-            mel_high_freq: h.mel_high_freq,
-            log_eps: h.log_eps as f64,
-        });
+            pre_emphasis: h.preemphasis,
+            f_min: h.mel_low_freq,
+            f_max: h.mel_high_freq,
+            style: Style::Kaldi,
+            log_floor: h.log_eps as f64,
+            family: "titanet",
+            ..MelConfig::default()
+        })?;
         tracing::info!(backend = runtime.name(), "embedder ready");
         Ok(Self {
             graph: None,
@@ -104,8 +121,10 @@ impl Embedder {
 
     /// Embeds mono samples at the model's sample rate.
     pub fn embed_samples(&mut self, samples: &[f32]) -> Result<Vec<f32>> {
-        let features = self.mel.compute(samples);
-        self.embed_features(&features.data, features.num_frames)
+        let features = self.mel.compute(samples)?;
+        // The graph reads the features time-major.
+        let mel = features.time_major();
+        self.embed_features(&mel, features.num_frames)
     }
 
     /// Embeds time-major `[num_frames, feat_dim]` features already normalized by

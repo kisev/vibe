@@ -9,23 +9,21 @@
 
 mod cache;
 mod graph;
-mod mel;
 mod model;
-mod runtime;
 mod segment;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-pub use ggml_rs_sys as sys;
+pub use asr_core::sys;
 pub use model::HParams;
 pub use segment::Segment;
 
+use asr_core::runtime::CpuRuntime;
+use asr_core::{MelConfig, MelFrontend, Style};
 use cache::SpeakerCache;
 use graph::StepGraph;
-use mel::{MelConfig, MelFrontend};
 use model::Model;
-use runtime::Runtime;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -47,6 +45,20 @@ pub enum Error {
     Audio { path: PathBuf, message: String },
 }
 
+impl From<asr_core::Error> for Error {
+    fn from(error: asr_core::Error) -> Self {
+        match error {
+            asr_core::Error::InvalidPath => Self::InvalidPath,
+            asr_core::Error::Load(path) => Self::Load(path),
+            asr_core::Error::MissingMetadata(key) => Self::MissingMetadata(key),
+            asr_core::Error::InvalidMetadata { key, message } => Self::InvalidMetadata { key, message },
+            asr_core::Error::MissingTensor(name) => Self::MissingTensor(name),
+            asr_core::Error::Ggml(reason) => Self::Ggml(reason),
+            other => Self::Load(other.to_string()),
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Per-frame speaker activity, one frame per `frame_seconds` (10 ms).
@@ -64,7 +76,7 @@ pub struct Probabilities {
 pub struct Diarizer {
     // Field order is drop order: graphs, then the runtime, then the weights they reference.
     step: Option<StepGraph>,
-    runtime: Runtime,
+    runtime: CpuRuntime,
     mel: MelFrontend,
     model: Model,
     threshold: f32,
@@ -79,16 +91,21 @@ impl Diarizer {
     /// Loads a GGUF exported by `scripts/export.py`.
     pub fn new(model_path: impl AsRef<Path>) -> Result<Self> {
         let model = Model::load(model_path.as_ref())?;
-        let runtime = Runtime::new(model.device_backend())?;
+        let runtime = asr_core::runtime::accelerated_runtime(model.device_backend())?;
         let h = &model.hparams;
+        // `NemotronAsrStreamingFeatureExtractor` in its offline form: the shared
+        // mel frontend, with the frame past the valid ones left zero.
         let mel = MelFrontend::new(MelConfig {
             sample_rate: h.sample_rate,
             num_mels: h.num_mels,
             n_fft: h.n_fft,
             win_length: h.win_length,
             hop_length: h.hop_length,
-            preemphasis: h.preemphasis,
-        });
+            pre_emphasis: h.preemphasis,
+            style: Style::NemotronOffline,
+            family: "nemotron_diarize",
+            ..MelConfig::default()
+        })?;
         tracing::info!(backend = runtime.name(), "diarizer ready");
         Ok(Self {
             step: None,
@@ -147,7 +164,9 @@ impl Diarizer {
         let started = Instant::now();
         let frame_seconds = h.hop_length as f64 / h.sample_rate as f64;
 
-        let features = self.mel.compute(samples);
+        let features = self.mel.compute(samples)?;
+        // The graph reads the features time-major.
+        let mel = features.time_major();
         let mel_ms = started.elapsed().as_secs_f64() * 1e3;
         if features.num_valid == 0 {
             tracing::warn!(samples = samples.len(), "audio shorter than one frame");
@@ -161,7 +180,7 @@ impl Diarizer {
         }
 
         let embed_started = Instant::now();
-        let embeds = graph::embed(&self.model, &self.runtime, &features.data, features.num_frames)?;
+        let embeds = graph::embed(&self.model, &self.runtime, &mel, features.num_frames)?;
         let embed_ms = embed_started.elapsed().as_secs_f64() * 1e3;
         let num_embeds = embeds.len() / h.hidden_size;
         // An encoder frame is valid when its first mel frame is.

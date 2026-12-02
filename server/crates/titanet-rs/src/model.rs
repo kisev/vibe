@@ -1,12 +1,14 @@
 //! GGUF loading: hyperparameters, weights (uploaded to a GPU backend when there is one), tensor catalog.
 
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::path::Path;
 use std::ptr;
 use std::time::Instant;
 
-use crate::runtime::{backend_name, load_backends_once, Tensor};
 use crate::{sys, Error, Result};
+use asr_core::gguf::{expect_shape, string};
+use asr_core::ops::Tensor;
+use asr_core::runtime::backend_name;
 
 pub const ARCHITECTURE: &str = "titanet";
 
@@ -83,7 +85,7 @@ pub(crate) struct Weights {
 pub(crate) struct Model {
     gguf: *mut sys::gguf_context,
     host: *mut sys::ggml_context,
-    device: Option<DeviceWeights>,
+    device: Option<asr_core::devices::DeviceWeights>,
     pub hparams: HParams,
     pub weights: Weights,
 }
@@ -92,12 +94,6 @@ pub(crate) struct Model {
 // under concurrent access. `Embedder` exposes only `&mut self` methods, so the
 // model can move between threads but is never used from two threads at once.
 unsafe impl Send for Model {}
-
-struct DeviceWeights {
-    ctx: *mut sys::ggml_context,
-    buffer: sys::ggml_backend_buffer_t,
-    backend: sys::ggml_backend_t,
-}
 
 impl Model {
     pub fn load(path: &Path) -> Result<Self> {
@@ -144,12 +140,18 @@ impl Model {
                 return Err(Error::UnsupportedArchitecture(architecture));
             }
             model.hparams = read_hparams(gguf)?;
-            model.device = DeviceWeights::upload(&model_tensors(gguf, host))?;
+            // Exactly the GGUF's tensors: the file-loaded context also holds a data blob.
+            let tensors = asr_core::gguf::tensor_list(gguf, host);
+            model.device = asr_core::devices::DeviceWeights::upload(
+                &tensors,
+                asr_core::devices::LoadOptions::default(),
+                Some("TITANET_CPU"),
+            )?;
             model.weights = model.resolve_weights()?;
         }
 
         // SAFETY: `host` is alive and its tensors are not mutated by this read.
-        let (tensors, bytes) = unsafe { tensor_stats(&model_tensors(gguf, host)) };
+        let (tensors, bytes) = unsafe { tensor_stats(&asr_core::gguf::tensor_list(gguf, host)) };
         tracing::info!(
             tensors,
             mb = bytes as f64 / 1e6,
@@ -257,71 +259,6 @@ impl Drop for Model {
     }
 }
 
-impl DeviceWeights {
-    /// Copies every host tensor to a GPU backend. `None` runs on the CPU against the mapped host data.
-    unsafe fn upload(source: &[Tensor]) -> Result<Option<Self>> {
-        if std::env::var_os("TITANET_CPU").is_some() {
-            tracing::info!("TITANET_CPU set, keeping weights on the CPU");
-            return Ok(None);
-        }
-        load_backends_once();
-        let backend = sys::ggml_backend_init_by_type(sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU, ptr::null());
-        if backend.is_null() {
-            tracing::info!("no GPU backend, running on the CPU");
-            return Ok(None);
-        }
-        let started = Instant::now();
-        let ctx = sys::ggml_init(sys::ggml_init_params {
-            mem_size: sys::ggml_tensor_overhead() * (source.len() + 8),
-            mem_buffer: ptr::null_mut(),
-            no_alloc: true,
-        });
-        if ctx.is_null() {
-            sys::ggml_backend_free(backend);
-            return Err(Error::Ggml("device weight context"));
-        }
-        for &tensor in source {
-            let copy = sys::ggml_dup_tensor(ctx, tensor);
-            sys::ggml_set_name(copy, sys::ggml_get_name(tensor));
-        }
-        let buffer = sys::ggml_backend_alloc_ctx_tensors(ctx, backend);
-        if buffer.is_null() {
-            sys::ggml_free(ctx);
-            sys::ggml_backend_free(backend);
-            return Err(Error::Ggml("device weight buffer"));
-        }
-        for &src in source {
-            let dst = sys::ggml_get_tensor(ctx, sys::ggml_get_name(src));
-            if dst.is_null() {
-                sys::ggml_backend_buffer_free(buffer);
-                sys::ggml_free(ctx);
-                sys::ggml_backend_free(backend);
-                return Err(Error::Ggml("device weight tensor"));
-            }
-            sys::ggml_backend_tensor_set(dst, (*src).data, 0, sys::ggml_nbytes(src));
-        }
-        tracing::info!(
-            backend = backend_name(backend),
-            mb = sys::ggml_backend_buffer_get_size(buffer) as f64 / 1e6,
-            ms = started.elapsed().as_secs_f64() * 1e3,
-            "weights uploaded"
-        );
-        Ok(Some(Self { ctx, buffer, backend }))
-    }
-}
-
-impl Drop for DeviceWeights {
-    fn drop(&mut self) {
-        // SAFETY: all three handles were created together in `upload` and are
-        // freed once, the buffer before the context it was allocated from.
-        unsafe {
-            sys::ggml_backend_buffer_free(self.buffer);
-            sys::ggml_free(self.ctx);
-            sys::ggml_backend_free(self.backend);
-        }
-    }
-}
-
 impl Weights {
     fn empty() -> Self {
         let null = ptr::null_mut();
@@ -339,29 +276,6 @@ impl Weights {
             emb_bias: null,
         }
     }
-}
-
-/// The GGUF's tensors. Iterating the host context instead would also yield the
-/// data blob `gguf_init_from_file` adds when it loads data, duplicating every weight.
-unsafe fn model_tensors(gguf: *const sys::gguf_context, host: *mut sys::ggml_context) -> Vec<Tensor> {
-    (0..sys::gguf_get_n_tensors(gguf))
-        .map(|id| sys::ggml_get_tensor(host, sys::gguf_get_tensor_name(gguf, id)))
-        .filter(|tensor| !tensor.is_null())
-        .collect()
-}
-
-/// Checks the leading `ne` dimensions against what the compute graph expects.
-/// A mismatch would otherwise reach `ggml_mul_mat`, which aborts the process.
-unsafe fn expect_shape(tensor: Tensor, expected: &[i64], name: &str) -> Result<()> {
-    let ne = (*tensor).ne;
-    let actual = &ne[..expected.len()];
-    if actual != expected {
-        return Err(Error::InvalidMetadata {
-            key: "tensor shape",
-            message: format!("{name}: shape {actual:?}, expected {expected:?} (re-export with scripts/export.py)"),
-        });
-    }
-    Ok(())
 }
 
 unsafe fn tensor_stats(tensors: &[Tensor]) -> (usize, usize) {
@@ -387,8 +301,16 @@ fn placeholder_hparams() -> HParams {
 }
 
 unsafe fn read_hparams(ctx: *const sys::gguf_context) -> Result<HParams> {
-    let u = |key: &str| u32_value(ctx, key).map(|v| v as usize);
-    let f = |key: &str| f32_value(ctx, key);
+    // Block keys carry a block index, so they are built at run time; the core's
+    // readers take static keys, and these resolve the dynamic ones beside them.
+    let u = |key: &str| -> Result<usize> {
+        let id = asr_core::gguf::optional_key(ctx, key).ok_or_else(|| Error::MissingMetadata(key.to_owned()))?;
+        Ok(sys::gguf_get_val_u32(ctx, id) as usize)
+    };
+    let f = |key: &str| -> Result<f32> {
+        let id = asr_core::gguf::optional_key(ctx, key).ok_or_else(|| Error::MissingMetadata(key.to_owned()))?;
+        Ok(sys::gguf_get_val_f32(ctx, id))
+    };
     let count = u("titanet.blocks")?;
     let mut blocks = Vec::with_capacity(count.min(MAX_BLOCKS));
     for index in 0..count {
@@ -500,31 +422,6 @@ fn validate_hparams(h: &HParams) -> Result<()> {
         channels = block.out_channels;
     }
     Ok(())
-}
-
-unsafe fn key(ctx: *const sys::gguf_context, name: &str) -> Result<i64> {
-    let c_name = CString::new(name).map_err(|_| Error::MissingMetadata(name.to_owned()))?;
-    let id = sys::gguf_find_key(ctx, c_name.as_ptr());
-    (id >= 0).then_some(id).ok_or_else(|| Error::MissingMetadata(name.to_owned()))
-}
-
-unsafe fn string(ctx: *const sys::gguf_context, name: &str) -> Result<String> {
-    let value = sys::gguf_get_val_str(ctx, key(ctx, name)?);
-    if value.is_null() {
-        return Err(Error::InvalidMetadata {
-            key: "general.architecture",
-            message: "null string".into(),
-        });
-    }
-    Ok(CStr::from_ptr(value).to_string_lossy().into_owned())
-}
-
-unsafe fn u32_value(ctx: *const sys::gguf_context, name: &str) -> Result<u32> {
-    Ok(sys::gguf_get_val_u32(ctx, key(ctx, name)?))
-}
-
-unsafe fn f32_value(ctx: *const sys::gguf_context, name: &str) -> Result<f32> {
-    Ok(sys::gguf_get_val_f32(ctx, key(ctx, name)?))
 }
 
 #[cfg(test)]

@@ -11,10 +11,8 @@ name = "titanet_rs"
 path = "src/lib.rs"
 
 [dependencies]
-ggml-rs-sys = { path = "../ggml-rs-sys" }
+asr-core = { path = "../asr-core" }
 hound = "3.5"
-rayon = "1.12"
-rustfft = "6.4"
 thiserror = "2"
 tracing = "0.1"
 

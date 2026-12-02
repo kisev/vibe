@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use ggml_rs_sys as sys;
+use asr_core::sys;
 
 pub(crate) type Tensor = *mut sys::ggml_tensor;
 

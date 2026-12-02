@@ -17,9 +17,9 @@ pub mod tokenizer;
 
 pub use decoder::{Predictor, PredictorModel};
 pub use error::{Error, Result};
-pub use mel::{MelConfig, MelFeatures, MelFrontend};
+pub use mel::{MelConfig, MelFeatures, MelFrontend, Style};
 pub use ops::ConvStyle;
-pub use runtime::{accelerated_runtime, CpuRuntime, Graph};
+pub use runtime::{accelerated_runtime, CpuRuntime, Graph, Input};
 pub use segment::{Sentence, Token, Transcription, FRAME_SAMPLES};
 pub use tokenizer::Tokenizer;
 

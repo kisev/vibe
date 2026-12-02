@@ -1144,10 +1144,8 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 name = "nemotron-diarize-rs"
 version = "0.1.0"
 dependencies = [
- "ggml-rs-sys",
+ "asr-core",
  "hound",
- "rayon",
- "rustfft",
  "thiserror",
  "tracing",
  "tracing-subscriber",
@@ -2029,10 +2027,8 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 name = "titanet-rs"
 version = "0.1.0"
 dependencies = [
- "ggml-rs-sys",
+ "asr-core",
  "hound",
- "rayon",
- "rustfft",
  "serde",
  "serde_json",
  "thiserror",
@@ -2350,7 +2346,7 @@ dependencies = [
 name = "vad-rs"
 version = "0.1.0"
 dependencies = [
- "ggml-rs-sys",
+ "asr-core",
  "hound",
  "thiserror",
 ]

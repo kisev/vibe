@@ -1,18 +1,39 @@
-//! The GGML runtime every ASR family computes on: one CPU backend per
-//! process, optional GPU backends from the registry, and the graph
-//! allocator a family's encoder and decoder run through.
+//! The GGML runtime every model computes on: one CPU backend per process,
+//! optional GPU backends from the registry, and the graph allocator a
+//! family's encoder and decoder run through. The ASR families and the
+//! support models (the VAD, the diarizer, the speaker embedder) all compute
+//! here, so no crate keeps a private copy of this layer.
 
+use std::ffi::CStr;
 use std::ptr;
 use std::sync::Once;
 
 use crate::devices::{self, LoadOptions};
 use crate::{sys, Error, Result};
 
+/// What an input tensor receives for one execution.
+#[derive(Clone, Copy)]
+pub enum Input<'a> {
+    F32(&'a [f32]),
+    I32(&'a [i32]),
+}
+
+impl Input<'_> {
+    fn bytes(&self) -> (*const std::ffi::c_void, usize) {
+        match self {
+            Input::F32(values) => (values.as_ptr().cast(), std::mem::size_of_val(*values)),
+            Input::I32(values) => (values.as_ptr().cast(), std::mem::size_of_val(*values)),
+        }
+    }
+}
+
 /// A CPU or GPU backend a graph executes on, with the scheduler a split
 /// graph needs when its nodes live on more than one backend.
 pub struct CpuRuntime {
     backend: sys::ggml_backend_t,
     owned: bool,
+    /// The backend's name as the registry spells it, for logs and device reports.
+    name: String,
     scheduler: sys::ggml_backend_sched_t,
     scheduler_cpu: sys::ggml_backend_t,
 }
@@ -29,13 +50,28 @@ impl CpuRuntime {
         if backend.is_null() {
             Err(Error::Ggml("cpu backend init"))
         } else {
+            // SAFETY: the live backend created above owns its name.
+            let name = unsafe { backend_name(backend) };
+            tracing::debug!(threads, backend = %name, "cpu backend");
             Ok(Self {
                 backend,
                 owned: true,
+                name,
                 scheduler: ptr::null_mut(),
                 scheduler_cpu: ptr::null_mut(),
             })
         }
+    }
+
+    /// The backend's name (`CPU`, `CUDA0`, `Vulkan0`, …).
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The raw backend handle, for a model that drives the backend directly
+    /// for state a graph cannot own (the VAD's recurrent state).
+    pub fn backend(&self) -> sys::ggml_backend_t {
+        self.backend
     }
 
     /// Allocates the graph on first use, uploads `inputs` and computes it.
@@ -45,13 +81,37 @@ impl CpuRuntime {
     /// `graph` must be a live graph whose input tensors accept the slices
     /// handed in, and the runtime must not be shared across threads.
     pub unsafe fn execute(&self, graph: &mut Graph, inputs: &[(*mut sys::ggml_tensor, &[f32])]) -> Result<()> {
-        for &(tensor, _) in inputs {
+        let inputs: Vec<(*mut sys::ggml_tensor, Input<'_>)> =
+            inputs.iter().map(|&(tensor, values)| (tensor, Input::F32(values))).collect();
+        self.execute_with(graph, &inputs)
+    }
+
+    /// [`CpuRuntime::execute`] for inputs of other element types, such as
+    /// the diarizer's I32 position ids.
+    ///
+    /// # Safety
+    ///
+    /// Same as [`CpuRuntime::execute`].
+    pub unsafe fn execute_with(&self, graph: &mut Graph, inputs: &[(*mut sys::ggml_tensor, Input<'_>)]) -> Result<()> {
+        for &(tensor, input) in inputs {
+            // `tensor_set` copies `size` bytes unconditionally; a mismatch
+            // would write past the tensor's buffer across the FFI boundary.
+            if input.bytes().1 != sys::ggml_nbytes(tensor) {
+                return Err(Error::Ggml("input tensor size mismatch"));
+            }
             sys::ggml_set_input(tensor);
         }
         if self.scheduler.is_null() {
             if graph.allocator.is_null() {
                 graph.allocator = sys::ggml_gallocr_new(sys::ggml_backend_get_default_buffer_type(self.backend));
                 if graph.allocator.is_null() || !sys::ggml_gallocr_alloc_graph(graph.allocator, graph.graph) {
+                    // A failed allocation must not leave the half-built
+                    // allocator behind: the next execution would skip this
+                    // block and upload into tensors that have no buffer.
+                    if !graph.allocator.is_null() {
+                        sys::ggml_gallocr_free(graph.allocator);
+                        graph.allocator = ptr::null_mut();
+                    }
                     return Err(Error::Ggml("ggml_gallocr_alloc_graph"));
                 }
             }
@@ -71,8 +131,9 @@ impl CpuRuntime {
             }
             graph.scheduled = true;
         }
-        for &(tensor, values) in inputs {
-            sys::ggml_backend_tensor_set(tensor, values.as_ptr().cast(), 0, std::mem::size_of_val(values));
+        for &(tensor, input) in inputs {
+            let (data, size) = input.bytes();
+            sys::ggml_backend_tensor_set(tensor, data, 0, size);
         }
         let status = if self.scheduler.is_null() {
             sys::ggml_backend_graph_compute(self.backend, graph.graph)
@@ -91,13 +152,47 @@ impl CpuRuntime {
 /// CPU backend with the configured thread count.
 pub fn accelerated_runtime(backend: Option<sys::ggml_backend_t>) -> Result<CpuRuntime> {
     match backend {
-        Some(backend) => Ok(CpuRuntime {
-            backend,
-            owned: false,
-            scheduler: ptr::null_mut(),
-            scheduler_cpu: ptr::null_mut(),
-        }),
+        Some(backend) => {
+            // SAFETY: the caller's live backend owns its name.
+            let name = unsafe { backend_name(backend) };
+            Ok(CpuRuntime {
+                backend,
+                owned: false,
+                name,
+                scheduler: ptr::null_mut(),
+                scheduler_cpu: ptr::null_mut(),
+            })
+        }
         None => CpuRuntime::with_threads(default_threads()),
+    }
+}
+
+/// Reads an F32 output tensor back to the host.
+///
+/// # Safety
+///
+/// `tensor` must be a live F32 tensor that was computed.
+pub unsafe fn read_f32(tensor: *mut sys::ggml_tensor) -> Result<Vec<f32>> {
+    if (*tensor).type_ != sys::ggml_type_GGML_TYPE_F32 {
+        return Err(Error::Ggml("output tensor is not F32"));
+    }
+    let count = sys::ggml_nelements(tensor) as usize;
+    let mut data = vec![0.0f32; count];
+    sys::ggml_backend_tensor_get(tensor, data.as_mut_ptr().cast(), 0, count * std::mem::size_of::<f32>());
+    Ok(data)
+}
+
+/// A backend's name as the registry spells it; `unknown` for a backend without one.
+///
+/// # Safety
+///
+/// `backend` must be a live backend.
+pub unsafe fn backend_name(backend: sys::ggml_backend_t) -> String {
+    let name = sys::ggml_backend_name(backend);
+    if name.is_null() {
+        "unknown".into()
+    } else {
+        CStr::from_ptr(name).to_string_lossy().into_owned()
     }
 }
 
@@ -303,5 +398,63 @@ mod tests {
             sys::ggml_backend_tensor_get(out, result.as_mut_ptr().cast(), 0, 16);
             assert_eq!(result, [11.0, 22.0, 33.0, 44.0]);
         }
+    }
+
+    #[test]
+    fn refuses_an_input_whose_size_does_not_match_its_tensor() {
+        // `tensor_set` copies blindly; the check is what keeps a short slice from writing past the buffer.
+        // SAFETY: the test builds its own runtime and graph and frees them through their owners.
+        unsafe {
+            let runtime = CpuRuntime::new().unwrap();
+            let mut graph = Graph::new().unwrap();
+            let a = sys::ggml_new_tensor_1d(graph.ctx, sys::ggml_type_GGML_TYPE_F32, 4);
+            let out = sys::ggml_add(graph.ctx, a, a);
+            graph.output(out);
+
+            let error = runtime.execute(&mut graph, &[(a, &[1.0, 2.0, 3.0])]).unwrap_err();
+            assert!(error.to_string().contains("input tensor size mismatch"), "{error}");
+
+            // The refused upload left the graph untouched, so it still computes.
+            runtime.execute(&mut graph, &[(a, &[1.0, 2.0, 3.0, 4.0])]).unwrap();
+            let mut result = [0.0f32; 4];
+            sys::ggml_backend_tensor_get(out, result.as_mut_ptr().cast(), 0, 16);
+            assert_eq!(result, [2.0, 4.0, 6.0, 8.0]);
+        }
+    }
+
+    #[test]
+    fn uploads_i32_inputs() {
+        // The diarizer gathers position embeddings by I32 ids beside F32 inputs.
+        // SAFETY: the test builds its own runtime and graph and frees them through their owners.
+        unsafe {
+            let runtime = CpuRuntime::new().unwrap();
+            let mut graph = Graph::new().unwrap();
+            // A 3-row table and the ids picking its third and first rows.
+            let table = sys::ggml_new_tensor_2d(graph.ctx, sys::ggml_type_GGML_TYPE_F32, 2, 3);
+            let ids = sys::ggml_new_tensor_1d(graph.ctx, sys::ggml_type_GGML_TYPE_I32, 2);
+            let out = sys::ggml_get_rows(graph.ctx, table, ids);
+            graph.output(out);
+            runtime
+                .execute_with(
+                    &mut graph,
+                    &[
+                        (table, Input::F32(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])),
+                        (ids, Input::I32(&[2, 0])),
+                    ],
+                )
+                .unwrap();
+
+            assert_eq!(read_f32(out).unwrap(), [5.0, 6.0, 1.0, 2.0]);
+            // An I32 tensor is not read as F32.
+            assert!(read_f32(ids).is_err());
+        }
+    }
+
+    #[test]
+    fn names_its_backend() {
+        // A fresh CPU backend reports the registry's spelling, as the device reports show it.
+        let runtime = CpuRuntime::new().unwrap();
+        assert!(!runtime.name().is_empty());
+        assert!(!runtime.backend().is_null());
     }
 }
