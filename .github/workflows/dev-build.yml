@@ -75,11 +75,11 @@ jobs:
                     - runner: macos-latest
                       triple: aarch64-apple-darwin
                       exe: ""
-                      ffmpeg: https://www.osxexperts.net/ffmpeg902arm.zip
+                      ffmpeg: https://github.com/kisev/vibe/releases/download/ffmpeg-macos/ffmpeg91arm.zip
                     - runner: macos-latest
                       triple: x86_64-apple-darwin
                       exe: ""
-                      ffmpeg: https://www.osxexperts.net/ffmpeg80intel.zip
+                      ffmpeg: https://github.com/kisev/vibe/releases/download/ffmpeg-macos/ffmpeg80intel.zip
                     # x86_64 distribution builds pin the portable AVX floor
                     # (SSE4.2 + AVX + F16C): the legacy baseline CPU tier, so one
                     # binary runs on every x86-64 CPU since 2011. Local builds

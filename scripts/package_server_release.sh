@@ -32,14 +32,20 @@ chmod 755 "$stage/$name"
 # osxexperts.net publishes the digest of the binary inside, not of the zip, and
 # both macOS archives below carry the binary their page lists (verified
 # 2026-11-15). Keep these in step with PINS in scripts/ci/fetch_ffmpeg.py.
+# The macOS archives are the project's own mirror (the prerelease ffmpeg-macos, so
+# the repository's Latest stays with the app). A fork with its own mirror sets
+# VIBE_FFMPEG_MIRROR to its download base, as VIBE_GGML_LIBS_REPO does for the
+# GGML bundle; the digests still gate what is accepted. osxexperts.net
+# removed the 9.0.2 Apple-silicon build and rate-limits downloads (2026-12-02).
+mirror="${VIBE_FFMPEG_MIRROR:-https://github.com/kisev/vibe/releases/download/ffmpeg-macos}"
 case "$goos/$goarch" in
 darwin/amd64)
-    url="https://www.osxexperts.net/ffmpeg80intel.zip"
+    url="$mirror/ffmpeg80intel.zip"
     sum="2d24d22db78c87f394a5822867acd5c5dc5e762cd261a44bd26923f3a5af3e07"
     ;;
 darwin/arm64)
-    url="https://www.osxexperts.net/ffmpeg902arm.zip"
-    sum="4597f0f3a397cc0027bfd03dc4dd9c3066be15943cc788370846b4305d178bcb"
+    url="$mirror/ffmpeg91arm.zip"
+    sum="2d645bb619ba294ae7a4f7a01aa251d549610bfdcd82c7ec03fc963afcb59d5a"
     ;;
 windows/amd64)
     url="https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip"

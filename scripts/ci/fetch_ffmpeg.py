@@ -28,19 +28,26 @@ import zipfile
 #   resolved to and the digest gyan.dev publishes beside it (.zip.sha256). The
 #   vendor publishes no per-file digest, so only the archive is checked.
 # * osxexperts.net publishes the SHA-256 of the binary inside each download, not
-#   of the zip. Both archives below were downloaded on 2026-11-15 and their
-#   `ffmpeg` member hashes equal the vendor's published values, so that is what
-#   is checked after extraction; the zip digest freezes the exact download.
+#   of the zip. The macOS archives are the project's own mirror of that vendor's
+#   builds (the prerelease `ffmpeg-macos`, never Latest: that badge is the app's):
+#   on 2026-12-02 the vendor had removed the
+#   9.0.2 Apple-silicon build and rate-limited downloads (HTTP 429). The Intel
+#   archive is the one downloaded on 2026-11-15; the Apple-silicon one is the
+#   vendor's 9.1 build of 2026-12-02. Each `ffmpeg` member hash equals the
+#   vendor's published value, so that is what is checked after extraction; the
+#   zip digest freezes the exact download.
+#   A fork with its own mirror changes the URL in the workflow matrix and sets
+#   FFMPEG_SHA256 for it, as for any unpinned archive.
 PINS: dict[str, tuple[str, str, str | None]] = {
-    "https://www.osxexperts.net/ffmpeg80intel.zip": (
-        "https://www.osxexperts.net/ffmpeg80intel.zip",
+    "https://github.com/kisev/vibe/releases/download/ffmpeg-macos/ffmpeg80intel.zip": (
+        "https://github.com/kisev/vibe/releases/download/ffmpeg-macos/ffmpeg80intel.zip",
         "2d24d22db78c87f394a5822867acd5c5dc5e762cd261a44bd26923f3a5af3e07",
         "df3f1e3facdc1ae0ad0bd898cdfb072fbc9641bf47b11f172844525a05db8d11",
     ),
-    "https://www.osxexperts.net/ffmpeg902arm.zip": (
-        "https://www.osxexperts.net/ffmpeg902arm.zip",
-        "4597f0f3a397cc0027bfd03dc4dd9c3066be15943cc788370846b4305d178bcb",
-        "6deb2860c3dc0c08e0f96bab119196c024103046fa3cc7ef72e3a77797d8553c",
+    "https://github.com/kisev/vibe/releases/download/ffmpeg-macos/ffmpeg91arm.zip": (
+        "https://github.com/kisev/vibe/releases/download/ffmpeg-macos/ffmpeg91arm.zip",
+        "2d645bb619ba294ae7a4f7a01aa251d549610bfdcd82c7ec03fc963afcb59d5a",
+        "f3cc9de031a39020b7285a62667b951949a0377483b7cbf708c7126234fda34f",
     ),
     "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip": (
         "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip",
