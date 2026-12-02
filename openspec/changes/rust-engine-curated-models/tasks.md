@@ -36,7 +36,8 @@
 - [ ] 4.2 Add `marblenet-rs` for `nvidia/Frame_VAD_Multilingual_MarbleNet_v2.0`, convert the model to GGUF, and verify its speech/silence decisions match the reference on the fixtures
 - [ ] 4.3 Use Nemotron-3 frame probabilities as the third VAD choice, with Nemotron-3 as the default; verify all three VAD choices produce deterministic chunk plans
 - [ ] 4.4 Add `titanet-rs` for `kisev/nvidia-titanet-large-speaker-embedding-gguf@388c45b` and verify embeddings and Russian speaker checks against the user's working setup
-- [ ] 4.5 Expose support-model selection in the engine API and catalog; verify VAD, SD and SID choices survive a restart and appear in model metadata
+- [x] 4.5 Expose support-model selection in the engine API and catalog; verify VAD, SD and SID choices survive a restart and appear in model metadata
+  - 2026-12-02: a request names its VAD by file and the host reads either kind — Silero's ggml container through `vad-rs`, a Nemotron-3-Diarization GGUF through its frame probabilities — beside the diarization and embedding files (`0b2fc83d`). `EngineCapabilities.roles` names the roles a model serves (`vad` for Silero, `vad` and `diarize` for Nemotron-3, `embedding` for TitaNet) and reaches the desktop through `ModelCapabilities.roles`. The catalog carries both VAD entries, the Nemotron SD entry and the TitaNet SID entry; `vadModelId`, `diarizationModelId` and `embeddingModelId` persist under their own config keys, and `support-model-selection.test.tsx` brings the chosen entries back after a remount. The third VAD choice arrives with MarbleNet (4.2).
 
 ## 5. GigaAM v4 batch
 
@@ -84,6 +85,7 @@
 
 - [ ] 9.1 Filter the ASR catalog to the three GigaAM entries, Parakeet Ultra and the two Nemotron models while keeping the catalog, selection, quants, providers, comparison lab and custom URLs; verify the desktop tests and that no other ASR entry is selectable
 - [ ] 9.2 Add the three VAD choices, Nemotron SD and TitaNet SID to the catalog with a support-model section on the models page, with Nemotron-3 as VAD default; verify the component tests and persisted selections
+  - 2026-12-02: the models page has the voice-activity section (`ModelsVadSection`, `models-vad.test.tsx`) beside the existing diarization and voice-profile sections; Nemotron-3 is the VAD default, the same file as the diarization model, and every request path (queue, hotkey, comparison lab, first-run install, required-VAD gate) names the selected entry's file with the diarization role's fallback rule. Open for the third VAD choice, which arrives with MarbleNet (4.2).
 - [ ] 9.3 Point the default model selection at the system locale (ru/en → GigaAM v4 RNN-T with CTC as the fast option, CIS/Caucasus → Multilingual v2, other European batch → Parakeet Ultra, European streaming → Nemotron Unified, CJK/Arabic/Turkish/Vietnamese → Nemotron 3.5) and verify first-run downloads, VAD download and model switching
 - [ ] 9.4 Update the model docs generator and translations for the curated catalog; verify `task docs:models:check`, the i18n audit and the generated pages
 - [ ] 9.5 Verify the model comparison lab and custom URL flows still work with the curated set and that an unsupported download fails with the named error

@@ -36,7 +36,7 @@ export interface DiarizationModel {
 /** Fired in this window after a diarization model lands, so every section that mirrors it revalidates. */
 const DIARIZE_MODEL_CHANGED_EVENT = 'vibe:diarize-model-changed'
 
-function announceDiarizeModelChanged() {
+export function announceDiarizeModelChanged() {
 	window.dispatchEvent(new Event(DIARIZE_MODEL_CHANGED_EVENT))
 }
 
@@ -45,7 +45,7 @@ function announceDiarizeModelChanged() {
  * transcription request resolves it. Both role sections read their selection through this, so a
  * stale or empty id marks the entry the request actually falls back to.
  */
-function useActiveEntry(
+export function useActiveEntry(
 	models: CatalogModel[],
 	id: string | null | undefined,
 	resolve: (id: string | null | undefined, models: readonly CatalogModel[]) => SelectedCatalogFile | undefined,
@@ -123,10 +123,7 @@ export function ModelsDiarizationSection() {
 
 	async function download(model: CatalogModel, file: CatalogFileEntry) {
 		try {
-			const path = await downloadModel(
-				{ url: fileUrl(model, file), size: file.size, sha256: file.sha256 },
-				{ displayName: file.filename },
-			)
+			const path = await downloadModel({ url: fileUrl(model, file), size: file.size, sha256: file.sha256 }, { displayName: file.filename })
 			if (path) {
 				toast.success(m.downloadComplete())
 				announceDiarizeModelChanged()
@@ -180,10 +177,7 @@ export function ModelsVoiceProfilesSection() {
 
 	async function download(model: CatalogModel, file: CatalogFileEntry) {
 		try {
-			const path = await downloadModel(
-				{ url: fileUrl(model, file), size: file.size, sha256: file.sha256 },
-				{ displayName: file.filename },
-			)
+			const path = await downloadModel({ url: fileUrl(model, file), size: file.size, sha256: file.sha256 }, { displayName: file.filename })
 			if (path) {
 				toast.success(m.downloadComplete())
 				await refresh()

@@ -20,13 +20,28 @@ vi.mock('~/lib/model', () => ({
 }))
 vi.mock('~/lib/vad', () => ({ ensureVadModel: vi.fn() }))
 
+/** Files the mocked downloads have landed, so a usability check answers like the disk would. */
+let landed: Set<string>
+
 beforeEach(() => {
 	for (const mock of Object.values(mocks)) mock.mockReset()
+	landed = new Set()
 	mocks.getModelsFolder.mockResolvedValue('/models')
-	mocks.downloadModel.mockResolvedValue('/models/model.gguf')
+	mocks.downloadModel.mockImplementation(async (_request, options) => {
+		const path = options?.replacePath ?? '/models/model.gguf'
+		landed.add(path)
+		return path
+	})
+	mocks.isModelFileUsable.mockImplementation(async (path: string) => landed.has(path))
 })
 
-const SELECTED = { diarizationModelId: 'nemotron-3-diarization', embeddingModelId: 'nvidia-titanet-large', diarizeEnabled: true, voiceMemoryEnabled: true }
+const SELECTED = {
+	diarizationModelId: 'nemotron-3-diarization',
+	embeddingModelId: 'nvidia-titanet-large',
+	vadModelId: 'nemotron-3-vad',
+	diarizeEnabled: true,
+	voiceMemoryEnabled: true,
+}
 
 describe('the selected support models', () => {
 	it('downloads nothing when both defaults are already on disk', async () => {
@@ -40,7 +55,6 @@ describe('the selected support models', () => {
 	})
 
 	it('downloads the default diarization and voice-profile models with the catalog integrity', async () => {
-		mocks.isModelFileUsable.mockResolvedValue(false)
 
 		await ensureSelectedSupportModels(SELECTED)
 
@@ -67,35 +81,35 @@ describe('the selected support models', () => {
 
 	it('keeps going when one selected download fails', async () => {
 		const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
-		mocks.isModelFileUsable.mockResolvedValue(false)
 		mocks.downloadModel.mockRejectedValueOnce(new Error('offline'))
 
 		await expect(ensureSelectedSupportModels(SELECTED)).resolves.toBeUndefined()
 
-		expect(mocks.downloadModel).toHaveBeenCalledTimes(2)
+		// The VAD download failed, so the diarization file (the same model) is fetched
+		// on its own turn, then the embedding: three transfers, the last one Titanet.
+		expect(mocks.downloadModel).toHaveBeenCalledTimes(3)
 		expect(mocks.downloadModel).toHaveBeenLastCalledWith(
 			expect.objectContaining({ url: expect.stringContaining('titanet-large-F16.gguf') }),
 			expect.objectContaining({ displayName: 'titanet-large-F16.gguf' }),
 		)
-		expect(errors).toHaveBeenCalledWith(expect.stringContaining('failed to download the selected diarize model'), expect.any(Error))
+		expect(errors).toHaveBeenCalledWith(expect.stringContaining('failed to download the selected vad model'), expect.any(Error))
 		errors.mockRestore()
 	})
 
 	it('downloads the selected entry, not the default one, after a switch', async () => {
-		mocks.isModelFileUsable.mockResolvedValue(false)
 
 		await ensureSelectedSupportModels({ ...SELECTED, diarizationModelId: 'diar_streaming_sortformer_4spk-v2.1' })
 
-		expect(mocks.downloadModel).toHaveBeenCalledTimes(2)
+		// The VAD (Nemotron-3) lands first, then the switched diarization entry, then Titanet.
+		expect(mocks.downloadModel).toHaveBeenCalledTimes(3)
 		expect(mocks.downloadModel).toHaveBeenNthCalledWith(
-			1,
+			2,
 			expect.objectContaining({ url: expect.stringContaining('diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf') }),
 			expect.objectContaining({ displayName: 'diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf' }),
 		)
 	})
 
 	it('skips an id the catalog does not know instead of installing an arbitrary entry', async () => {
-		mocks.isModelFileUsable.mockResolvedValue(false)
 
 		await ensureSelectedSupportModels({ ...SELECTED, embeddingModelId: 'retired-model' })
 
@@ -104,7 +118,6 @@ describe('the selected support models', () => {
 	})
 
 	it('falls back to the default diarization entry, as the request resolver does', async () => {
-		mocks.isModelFileUsable.mockResolvedValue(false)
 
 		await ensureSelectedSupportModels({ ...SELECTED, diarizationModelId: '' })
 
@@ -114,27 +127,33 @@ describe('the selected support models', () => {
 		)
 	})
 
-	it('installs nothing for a role that is switched off', async () => {
-		mocks.isModelFileUsable.mockResolvedValue(false)
-
+	it('installs the VAD alone when both speaker roles are switched off', async () => {
 		await ensureSelectedSupportModels({ ...SELECTED, diarizeEnabled: false, voiceMemoryEnabled: false })
 
-		expect(mocks.isModelFileUsable).not.toHaveBeenCalled()
-		expect(mocks.downloadModel).not.toHaveBeenCalled()
+		// Every bounded speech-to-text model needs the VAD, whatever the speaker switches say.
+		expect(mocks.downloadModel).toHaveBeenCalledTimes(1)
+		expect(mocks.downloadModel).toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringContaining('nemotron-3-diarization-Q8_0.gguf') }), expect.anything())
+	})
+
+	it('installs the VAD entry the selection names', async () => {
+		await ensureSelectedSupportModels({ ...SELECTED, vadModelId: 'vibe-silero-vad-6.2.0', diarizeEnabled: false, voiceMemoryEnabled: false })
+
+		expect(mocks.downloadModel).toHaveBeenCalledTimes(1)
+		expect(mocks.downloadModel).toHaveBeenCalledWith(
+			expect.objectContaining({ url: expect.stringContaining('ggml-silero-v6.2.0.bin') }),
+			expect.objectContaining({ displayName: 'ggml-silero-v6.2.0.bin', replacePath: '/models/ggml-silero-v6.2.0.bin' }),
+		)
 	})
 
 	it('installs only the enabled role when the other is off', async () => {
-		mocks.isModelFileUsable.mockResolvedValue(false)
-
 		await ensureSelectedSupportModels({ ...SELECTED, voiceMemoryEnabled: false })
 
+		// The VAD and the diarization model are the same file: one transfer serves both.
 		expect(mocks.downloadModel).toHaveBeenCalledTimes(1)
 		expect(mocks.downloadModel).toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringContaining('nemotron') }), expect.anything())
 	})
 
 	it('starts nothing when the setup was already cancelled', async () => {
-		mocks.isModelFileUsable.mockResolvedValue(false)
-
 		await ensureSelectedSupportModels(SELECTED, () => true)
 
 		expect(mocks.isModelFileUsable).not.toHaveBeenCalled()
@@ -143,7 +162,6 @@ describe('the selected support models', () => {
 
 	it('does not start the next transfer after a cancel during the first', async () => {
 		let cancelled = false
-		mocks.isModelFileUsable.mockResolvedValue(false)
 		mocks.downloadModel.mockImplementationOnce(async () => {
 			cancelled = true
 			return '/models/nemotron-3-diarization-Q8_0.gguf'

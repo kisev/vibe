@@ -1097,6 +1097,8 @@
   "speakerOpenList": "開啟發言者清單",
   "speakerNoSpeakers": "此轉錄中沒有已分離的發言者",
   "speakersSingleSpeaker": "這段錄音只有一把聲音",
+  "supportModels": "語音活動偵測",
+  "infoSupportModels": "在長錄音中找到語音，並為需要它的語音模型切分成片段。預設為 Nemotron-3——與說話人分離模型是同一個檔案，兩個角色只需下載一次；備選是 Silero。",
   "voiceProfiles": "聲紋",
   "voiceProfilesDescription": "本機聲紋，用於在日後的錄音中為發言者命名。它們絕不會離開此裝置。",
   "voiceProfilesNoAudioInfo": "聲紋只保留聲紋資料，不包含音訊。如要聆聽某把聲音，請開啟轉錄，然後在發言者面板按播放。",

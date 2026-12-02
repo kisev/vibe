@@ -1097,6 +1097,8 @@
   "speakerOpenList": "打开发言者列表",
   "speakerNoSpeakers": "此转录中没有已分离的发言者",
   "speakersSingleSpeaker": "这段录音只有一个声音",
+  "supportModels": "语音活动检测",
+  "infoSupportModels": "在长录音中找到语音，并为需要它的语音模型切分成片段。默认为 Nemotron-3——与说话人分离模型是同一个文件，两个角色只需下载一次；备选是 Silero。",
   "voiceProfiles": "声音档案",
   "voiceProfilesDescription": "保存在本地的声纹，用于在以后的录音中为发言者命名。它们绝不会离开这台设备。",
   "voiceProfilesNoAudioInfo": "档案只保存声纹，不保存音频。要听到某个声音，请打开转录，然后在发言者面板中按播放。",

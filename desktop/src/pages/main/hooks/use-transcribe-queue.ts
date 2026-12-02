@@ -6,7 +6,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import successSound from '~/assets/success.mp3'
 import { m } from '~/paraglide/messages.js'
-import { diarizationFileFor, embeddingFileFor } from '~/lib/catalog'
+import { diarizationFileFor, embeddingFileFor, vadFileFor } from '~/lib/catalog'
 import * as config from '~/lib/config'
 import { KEEP_AWAKE, startKeepAwake, stopKeepAwake } from '~/lib/keep-awake'
 import { validPath } from '~/lib/media'
@@ -361,13 +361,16 @@ export async function buildSharedOptions(preference: Preference) {
 		toast.warning(m.diarizationMigratedOff(), { position: 'bottom-center' })
 	}
 	const embeddingModel = await resolveEmbeddingModel(preference, modelsFolder)
+	// The selected VAD, like the diarization model: the entry's file, and nothing when it
+	// is not on disk. Stable timestamps keep the Silero container they were built around.
+	const vadModel = requiresVad ? await resolveVadModel(preference, modelsFolder) : stableTimestamps && modelsFolder ? `${modelsFolder}/${config.vadModelFilename}` : null
 	const ffmpeg = preference.ffmpegOptions
 	const wantsProcessing = Boolean(ffmpeg) && (ffmpeg.normalize_loudness || (ffmpeg.custom_command ?? '').trim().length > 0)
 	return {
 		...(wantsProcessing && ffmpeg ? { ffmpeg_options: { normalize_loudness: ffmpeg.normalize_loudness, custom_command: ffmpeg.custom_command } } : {}),
 		...(diarizeModel ? { diarize_model: diarizeModel } : {}),
 		...(embeddingModel ? { embedding_model: embeddingModel } : {}),
-		...(stableTimestamps || requiresVad ? { vad_model: `${modelsFolder}/${config.vadModelFilename}` } : {}),
+		...(vadModel ? { vad_model: vadModel } : {}),
 		...(stableTimestamps ? { stable_timestamps: true } : {}),
 		...(chunkSeconds != null ? { chunk_seconds: chunkSeconds } : {}),
 	}
@@ -385,6 +388,19 @@ async function resolveDiarizationModel(preference: Preference, modelsFolder: str
 	if (!resolved) return null
 	const path = `${modelsFolder}/${resolved.file.filename}`
 	return (await isModelFileUsable(path).catch(() => true)) ? path : null
+}
+
+/**
+ * The VAD file to send for a model that requires one: the selected entry's
+ * file when it is on disk, else nothing — the server then names the missing
+ * model instead of a request carrying an unusable path.
+ */
+async function resolveVadModel(preference: Preference, modelsFolder: string | null): Promise<string | null> {
+	if (!modelsFolder) return null
+	const resolved = vadFileFor(preference.vadModelId)
+	if (!resolved) return null
+	const path = `${modelsFolder}/${resolved.file.filename}`
+	return (await isModelFileUsable(path).catch(() => false)) ? path : null
 }
 
 /**

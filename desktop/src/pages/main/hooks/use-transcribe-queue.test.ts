@@ -94,12 +94,16 @@ function preferenceWith(
 		voiceMemoryEnabled?: boolean
 		embeddingModelId?: string
 		diarizationModelId?: string
+		vadModelId?: string
 	} = {},
 ) {
 	return {
 		modelMetadata: { format: 'gguf', capabilities },
 		diarizeEnabled: false,
 		diarizationModelId: 'nemotron-3-diarization',
+		// Silero, the VAD every test used to get by name; the default selection
+		// is Nemotron-3 and has its own test below.
+		vadModelId: 'vibe-silero-vad-6.2.0',
 		stableTimestampsEnabled: false,
 		chunkSeconds: null,
 		ffmpegOptions: { normalize_loudness: false, custom_command: null },
@@ -114,6 +118,19 @@ beforeEach(() => toastMocks.warning.mockClear())
 describe('shared transcription options', () => {
 	it('passes the required VAD model to GigaAM', async () => {
 		expect(await buildSharedOptions(preferenceWith(gigaam))).toEqual({ vad_model: '/models/ggml-silero-v6.2.0.bin' })
+	})
+
+	it('sends the default Nemotron-3 VAD, the diarization model\'s own file', async () => {
+		expect(await buildSharedOptions(preferenceWith(gigaam, { vadModelId: 'nemotron-3-vad' }))).toEqual({ vad_model: '/models/nemotron-3-diarization-Q8_0.gguf' })
+	})
+
+	it('drops the VAD when the selected entry is not on disk', async () => {
+		modelMocks.isModelFileUsable.mockImplementation(async (path: string) => !path.includes('silero'))
+		try {
+			expect(await buildSharedOptions(preferenceWith(gigaam))).toEqual({})
+		} finally {
+			modelMocks.isModelFileUsable.mockImplementation(async (_path: string) => true)
+		}
 	})
 
 	it('carries the audio-processing settings when they do something', async () => {

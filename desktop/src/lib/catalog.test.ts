@@ -14,6 +14,9 @@ import {
 	providerName,
 	providerOf,
 	sizeMb,
+	vadCatalog,
+	vadFileFor,
+	vadFilenameFor,
 	VIBE_PICK_IDS,
 	type CatalogData,
 	type CatalogModel,
@@ -31,12 +34,36 @@ describe('mergeCatalogs', () => {
 	})
 
 	it('produces unique identity keys for every file', () => {
-		const keys = CATALOG.models.flatMap((m) => Object.entries(m.files).map(([quant]) => identityKey(m, quant)))
+		// A VAD entry may name a model another entry publishes (Nemotron-3 serves as
+		// the diarizer and the VAD); every other file is published by one entry.
+		const keys = CATALOG.models.filter((m) => m.role !== 'vad').flatMap((m) => Object.entries(m.files).map(([quant]) => identityKey(m, quant)))
 		expect(new Set(keys).size).toBe(keys.length)
 	})
 
+	it("keeps a VAD entry that aliases another entry's file", () => {
+		const vad = CATALOG.models.find((m) => m.id === 'nemotron-3-vad')
+		expect(vad?.role).toBe('vad')
+		expect(vadFileFor('nemotron-3-vad')?.file.filename).toBe('nemotron-3-diarization-Q8_0.gguf')
+		expect(vadCatalog().map((m) => m.id)).toEqual(['vibe-silero-vad-6.2.0', 'nemotron-3-vad'])
+	})
+
+	it('falls back to the default VAD when the stored id names no entry', () => {
+		// The same rule the diarization role follows: a stale id names the entry a request
+		// actually sends, so the page marks that file and the gate downloads it.
+		expect(vadFileFor('retired-vad')?.file.filename).toBe('nemotron-3-diarization-Q8_0.gguf')
+		expect(vadFileFor(null)?.entry.id).toBe('nemotron-3-vad')
+		expect(vadFilenameFor('retired-vad')).toBe('nemotron-3-diarization-Q8_0.gguf')
+		expect(vadFilenameFor('vibe-silero-vad-6.2.0')).toBe('ggml-silero-v6.2.0.bin')
+	})
+
 	it('drops a vibe entry whose files the handy layer already carries', () => {
-		const twin: CatalogModel = { ...vibeTwins[0], id: 'dup', repository: handyTwins[0].repository, revision: handyTwins[0].revision, files: handyTwins[0].files }
+		const twin: CatalogModel = {
+			...vibeTwins[0],
+			id: 'dup',
+			repository: handyTwins[0].repository,
+			revision: handyTwins[0].revision,
+			files: handyTwins[0].files,
+		}
 		const handy = { schema: 2, models: [handyTwins[0]], results: {} } as unknown as CatalogData
 		const merged = mergeCatalogs(handy, { schema: 2, models: [twin] })
 		expect(merged.models.map((m) => m.id)).toEqual([handyTwins[0].id])

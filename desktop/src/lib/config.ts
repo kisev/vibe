@@ -111,6 +111,12 @@ export const legacyDiarizationFilenames = [
 ]
 export const vadModelFilename = 'ggml-silero-v6.2.0.bin'
 export const vadModelUrl = 'https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin'
+/**
+ * Catalog id of the VAD a fresh install selects: Nemotron-3 read as a voice-activity
+ * detector, the same file as the default diarization model, so the first run downloads
+ * one model for both roles.
+ */
+export const defaultVadModelId = 'nemotron-3-vad'
 
 /**
  * The yt-dlp version used when GitHub cannot be reached and nothing was ever installed.

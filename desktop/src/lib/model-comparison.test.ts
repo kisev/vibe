@@ -34,10 +34,7 @@ const stamp = '2024-05-06_07-08-09'
 const folder = `/projects/comparisons/${stamp}-clip`
 
 /** A fake world with an explicit call log, a write record, and per-model failures. */
-function fakeIo(
-	failures: { load?: string; transcribe?: string; render?: string } = {},
-	residencies: Partial<Record<string, ModelResidency | null>> = {},
-) {
+function fakeIo(failures: { load?: string; transcribe?: string; render?: string } = {}, residencies: Partial<Record<string, ModelResidency | null>> = {}) {
 	const calls: string[] = []
 	const writes: { path: string; text: string }[] = []
 	const io: ComparisonIo = {
@@ -224,17 +221,30 @@ describe('tauriComparisonIo transcribe options', () => {
 		await expect(io().loadModel('/models/beta.gguf')).resolves.toBeNull()
 	})
 
-	it('supplies the bundled VAD model to an engine that requires one', async () => {
-		invokeMock.mockImplementation(async (command: string) => {
-			if (command === 'get_model_metadata') return { capabilities: { requires_vad: true, languages: ['ru'], language_detection: false } }
-			if (command === 'get_models_folder') return 'C:/models'
-			return { segments: [] }
+	const vadRequiringEngine = async (command: string) => {
+		if (command === 'get_model_metadata') return { capabilities: { requires_vad: true, languages: ['ru'], language_detection: false } }
+		if (command === 'get_models_folder') return 'C:/models'
+		return { segments: [] }
+	}
+
+	it('supplies the selected VAD model to an engine that requires one', async () => {
+		invokeMock.mockImplementation(vadRequiringEngine)
+		const silero = tauriComparisonIo({ gpuDevice: null, noGpu: false, unloadTimeoutMinutes: 5 }, null, null, 'vibe-silero-vad-6.2.0')
+
+		await silero.transcribe('/models/gigaam.gguf', '/rec/clip.wav', 'ru')
+
+		expect(invokeMock).toHaveBeenCalledWith('transcribe', {
+			options: { path: '/rec/clip.wav', lang: 'ru', vad_model: `C:/models/${config.vadModelFilename}` },
 		})
+	})
+
+	it('supplies the default Nemotron-3 VAD when the selection names no entry', async () => {
+		invokeMock.mockImplementation(vadRequiringEngine)
 
 		await io().transcribe('/models/gigaam.gguf', '/rec/clip.wav', 'ru')
 
 		expect(invokeMock).toHaveBeenCalledWith('transcribe', {
-			options: { path: '/rec/clip.wav', lang: 'ru', vad_model: `C:/models/${config.vadModelFilename}` },
+			options: { path: '/rec/clip.wav', lang: 'ru', vad_model: 'C:/models/nemotron-3-diarization-Q8_0.gguf' },
 		})
 	})
 

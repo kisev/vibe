@@ -1016,6 +1016,8 @@
   "speakerOpenList": "Mở danh sách người nói",
   "speakerNoSpeakers": "Không có người nói nào được phân tách trong bản chép lời này",
   "speakersSingleSpeaker": "Bản ghi này chỉ có một giọng nói",
+  "supportModels": "Phát hiện hoạt động giọng nói",
+  "infoSupportModels": "Tìm giọng nói trong bản ghi dài và cắt thành các đoạn cho các mô hình giọng nói cần đến. Mặc định là Nemotron-3 — cùng tệp với mô hình tách người nói, tải một lần cho cả hai vai trò; lựa chọn thay thế là Silero.",
   "voiceProfiles": "Hồ sơ giọng nói",
   "voiceProfilesDescription": "Đặc trưng giọng nói cục bộ dùng để đặt tên người nói trong các bản ghi sau. Chúng không bao giờ rời khỏi thiết bị này.",
   "voiceProfilesNoAudioInfo": "Hồ sơ chỉ lưu đặc trưng giọng nói, không lưu âm thanh. Để nghe một giọng, hãy mở bản chép lời và nhấn Phát trong bảng người nói.",

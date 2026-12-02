@@ -55,7 +55,7 @@ export function viewModel() {
 
 	async function selectDownloadedModel(modelPath: string) {
 		const metadata = await readModelMetadata(modelPath)
-		if (!(await ensureRequiredVadModel(metadata))) return false
+		if (!(await ensureRequiredVadModel(metadata, preference.vadModelId))) return false
 		// The provider reconciles the language when the metadata changes; writing it here too would
 		// spread a stale snapshot of the options taken before the awaits over the current one.
 		preference.setModelMetadata(metadata)
@@ -127,6 +127,7 @@ export function viewModel() {
 				{
 					diarizationModelId: preference.diarizationModelId,
 					embeddingModelId: preference.embeddingModelId,
+					vadModelId: preference.vadModelId,
 					diarizeEnabled: preference.diarizeEnabled,
 					voiceMemoryEnabled: preference.voiceMemoryEnabled,
 				},

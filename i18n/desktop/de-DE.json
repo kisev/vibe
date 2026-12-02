@@ -1104,6 +1104,8 @@
   "speakerOpenList": "Sprecherliste öffnen",
   "speakerNoSpeakers": "Keine diarisierten Sprecher in diesem Transkript",
   "speakersSingleSpeaker": "Diese Aufnahme enthält nur eine Stimme",
+  "supportModels": "Sprachaktivitätserkennung",
+  "infoSupportModels": "Findet Sprache in einer langen Aufnahme und schneidet sie für die Sprachmodelle in Abschnitte, die sie brauchen. Standard ist Nemotron-3 — dieselbe Datei wie das Diarisierungsmodell, einmal für beide Rollen geladen; die Alternative ist Silero.",
   "voiceProfiles": "Stimmprofile",
   "voiceProfilesDescription": "Lokale Stimmabdrücke, mit denen Sprecher in künftigen Aufnahmen benannt werden. Sie verlassen dieses Gerät nie.",
   "voiceProfilesNoAudioInfo": "Profile speichern nur Stimmabdrücke, kein Audio. Um eine Stimme zu hören, öffnen Sie das Transkript und drücken Sie im Sprecher-Panel auf Wiedergabe.",

@@ -99,6 +99,7 @@ function makeVm(models: InstalledModel[]) {
 			noGpu: false,
 			unloadTimeoutMinutes: 5,
 			projectsPath: null,
+			vadModelId: 'vibe-silero-vad-6.2.0',
 		},
 	} as unknown as SettingsViewModel
 }
@@ -193,7 +194,7 @@ describe('models comparison section', () => {
 			{},
 			expect.any(Function),
 		)
-		expect(mocks.tauriComparisonIo).toHaveBeenCalledWith({ gpuDevice: null, noGpu: false, unloadTimeoutMinutes: 5 }, null, null)
+		expect(mocks.tauriComparisonIo).toHaveBeenCalledWith({ gpuDevice: null, noGpu: false, unloadTimeoutMinutes: 5 }, null, null, 'vibe-silero-vad-6.2.0')
 
 		expect(await screen.findByText('3s')).toBeTruthy()
 		expect(screen.getByText('Error: boom')).toBeTruthy()
@@ -224,13 +225,13 @@ describe('models comparison section', () => {
 		await user.click(screen.getByRole('button', { name: 'alpha.gguf' }))
 		await user.click(screen.getByRole('button', { name: 'beta.gguf' }))
 		await user.click(screen.getByRole('button', { name: m.compareRun() }))
-		expect(mocks.tauriComparisonIo).toHaveBeenCalledWith(expect.anything(), null, `C:/models/${config.diarizeModelFilename}`)
+		expect(mocks.tauriComparisonIo).toHaveBeenCalledWith(expect.anything(), null, `C:/models/${config.diarizeModelFilename}`, 'vibe-silero-vad-6.2.0')
 
 		// Off is a real choice: the next run asks for plain transcripts and drops the
 		// stale side-by-side results of the run that used separation.
 		await user.click(toggle)
 		await user.click(screen.getByRole('button', { name: m.compareRun() }))
-		expect(mocks.tauriComparisonIo).toHaveBeenLastCalledWith(expect.anything(), null, null)
+		expect(mocks.tauriComparisonIo).toHaveBeenLastCalledWith(expect.anything(), null, null, 'vibe-silero-vad-6.2.0')
 	})
 
 	it('opens the full results view with a baseline and diff switch after a run', async () => {

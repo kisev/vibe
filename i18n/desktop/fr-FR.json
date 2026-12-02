@@ -1117,6 +1117,8 @@
   "speakerOpenList": "Ouvrir la liste des locuteurs",
   "speakerNoSpeakers": "Aucun locuteur diarisé dans cette transcription",
   "speakersSingleSpeaker": "Cet enregistrement ne contient qu'une seule voix",
+  "supportModels": "Détection de l'activité vocale",
+  "infoSupportModels": "Repère la parole dans un long enregistrement et la découpe pour les modèles de voix qui en ont besoin. Nemotron-3 est le choix par défaut — le même fichier que le modèle de diarisation, téléchargé une fois pour les deux rôles ; Silero est l'alternative.",
   "voiceProfiles": "Profils vocaux",
   "voiceProfilesDescription": "Empreintes vocales locales utilisées pour nommer les locuteurs des futurs enregistrements. Elles ne quittent jamais cet appareil.",
   "voiceProfilesNoAudioInfo": "Les profils ne conservent que les empreintes vocales, sans audio. Pour écouter une voix, ouvrez la transcription et lancez la lecture dans le panneau des locuteurs.",

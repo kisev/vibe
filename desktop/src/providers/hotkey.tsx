@@ -11,7 +11,8 @@ import { resolveConfiguredSelection } from '~/lib/device-selection'
 import { gpuOutOfMemoryBefore } from '~/lib/gpu-memory'
 import { usePersisted } from '~/lib/config-store'
 import { createClient, fillPrompt } from '~/lib/ai'
-import { withoutUnsupportedOptions } from '~/lib/model'
+import { vadFilenameFor } from '~/lib/catalog'
+import { withoutUnsupportedOptions, isModelFileUsable } from '~/lib/model'
 import * as transcript from '~/lib/transcript'
 import { usePreferenceProvider } from '~/providers/preference'
 import { m } from '~/paraglide/messages.js'
@@ -182,10 +183,13 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
 				})
 				const requiresVad = preferenceRef.current.modelMetadata?.capabilities.requires_vad ?? false
 				const modelsFolder = requiresVad ? await invoke<string>('get_models_folder') : null
+				// The selected VAD entry's file, sent only when it is on disk.
+				const vadPath = requiresVad && modelsFolder ? `${modelsFolder}/${vadFilenameFor(preferenceRef.current.vadModelId)}` : null
+				const vadModel = vadPath && (await isModelFileUsable(vadPath).catch(() => false)) ? vadPath : null
 				const options = {
 					path,
 					...withoutUnsupportedOptions(preferenceRef.current.modelOptions, preferenceRef.current.modelMetadata?.capabilities),
-					...(requiresVad ? { vad_model: `${modelsFolder}/${config.vadModelFilename}` } : {}),
+					...(vadModel ? { vad_model: vadModel } : {}),
 				}
 				const res: transcript.Transcript = await invoke('transcribe', { options })
 				let resultText = transcript.asText(res.segments, m.speakerPrefix())

@@ -1104,6 +1104,8 @@
   "speakerOpenList": "Obre la llista de parlants",
   "speakerNoSpeakers": "No hi ha parlants diaritzats en aquesta transcripció",
   "speakersSingleSpeaker": "Aquest enregistrament té una sola veu",
+  "supportModels": "Detecció de l'activitat de veu",
+  "infoSupportModels": "Detecta la veu en una gravació llarga i la divideix en fragments per als models de veu que ho necessiten. Nemotron-3 és el valor per defecte —el mateix fitxer que el model de diarització, baixat un cop per a tots dos rols—; Silero n'és l'alternativa.",
   "voiceProfiles": "Perfils de veu",
   "voiceProfilesDescription": "Empremtes de veu locals que serveixen per anomenar els parlants en enregistraments futurs. No surten mai d'aquest dispositiu.",
   "voiceProfilesNoAudioInfo": "Els perfils només conserven empremtes de veu, sense àudio. Per sentir una veu, obre la transcripció i prem Reprodueix al panell de parlants.",

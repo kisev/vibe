@@ -108,6 +108,9 @@ export interface Preference {
 	/** Catalog id of the active diarization model. */
 	diarizationModelId: string
 	setDiarizationModelId: ModifyState<string>
+	/** Catalog id of the active voice-activity detector. */
+	vadModelId: string
+	setVadModelId: ModifyState<string>
 	/** Match diarized speakers against local voice profiles when the model is installed. */
 	voiceMemoryEnabled: boolean
 	setVoiceMemoryEnabled: ModifyState<boolean>
@@ -288,6 +291,8 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	// The default entry publishes the same Q8_0 file the app used before this became a choice,
 	// so an existing install keeps its downloaded model without a migration write.
 	const [diarizationModelId, setDiarizationModelId] = usePersisted<string>(CONFIG_KEYS.diarizationModelId, config.defaultDiarizationModelId)
+	// The VAD is a choice like the diarization model: Nemotron-3 by default, the same file.
+	const [vadModelId, setVadModelId] = usePersisted<string>(CONFIG_KEYS.vadModelId, config.defaultVadModelId)
 	const [stableTimestampsEnabled, setStableTimestampsEnabled] = usePersisted<boolean>(CONFIG_KEYS.stableTimestampsEnabled, false)
 	// Voice memory follows the same rule as diarization: on by default, but the
 	// model has to be on disk before a request carries it.
@@ -514,6 +519,8 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 		setDiarizeEnabled,
 		diarizationModelId,
 		setDiarizationModelId,
+		vadModelId,
+		setVadModelId,
 		voiceMemoryEnabled,
 		setVoiceMemoryEnabled,
 		embeddingModelId,

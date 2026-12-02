@@ -7,7 +7,7 @@ import * as pathApi from '@tauri-apps/api/path'
 import * as fs from '@tauri-apps/plugin-fs'
 import { m } from '~/paraglide/messages.js'
 import { renderExport } from '~/lib/auto-export'
-import * as config from '~/lib/config'
+import { vadFilenameFor } from '~/lib/catalog'
 import { requiresVad, resolveModelLanguage, type ModelMetadata } from '~/lib/model'
 import { projectExportFilename } from '~/lib/project-name'
 import { transcriptsFolder } from '~/lib/transcripts-store'
@@ -162,10 +162,10 @@ async function comparisonModelMetadata(modelPath: string): Promise<ModelMetadata
  * differ only by the model. An engine that does not advertise the requirement gets no
  * `vad_model`.
  */
-async function bundledVadModel(): Promise<string | null> {
+async function bundledVadModel(vadModelId: string | null | undefined): Promise<string | null> {
 	try {
 		const modelsFolder = await invoke<string>('get_models_folder')
-		return `${modelsFolder}/${config.vadModelFilename}`
+		return `${modelsFolder}/${vadFilenameFor(vadModelId)}`
 	} catch {
 		return null
 	}
@@ -181,7 +181,7 @@ export interface ComparisonLoadOptions {
 }
 
 /** The Tauri-backed world: the same `load_model` / `transcribe` commands the transcription queue uses. */
-export function tauriComparisonIo(load: ComparisonLoadOptions, projectsPath?: string | null, diarizeModelPath?: string | null): ComparisonIo {
+export function tauriComparisonIo(load: ComparisonLoadOptions, projectsPath?: string | null, diarizeModelPath?: string | null, vadModelId?: string | null): ComparisonIo {
 	return {
 		loadModel: async (path) => {
 			// `gpu_fallback` is a warning toast in the main flow, not a failure: the run proceeded on the CPU.
@@ -203,7 +203,7 @@ export function tauriComparisonIo(load: ComparisonLoadOptions, projectsPath?: st
 			// Each model can run only its own languages, and the server rejects the rest: comparing
 			// a single-language model under the global language would fail it for no good reason.
 			const lang = resolveModelLanguage(metadata?.capabilities, language)
-			const vadModel = requiresVad(metadata?.capabilities) ? await bundledVadModel() : null
+			const vadModel = requiresVad(metadata?.capabilities) ? await bundledVadModel(vadModelId) : null
 			const ffmpeg = load.ffmpegOptions
 			const wantsProcessing = ffmpeg ? ffmpeg.normalize_loudness || (ffmpeg.custom_command ?? '').trim().length > 0 : false
 			const result = await invoke<{ segments: Segment[] }>('transcribe', {

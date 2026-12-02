@@ -1016,6 +1016,8 @@
   "speakerOpenList": "Otwórz listę mówców",
   "speakerNoSpeakers": "W tej transkrypcji nie ma rozpoznanych mówców",
   "speakersSingleSpeaker": "To nagranie zawiera tylko jeden głos",
+  "supportModels": "Wykrywanie aktywności mowy",
+  "infoSupportModels": "Znajduje mowę w długim nagraniu i tnie ją na fragmenty dla modeli mowy, które tego potrzebują. Domyślny jest Nemotron-3 — ten sam plik co model diaryzacji, pobierany raz dla obu ról; alternatywą jest Silero.",
   "voiceProfiles": "Profile głosowe",
   "voiceProfilesDescription": "Lokalne odciski głosu używane do nadawania nazw mówcom w przyszłych nagraniach. Nigdy nie opuszczają tego urządzenia.",
   "voiceProfilesNoAudioInfo": "Profile przechowują tylko odciski głosu, bez dźwięku. Aby usłyszeć głos, otwórz transkrypcję i naciśnij „Odtwórz” w panelu mówców.",

@@ -3,7 +3,7 @@ import { join } from '@tauri-apps/api/path'
 import { ask } from '@tauri-apps/plugin-dialog'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
-import { diarizationFileFor, embeddingFileFor, fileUrl, type SelectedCatalogFile } from '~/lib/catalog'
+import { diarizationFileFor, embeddingFileFor, fileUrl, type SelectedCatalogFile, vadFileFor } from '~/lib/catalog'
 import * as config from '~/lib/config'
 import { downloadModel, getModelsFolder, isModelFileUsable, requiresVad, type ModelMetadata } from '~/lib/model'
 import { ensureVadModel } from '~/lib/vad'
@@ -16,6 +16,7 @@ class VadDownloadCancelled extends Error {}
 export interface SelectedSupportModels {
 	diarizationModelId: string
 	embeddingModelId: string
+	vadModelId: string
 	diarizeEnabled: boolean
 	voiceMemoryEnabled: boolean
 }
@@ -43,6 +44,7 @@ export async function ensureSelectedSupportModels(selected: SelectedSupportModel
 	// embedding id names nothing.
 	const diarize = diarizationFileFor(selected.diarizationModelId)
 	const embedding = embeddingFileFor(selected.embeddingModelId)
+	const vad = vadFileFor(selected.vadModelId)
 
 	async function install(resolved: SelectedCatalogFile | undefined) {
 		if (!resolved || isCancelled()) return
@@ -69,7 +71,10 @@ export async function ensureSelectedSupportModels(selected: SelectedSupportModel
 	}
 
 	// One at a time: the setup screen shows the latest-touched file, so overlapping transfers
-	// would make its single progress bar jump between them.
+	// would make its single progress bar jump between them. The VAD comes first: every
+	// bounded speech-to-text model needs it, whatever the speaker switches say.
+	if (isCancelled()) return
+	await install(vad)
 	if (isCancelled()) return
 	if (selected.diarizeEnabled) await install(diarize)
 	if (isCancelled()) return
@@ -83,18 +88,22 @@ export async function ensureSelectedSupportModels(selected: SelectedSupportModel
  * download returns false, so the caller leaves the model unselected instead of persisting one
  * that cannot run.
  */
-export async function ensureRequiredVadModel(metadata: ModelMetadata | null): Promise<boolean> {
+export async function ensureRequiredVadModel(metadata: ModelMetadata | null, vadModelId: string | null | undefined = null): Promise<boolean> {
 	if (!requiresVad(metadata?.capabilities)) return true
 	try {
+		// The selected VAD entry, or the Silero container when the id names no entry: the
+		// same resolution a request applies, so the gate downloads what the request will send.
+		const selected = vadFileFor(vadModelId)
 		const modelsFolder = await invoke<string>('get_models_folder')
-		const vadPath = await join(modelsFolder, config.vadModelFilename)
+		const vadPath = await join(modelsFolder, selected?.file.filename ?? config.vadModelFilename)
 		return await ensureVadModel({
 			metadata,
 			vadPath,
 			isUsable: isModelFileUsable,
 			confirm: () => ask(m.downloadRequiredVadModelQuestion(), { title: m.downloadRequiredVadModel(), kind: 'info' }),
 			download: async (url, path) => {
-				const downloaded = await downloadModel(url, { replacePath: path, displayName: 'Silero VAD' })
+				const displayName = selected?.entry.name ?? 'Silero VAD'
+				const downloaded = await downloadModel(selected ? fileUrl(selected.entry, selected.file) : url, { replacePath: path, displayName })
 				// A cancelled download resolves to null: the gate must not treat that as installed.
 				if (!downloaded) throw new VadDownloadCancelled('VAD model download was cancelled')
 				toast.success(m.downloadComplete())

@@ -1016,6 +1016,8 @@
   "speakerOpenList": "Abrir lista de falantes",
   "speakerNoSpeakers": "Nenhum falante diarizado nesta transcrição",
   "speakersSingleSpeaker": "Esta gravação tem uma única voz",
+  "supportModels": "Detecção de atividade de voz",
+  "infoSupportModels": "Encontra fala em uma gravação longa e a divide em trechos para os modelos de fala que precisam disso. Nemotron-3 é o padrão — o mesmo arquivo do modelo de diarização, baixado uma vez para os dois papéis; Silero é a alternativa.",
   "voiceProfiles": "Perfis de voz",
   "voiceProfilesDescription": "Impressões vocais locais usadas para nomear falantes em futuras gravações. Elas nunca saem deste dispositivo.",
   "voiceProfilesNoAudioInfo": "Os perfis guardam apenas impressões vocais, sem áudio. Para ouvir uma voz, abra a transcrição e pressione “Reproduzir” no painel de falantes.",

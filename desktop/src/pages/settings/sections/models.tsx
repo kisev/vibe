@@ -7,6 +7,7 @@ import { IconAction, SettingsGroup, SettingsRow, rowControlClass, type SettingsV
 import { ModelsAsrSection } from './models-catalog'
 import { ModelsComparisonSection } from './models-comparison'
 import { ModelsDiarizationSection, ModelsVoiceProfilesSection } from './models-speaker'
+import { ModelsVadSection } from './models-vad'
 import { getModelDisplayName } from '~/lib/model'
 
 /**
@@ -70,6 +71,7 @@ export function ModelsSection({ vm }: { vm: SettingsViewModel }) {
 
 			<ModelsDiarizationSection />
 			<ModelsVoiceProfilesSection />
+			<ModelsVadSection />
 			<p className="px-1 text-xs text-muted-foreground">{m.modelsChoiceGlobal()}</p>
 			<ModelsComparisonSection vm={vm} />
 			<ModelsAsrSection vm={vm} />

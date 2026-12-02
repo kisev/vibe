@@ -1091,6 +1091,8 @@
   "speakerOpenList": "Öppna talarlistan",
   "speakerNoSpeakers": "Inga talare identifierade i den här avskriften",
   "speakersSingleSpeaker": "Den här inspelningen har bara en röst",
+  "supportModels": "Detektering av talaktivitet",
+  "infoSupportModels": "Hittar tal i en lång inspelning och delar upp den för de talmodeller som behöver det. Nemotron-3 är standard — samma fil som diariseringsmodellen, nedladdad en gång för båda rollerna; Silero är alternativet.",
   "voiceProfiles": "Röstprofiler",
   "voiceProfilesDescription": "Lokala röstavtryck som används för att namnge talare i framtida inspelningar. De lämnar aldrig den här enheten.",
   "voiceProfilesNoAudioInfo": "Profilerna sparar bara röstavtryck, utan ljud. För att höra en röst öppnar du avskriften och trycker på Spela upp i talarpanelen.",

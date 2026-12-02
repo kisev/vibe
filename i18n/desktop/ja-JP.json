@@ -1097,6 +1097,8 @@
   "speakerOpenList": "スピーカー一覧を開く",
   "speakerNoSpeakers": "この文字起こしには話者分離で検出された話者がいません",
   "speakersSingleSpeaker": "この録音には1つの声しかありません",
+  "supportModels": "音声活動の検出",
+  "infoSupportModels": "長い録音から音声を検出し、必要な音声モデルのために区切ります。既定は Nemotron-3 — 話者分離モデルと同じファイルで、両方の役割に一度だけダウンロードされます。代替は Silero です。",
   "voiceProfiles": "ボイスプロファイル",
   "voiceProfilesDescription": "今後の録音で話者に名前を付けるためのローカル声紋です。このデバイスの外に出ることはありません。",
   "voiceProfilesNoAudioInfo": "プロファイルには音声データは含まれず、声紋のみが保存されます。声を聞くには、文字起こしを開き、スピーカーパネルで再生を押してください。",

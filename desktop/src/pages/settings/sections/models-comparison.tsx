@@ -208,6 +208,7 @@ export function ModelsComparisonSection({ vm }: { vm: SettingsViewModel }) {
 			},
 			vm.preference.projectsPath,
 			diarize && diarization.installed ? diarization.path : null,
+			vm.preference.vadModelId,
 		)
 		const queued: ComparisonRun[] = models.map((model) => ({ model, status: 'queued' }))
 		setRunning(true)

@@ -1023,6 +1023,8 @@
   "speakerOpenList": "Otevřít seznam mluvčích",
   "speakerNoSpeakers": "V tomto přepisu nejsou žádní mluvčí z diarizace",
   "speakersSingleSpeaker": "Tato nahrávka obsahuje jediný hlas",
+  "supportModels": "Detekce řečové aktivity",
+  "infoSupportModels": "V dlouhé nahrávce najde řeč a rozdělí ji na úseky pro modely přepisu, které ji potřebují. Výchozí je Nemotron-3 — stejný soubor jako model diarizace, stažený jednou pro obě role; alternativou je Silero.",
   "voiceProfiles": "Hlasové profily",
   "voiceProfilesDescription": "Lokální hlasové otisky se používají k pojmenování mluvčích v budoucích nahrávkách. Nikdy neopustí toto zařízení.",
   "voiceProfilesNoAudioInfo": "Profily uchovávají pouze hlasové otisky, bez zvuku. Chcete-li hlas slyšet, otevřete přepis a stiskněte přehrát v panelu mluvčích.",

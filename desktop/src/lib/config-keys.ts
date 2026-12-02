@@ -37,6 +37,8 @@ export const CONFIG_KEYS = {
 	/** Catalog id of the active diarization model. The default is the Nemotron entry, whose
 	 * Q8_0 file is the fixed `diarizeModelFilename` older builds always used. */
 	diarizationModelId: 'transcription.diarizationModelId',
+	/** Catalog id of the active voice-activity detector; the default is the Nemotron entry. */
+	vadModelId: 'transcription.vadModelId',
 	// Speaker memory: local voice profiles matched on every diarized transcript.
 	voiceMemoryEnabled: 'speakers.voiceMemoryEnabled',
 	embeddingModelId: 'speakers.embeddingModelId',

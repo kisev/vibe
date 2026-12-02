@@ -1117,6 +1117,8 @@
   "speakerOpenList": "Abrir lista de hablantes",
   "speakerNoSpeakers": "No hay hablantes diarizados en esta transcripción",
   "speakersSingleSpeaker": "Esta grabación tiene una sola voz",
+  "supportModels": "Detección de actividad de voz",
+  "infoSupportModels": "Encuentra voz en una grabación larga y la corta en fragmentos para los modelos de voz que lo necesitan. Nemotron-3 es el valor por defecto —el mismo archivo que el modelo de diarización, descargado una vez para ambos roles—; Silero es la alternativa.",
   "voiceProfiles": "Perfiles de voz",
   "voiceProfilesDescription": "Huellas de voz locales que se usan para nombrar a los hablantes en futuras grabaciones. Nunca salen de este dispositivo.",
   "voiceProfilesNoAudioInfo": "Los perfiles guardan solo huellas de voz, sin audio. Para oír una voz, abre la transcripción y pulsa reproducir en el panel de hablantes.",

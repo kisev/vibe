@@ -5,6 +5,7 @@
 // exists in the handy layer is dropped from the vibe layer (handy wins), so a
 // re-mirror never duplicates.
 import handyFile from '~/data/handy-catalog.json'
+import * as config from './config'
 import vibeFile from '~/data/catalog-vibe.json'
 import { defaultDiarizationModelId } from './config'
 
@@ -121,9 +122,8 @@ export function identityKey(model: CatalogModel, quant: string): string {
 /**
  * Concatenate both layers, deduplicating by file identity: when every file of
  * a vibe entry already exists in the handy layer the entry is dropped, and a
- * partially overlapping entry keeps only its novel files. VAD and diarization
- * entries ride along in the data (the planner needs them) but the settings
- * catalog filters them out.
+ * partially overlapping entry keeps only its novel files. VAD entries are kept
+ * whole: a VAD choice may name a model another entry already publishes.
  */
 export function mergeCatalogs(handy: CatalogData, vibe: { schema: number; models: CatalogModel[] }): CatalogData {
 	const seenFiles = new Set<string>()
@@ -132,6 +132,12 @@ export function mergeCatalogs(handy: CatalogData, vibe: { schema: number; models
 	}
 	const models = [...handy.models]
 	for (const model of vibe.models) {
+		// A VAD entry names a model another entry may already publish (Nemotron-3
+		// serves as both the diarizer and the VAD); the alias is the point, not a duplicate.
+		if (model.role === 'vad') {
+			models.push(model)
+			continue
+		}
 		const novel: Record<string, CatalogFileEntry> = {}
 		for (const [quant, file] of Object.entries(model.files)) {
 			if (!seenFiles.has(`${model.repository}@${model.revision}/${file.filename}`)) novel[quant] = file
@@ -161,8 +167,20 @@ export function roleCatalog(role: CatalogModel['role'], catalog: CatalogData = C
 	return catalog.models.filter((model) => {
 		if (model.role !== role) return false
 		if (!engineAtLeast(model.minEngine)) return false
-		return Object.values(model.files).every((file) => file.filename.endsWith('.gguf'))
+		// Silero's VAD ships in its original ggml `.bin` container, which the
+		// engine loads for the vad role alone; a GGUF Silero export is a container
+		// it does not read. Every other role is GGUF-only.
+		const loadable =
+			role === 'vad'
+				? (file: CatalogFileEntry) => file.filename.endsWith('.bin') || (file.filename.endsWith('.gguf') && model.family !== 'silero_vad')
+				: (file: CatalogFileEntry) => file.filename.endsWith('.gguf')
+		return Object.values(model.files).every(loadable)
 	})
+}
+
+/** VAD entries for the support section: the detector that cuts bounded families' input. */
+export function vadCatalog(catalog: CatalogData = CATALOG): CatalogModel[] {
+	return roleCatalog('vad', catalog)
 }
 
 /** ASR entries for the speech-to-text section of the models page. */
@@ -233,6 +251,16 @@ export function diarizationEntryFor(id: string | null | undefined, models: reado
 	return models.find((model) => model.id === wanted) ?? models.find((model) => model.id === defaultDiarizationModelId)
 }
 
+/**
+ * The VAD entry a selection names: the chosen id, or the default entry when the stored id names
+ * nothing — the same rule the diarization role follows, so the models page, the request, the
+ * first-run install and the gate all name one file.
+ */
+export function vadEntryFor(id: string | null | undefined, models: readonly CatalogModel[] = vadCatalog()): CatalogModel | undefined {
+	const wanted = id || config.defaultVadModelId
+	return models.find((model) => model.id === wanted) ?? models.find((model) => model.id === config.defaultVadModelId)
+}
+
 /** The embedding entry a selection names. An unknown id names no model, and the request sends none. */
 export function embeddingEntryFor(id: string | null | undefined, models: readonly CatalogModel[] = embeddingCatalog()): CatalogModel | undefined {
 	return models.find((model) => model.id === id)
@@ -258,6 +286,16 @@ export function diarizationFileFor(id: string | null | undefined, models: readon
 /** The embedding entry and file a selection resolves to; an unknown id resolves to nothing. */
 export function embeddingFileFor(id: string | null | undefined, models: readonly CatalogModel[] = embeddingCatalog()): SelectedCatalogFile | undefined {
 	return resolvedFile(embeddingEntryFor(id, models))
+}
+
+/** The VAD entry and file a selection resolves to, exactly as a request resolves them. */
+export function vadFileFor(id: string | null | undefined, models: readonly CatalogModel[] = vadCatalog()): SelectedCatalogFile | undefined {
+	return resolvedFile(vadEntryFor(id, models))
+}
+
+/** The file name a request names as its VAD: the selected entry's, or the default entry's. */
+export function vadFilenameFor(id: string | null | undefined): string {
+	return vadFileFor(id)?.file.filename ?? config.vadModelFilename
 }
 
 /** Short language code from a BCP-47 tag — `en-US` → `en`. The UI shows no regional precision. */

@@ -42,6 +42,9 @@ pub struct ModelCapabilities {
     pub stable_timestamps: Option<bool>,
     pub decoding_options: Option<bool>,
     pub max_input_seconds: Option<f64>,
+    // The support roles a model serves besides transcription (vad, diarize,
+    // embedding). Optional for tolerance against an older server.
+    pub roles: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

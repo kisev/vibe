@@ -256,6 +256,8 @@ export interface ModelCapabilities {
 	stable_timestamps?: boolean | null
 	/** The Whisper-style decoding knobs. Missing means unknown: keep the controls. */
 	decoding_options?: boolean | null
+	/** Support roles the model serves besides transcription: `vad`, `diarize`, `embedding`. */
+	roles?: string[] | null
 }
 
 /** Whether stable-timestamp correction is unavailable. Derived from the capability flag alone,

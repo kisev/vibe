@@ -1048,6 +1048,8 @@
   "speakerOpenList": "Open speaker list",
   "speakerNoSpeakers": "No diarized speakers in this transcript",
   "speakersSingleSpeaker": "This recording has a single voice",
+  "infoSupportModels": "Finds speech in a long recording and cuts it into chunks for the speech models that need one. Nemotron-3 is the default — the same file as the diarization model, downloaded once for both roles; Silero is the alternative.",
+  "supportModels": "Voice activity detection",
   "voiceProfiles": "Voice profiles",
   "voiceProfilesDescription": "Local voice prints used to name speakers in future recordings. They never leave this device.",
   "voiceProfilesNoAudioInfo": "Profiles keep only voice prints, without audio. To hear a voice, open the transcript and press play in the speaker panel.",

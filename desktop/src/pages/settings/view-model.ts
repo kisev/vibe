@@ -257,7 +257,7 @@ export function viewModel() {
 
 	async function selectModel(modelPath: string) {
 		const metadata = await readModelMetadata(modelPath)
-		if (!(await ensureRequiredVadModel(metadata))) return
+		if (!(await ensureRequiredVadModel(metadata, preference.vadModelId))) return
 		preference.setModelMetadata(metadata)
 		applyModelLanguage(metadata)
 		preference.setModelPath(modelPath)

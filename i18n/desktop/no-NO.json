@@ -1097,6 +1097,8 @@
   "speakerOpenList": "Åpne talerlisten",
   "speakerNoSpeakers": "Ingen talergjenkjente talere i denne transkripsjonen",
   "speakersSingleSpeaker": "Dette opptaket har bare én stemme",
+  "supportModels": "Deteksjon av taleaktivitet",
+  "infoSupportModels": "Finner tale i et langt opptak og deler det opp for talemodellene som trenger det. Nemotron-3 er standard — samme fil som diariseringsmodellen, lastet ned én gang for begge roller; Silero er alternativet.",
   "voiceProfiles": "Stemmeprofiler",
   "voiceProfilesDescription": "Lokale stemmeavtrykk som brukes til å navngi talere i fremtidige opptak. De forlater aldri denne enheten.",
   "voiceProfilesNoAudioInfo": "Profiler lagrer bare stemmeavtrykk, uten lyd. For å høre en stemme, åpne transkripsjonen og trykk på «Spill av» i talerpanelet.",

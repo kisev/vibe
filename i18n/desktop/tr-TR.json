@@ -1016,6 +1016,8 @@
   "speakerOpenList": "Konuşmacı listesini aç",
   "speakerNoSpeakers": "Bu transkriptte ayrıştırılmış konuşmacı yok",
   "speakersSingleSpeaker": "Bu kayıtta tek bir ses var",
+  "supportModels": "Konuşma etkinliği algılama",
+  "infoSupportModels": "Uzun bir kayıtta konuşmayı bulur ve buna ihtiyaç duyan konuşma modelleri için parçalara böler. Varsayılan Nemotron-3 — konuşmacı ayrıştırma modeliyle aynı dosya, her iki rol için bir kez indirilir; alternatif Silero'dur.",
   "voiceProfiles": "Ses profilleri",
   "voiceProfilesDescription": "Gelecekteki kayıtlarda konuşmacıları adlandırmak için kullanılan yerel ses izleri. Bu cihazdan asla çıkmaz.",
   "voiceProfilesNoAudioInfo": "Profiller yalnızca ses izlerini tutar, ses içermez. Bir sesi duymak için transkripti açın ve konuşmacı panelinde Oynat'a basın.",
