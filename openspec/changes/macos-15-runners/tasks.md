@@ -1,5 +1,6 @@
 # Tasks
 
-- [x] 1.1 `server-test.yml`: the Apple-silicon cell runs on `macos-15` instead of the retired `macos-14`
-- [x] 1.2 `server-release.yml`: the Apple-silicon build runs on `macos-15` instead of `macos-latest`
-- [ ] 1.3 Settle one Apple-silicon label for every workflow (`dev-build.yml`, `release.yml`, `lint.yml`, `lint_rust.yml`, `test-release.yml`) in the one-release-per-version change
+- [x] 1.1 `server-test.yml`: the Apple-silicon cell asks for `macos-15` instead of the retired `macos-14`
+- [x] 1.2 `server-release.yml`: both Apple binaries name an explicit target and are checked against `matrix.arch`; the Apple-silicon one is cross-compiled on `macos-15-intel`, because `macos-latest` and `macos-15` went unacquired for a day
+- [x] 1.3 The macOS ffmpeg archives are mirrored in the prerelease `ffmpeg-macos` and pinned there in `scripts/package_server_release.sh` (overridable through `VIBE_FFMPEG_MIRROR`), `scripts/ci/fetch_ffmpeg.py` and `dev-build.yml`: osxexperts.net removed the pinned 9.0.2 build and rate-limits downloads
+- [ ] 1.4 Settle the Apple-silicon jobs of every other workflow (`release.yml`, `dev-build.yml`, `lint.yml`, `lint_rust.yml`, `test-release.yml`) in the one-release-per-version change: cross-compile on `macos-15-intel` where the binary is only built, keep `macos-15` where it must run
