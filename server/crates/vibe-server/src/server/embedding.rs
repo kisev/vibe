@@ -182,6 +182,8 @@ pub fn default_excerpt_dir() -> PathBuf {
 mod tests {
     use super::*;
 
+    use std::collections::HashMap;
+
     fn turn(start: f64, end: f64) -> Turn {
         Turn { start, end }
     }
@@ -253,6 +255,63 @@ mod tests {
             audio.embeddings.len(),
             audio.embeddings.values().next().map(Vec::len).unwrap_or(0)
         );
+    }
+
+    /// Gated like the test above: the embeddings tell the recording's speakers
+    /// apart. Every diarized turn of at least a second is embedded on its own;
+    /// two turns of one speaker are closer to each other than any turn is to
+    /// another speaker's — the property voice profiles and auto-naming rely on.
+    #[test]
+    fn the_embeddings_of_one_speaker_are_closer_to_each_other() {
+        let (Ok(embedding), Ok(diarization_model), Ok(audio_path)) = (
+            std::env::var("TITANET_MODEL"),
+            std::env::var("NEMOTRON_DIARIZATION_MODEL"),
+            std::env::var("DIARIZATION_AUDIO"),
+        ) else {
+            return;
+        };
+        let samples = read_wav(&audio_path);
+        let turns = diarization::diarize(&diarization_model, &samples);
+        let mut embedder = titanet_rs::Embedder::new(&embedding).expect("load the embedding model");
+        let mut per_speaker: HashMap<usize, Vec<Vec<f32>>> = HashMap::new();
+        for turn in turns.iter().filter(|turn| turn.end - turn.start >= 1.0) {
+            let start = (turn.start * 16_000.0) as usize;
+            let end = (turn.end * 16_000.0) as usize;
+            let vector = embedder.embed_samples(&samples[start..end]).expect("embed the turn");
+            per_speaker.entry(turn.speaker_id).or_default().push(vector);
+        }
+        // Both vectors are unit length, so the dot product is the cosine.
+        let cosine = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>();
+        let speakers: Vec<&Vec<Vec<f32>>> = per_speaker.values().collect();
+        let (mut within, mut between) = (Vec::new(), Vec::new());
+        for (index, turns) in speakers.iter().enumerate() {
+            for a in 0..turns.len() {
+                for b in a + 1..turns.len() {
+                    within.push(cosine(&turns[a], &turns[b]));
+                }
+            }
+            for other in &speakers[index + 1..] {
+                for mine in turns.iter() {
+                    for theirs in other.iter() {
+                        between.push(cosine(mine, theirs));
+                    }
+                }
+            }
+        }
+        assert!(
+            within.len() >= 2 && !between.is_empty(),
+            "the recording needs speakers with several turns"
+        );
+        let mean = |values: &[f32]| values.iter().sum::<f32>() / values.len() as f32;
+        let min_within = within.iter().copied().fold(f32::INFINITY, f32::min);
+        let max_between = between.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        eprintln!(
+            "speaker check over {} speakers: within-speaker cosine min {min_within:.3} mean {:.3}, between-speaker max {max_between:.3} mean {:.3}",
+            speakers.len(),
+            mean(&within),
+            mean(&between)
+        );
+        assert!(min_within > max_between, "two turns of one speaker score {min_within:.3} at the least, two turns of different speakers {max_between:.3} at the most");
     }
 
     fn read_wav(path: &str) -> Vec<f32> {

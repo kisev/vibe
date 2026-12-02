@@ -121,10 +121,16 @@ impl Embedder {
 
     /// Embeds mono samples at the model's sample rate.
     pub fn embed_samples(&mut self, samples: &[f32]) -> Result<Vec<f32>> {
+        let (mel, num_frames) = self.features(samples)?;
+        self.embed_features(&mel, num_frames)
+    }
+
+    /// The log-mel features the model reads, time-major `[num_frames, feat_dim]`
+    /// and normalized as the graph expects, with the frame count.
+    pub fn features(&mut self, samples: &[f32]) -> Result<(Vec<f32>, usize)> {
         let features = self.mel.compute(samples)?;
-        // The graph reads the features time-major.
-        let mel = features.time_major();
-        self.embed_features(&mel, features.num_frames)
+        let num_frames = features.num_frames;
+        Ok((features.time_major(), num_frames))
     }
 
     /// Embeds time-major `[num_frames, feat_dim]` features already normalized by
