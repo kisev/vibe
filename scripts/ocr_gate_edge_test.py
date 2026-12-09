@@ -30,8 +30,13 @@ if "--preview" in args:
     print("  [A] file.py +1 -0")
     raise SystemExit(0)
 output = args[args.index("--output") + 1]
+comments = []
+if os.environ.get("STUB_MODE") == "medium":
+    comments.append(
+        {"path": "file.py", "start_line": 3, "severity": "medium", "content": "A deliberately reported finding."}
+    )
 with open(output, "w", encoding="utf-8") as handle:
-    json.dump({"status": "completed", "comments": [], "session_id": "edge-test"}, handle)
+    json.dump({"status": "completed", "comments": comments, "session_id": "edge-test"}, handle)
 """
 
 
@@ -85,12 +90,15 @@ class GateEdgeTest(unittest.TestCase):
         self.stub.chmod(0o755)
         self.args = self.root / "ocr-args.jsonl"
 
-    def run_main(self, repo: Path) -> tuple[int, str]:
+    def run_main(self, repo: Path, extra_env: dict[str, str] | None = None) -> tuple[int, str]:
+        environment = {"STUB_ARGS": str(self.args), "STUB_MODE": "low", "OCR_GATE_NO_CACHE": "1"}
+        if extra_env:
+            environment.update(extra_env)
         output = StringIO()
         with (
             chdir(repo),
             mock.patch.object(ocr_gate, "ocr_command", return_value=[sys.executable, str(self.stub)]),
-            mock.patch.dict(os.environ, {"STUB_ARGS": str(self.args), "STUB_MODE": "low", "OCR_GATE_NO_CACHE": "1"}),
+            mock.patch.dict(os.environ, environment),
             redirect_stdout(output),
         ):
             result = ocr_gate.main()
@@ -154,17 +162,12 @@ class GateEdgeTest(unittest.TestCase):
 
         self.assertEqual(result, 0, output)
         reviews = [call for call in self.calls() if "--output" in call]
-        self.assertTrue(any("--commit" in call and call[call.index("--commit") + 1] == root_commit for call in reviews))
-        self.assertTrue(
-            any(
-                "--from" in call
-                and call[call.index("--from") + 1] == root_commit
-                and call[call.index("--to") + 1] == head
-                for call in reviews
-            )
+        self.assertEqual(
+            {call[call.index("--commit") + 1] for call in reviews},
+            {root_commit, head},
         )
 
-    def test_no_remote_refs_reviews_root_and_range(self) -> None:
+    def test_no_remote_refs_reviews_root_and_descendants(self) -> None:
         root_commit, _ = make_repo(self.repo, remote=False)
         head = commit(self.repo, "child.py", "child = True\n")
 
@@ -173,10 +176,9 @@ class GateEdgeTest(unittest.TestCase):
         self.assertEqual(result, 0, output)
         self.assertIn("planned", output)
         reviews = [call for call in self.calls() if "--output" in call]
-        self.assertTrue(any("--commit" in call and call[call.index("--commit") + 1] == root_commit for call in reviews))
-        self.assertTrue(
-            any("--from" in call and call[call.index("--from") + 1] == root_commit and
-                call[call.index("--to") + 1] == head for call in reviews)
+        self.assertEqual(
+            {call[call.index("--commit") + 1] for call in reviews},
+            {root_commit, head},
         )
 
     def test_failed_base_distance_refuses_instead_of_becoming_best_candidate(self) -> None:
@@ -293,7 +295,7 @@ class GateEdgeTest(unittest.TestCase):
         self.assertEqual(result, 0, output)
         reviews = [call for call in self.calls() if "--output" in call]
         self.assertEqual(len(reviews), 1)
-        self.assertEqual(reviews[0][reviews[0].index("--to") + 1], head)
+        self.assertEqual(reviews[0][reviews[0].index("--commit") + 1], head)
 
     def test_many_unrelated_roots_are_bounded_before_review(self) -> None:
         roots = "\n".join(f"{index:040x}" for index in range(ocr_gate.MAX_REVIEW_RANGES + 1))
@@ -310,14 +312,122 @@ class GateEdgeTest(unittest.TestCase):
         for index in range(21):
             head = commit(self.repo, f"file-{index}.py", f"value = {index}\n")
 
-        output = StringIO()
-        with redirect_stdout(output):
-            result = ocr_gate.review_range(self.repo, [sys.executable, str(self.stub)], base, head)
+        result, output = self.run_main(self.repo)
 
-        self.assertEqual(result, 1)
-        self.assertIn("maximum is 60", output.getvalue())
-        self.assertIn("Split the push into stages", output.getvalue())
+        self.assertEqual(result, 1, output)
+        self.assertIn("maximum is 60", output)
+        self.assertIn("Split the push into stages", output)
         self.assertFalse(self.args.exists())
+
+    def test_amending_one_commit_re_reviews_only_it(self) -> None:
+        make_repo(self.repo, remote=True)
+        second = commit(self.repo, "child.py", "second = True\n")
+        third = commit(self.repo, "last.py", "third = True\n")
+        enabled = {"OCR_GATE_NO_CACHE": "0"}
+
+        first_run, output = self.run_main(self.repo, enabled)
+        self.assertEqual(first_run, 0, output)
+        first_calls = [call for call in self.calls() if "--output" in call]
+
+        # Rewrite the middle commit; the neighbour keeps its diff and its verdict.
+        git(self.repo, "reset", "-q", "--hard", second + "~1")
+        amended = commit(self.repo, "child.py", "second = changed\n")
+        git(self.repo, "cherry-pick", third)
+
+        second_run, output = self.run_main(self.repo, enabled)
+
+        self.assertEqual(second_run, 0, output)
+        reviews = [call for call in self.calls() if "--output" in call]
+        reviewed_now = [call for call in reviews if call not in first_calls]
+        self.assertEqual(len(reviewed_now), 1)
+        self.assertEqual(reviewed_now[0][reviewed_now[0].index("--commit") + 1], amended)
+        self.assertIn("1 cached verdict(s), 1 to review", output)
+        self.assertIn("reviewed 1 commit(s)", output)
+
+    def test_rebasing_onto_a_new_base_keeps_every_verdict(self) -> None:
+        make_repo(self.repo, remote=True)
+        second = commit(self.repo, "child.py", "second = True\n")
+        third = commit(self.repo, "last.py", "third = True\n")
+        enabled = {"OCR_GATE_NO_CACHE": "0"}
+
+        first_run, output = self.run_main(self.repo, enabled)
+        self.assertEqual(first_run, 0, output)
+        first_calls = self.calls()
+
+        # The remote moves forward; the same diffs replay on top of the new base.
+        git(self.repo, "reset", "-q", "--hard", "origin/main")
+        commit(self.repo, "base.py", "base = True\n")
+        git(self.repo, "push", "-q", "origin", "HEAD:refs/heads/main")
+        git(self.repo, "fetch", "-q", "origin")
+        git(self.repo, "cherry-pick", second)
+        git(self.repo, "cherry-pick", third)
+
+        second_run, output = self.run_main(self.repo, enabled)
+
+        self.assertEqual(second_run, 0, output)
+        self.assertIn("2 cached verdict(s), 0 to review", output)
+        self.assertEqual(self.calls(), first_calls)
+
+    def test_cached_blocking_verdicts_refuse_the_push_without_a_new_review(self) -> None:
+        make_repo(self.repo, remote=True)
+        commit(self.repo, "child.py", "child = True\n")
+
+        first, output = self.run_main(self.repo, {"OCR_GATE_NO_CACHE": "0", "STUB_MODE": "medium"})
+        self.assertEqual(first, 1, output)
+        calls_after_first = len(self.calls())
+
+        second, output = self.run_main(self.repo, {"OCR_GATE_NO_CACHE": "0", "STUB_MODE": "medium"})
+
+        self.assertEqual(second, 1, output)
+        self.assertEqual(len(self.calls()), calls_after_first)
+        self.assertIn("1 cached verdict(s), 0 to review", output)
+        self.assertIn("ocr push gate blocked", output)
+
+    def test_model_change_invalidates_cached_verdicts(self) -> None:
+        make_repo(self.repo, remote=True)
+        commit(self.repo, "child.py", "child = True\n")
+        enabled = {"OCR_GATE_NO_CACHE": "0"}
+        home = self.root / "home"
+        config = home / ".opencodereview" / "config.json"
+        config.parent.mkdir(parents=True)
+
+        config.write_text('{"provider": "ccr", "model": "qwen"}', encoding="utf-8")
+        with mock.patch.object(ocr_gate.Path, "home", return_value=home):
+            first, output = self.run_main(self.repo, enabled)
+        self.assertEqual(first, 0, output)
+        self.assertEqual(len([call for call in self.calls() if "--output" in call]), 1)
+
+        config.write_text('{"provider": "ccr", "model": "other"}', encoding="utf-8")
+        output = StringIO()
+        with (
+            chdir(self.repo),
+            mock.patch.object(ocr_gate, "ocr_command", return_value=[sys.executable, str(self.stub)]),
+            mock.patch.object(ocr_gate.Path, "home", return_value=home),
+            mock.patch.dict(os.environ, {**enabled, "STUB_ARGS": str(self.args), "STUB_MODE": "low"}),
+            redirect_stdout(output),
+        ):
+            second = ocr_gate.main()
+
+        self.assertEqual(second, 0, output.getvalue())
+        self.assertEqual(len([call for call in self.calls() if "--output" in call]), 2)
+
+    def test_merge_commits_are_skipped_with_a_report_line(self) -> None:
+        make_repo(self.repo, remote=True)
+        commit(self.repo, "main.py", "main = True\n")
+        git(self.repo, "checkout", "-q", "-b", "side")
+        side = commit(self.repo, "side.py", "side = True\n")
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+
+        result, output = self.run_main(self.repo)
+
+        self.assertEqual(result, 0, output)
+        self.assertIn("1 merge commit(s) skipped", output)
+        reviews = [call for call in self.calls() if "--output" in call]
+        reviewed = {call[call.index("--commit") + 1] for call in reviews}
+        self.assertIn(side, reviewed)
+        merge = git(self.repo, "rev-parse", "HEAD")
+        self.assertNotIn(merge, reviewed)
 
 if __name__ == "__main__":
     unittest.main()

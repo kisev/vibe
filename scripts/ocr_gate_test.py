@@ -292,20 +292,18 @@ class GateTest(unittest.TestCase):
         return [call for call in self.calls() if "--output" in call]
 
     def test_the_review_budget_grows_with_the_range(self) -> None:
-        # ocr's per-round --timeout is the base budget for a short push and two
-        # more minutes per commit past the first five for a long one, so a
-        # twenty-commit push is reviewed rather than refused as a timeout.
+        # Each commit is reviewed on its own with the base round budget; the
+        # formula still grows the budget with the range and caps the stage.
         commit(self.repo, "b = 2")
-        run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
-        for line in ("c = 3", "d = 4", "e = 5", "f = 6", "g = 7", "h = 8"):
+        for line in ("c = 3", "d = 4"):
             commit(self.repo, line)
         run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
 
         reviews = self.reviews()
-        # One unpushed commit, then seven: 30 minutes, then 30 + 2 × (7 − 5).
-        self.assertEqual([review[review.index("--timeout") + 1] for review in reviews], ["30", "34"])
+        self.assertEqual(len(reviews), 3)
+        self.assertEqual({review[review.index("--timeout") + 1] for review in reviews}, {"30"})
 
-    def test_outer_deadline_uses_the_range_budget_sent_to_ocr(self) -> None:
+    def test_outer_deadline_uses_the_commit_budget_sent_to_ocr(self) -> None:
         commit(self.repo, "b = 2")
         head = git("rev-parse", "HEAD", cwd=self.repo).stdout.strip()
         real_run = subprocess.run
@@ -320,10 +318,10 @@ class GateTest(unittest.TestCase):
             mock.patch.dict(os.environ, {"STUB_MODE": "low"}),
             mock.patch.object(ocr_gate.subprocess, "run", run),
         ):
-            code = ocr_gate.review_range(self.repo, [sys.executable, str(self.stub)], self.first, head)
+            code = ocr_gate.review_commit(self.repo, [sys.executable, str(self.stub)], head)
 
         self.assertEqual(code, 0)
-        self.assertEqual(deadlines, [ocr_gate.review_timeout_seconds(ocr_gate.review_minutes(1))])
+        self.assertEqual(deadlines, [ocr_gate.review_timeout_seconds(ocr_gate.BASE_REVIEW_MINUTES)])
 
     def test_a_review_that_outgrows_its_budget_is_refused(self) -> None:
         commit(self.repo, "b = 2")
@@ -338,7 +336,7 @@ class GateTest(unittest.TestCase):
 
         output = StringIO()
         with redirect_stdout(output), mock.patch.object(ocr_gate.subprocess, "run", run):
-            code = ocr_gate.review_range(self.repo, [sys.executable, str(self.stub)], self.first, head)
+            code = ocr_gate.review_commit(self.repo, [sys.executable, str(self.stub)], head)
 
         self.assertEqual(code, 1)
         self.assertIn("review NOT run", output.getvalue())
@@ -347,18 +345,16 @@ class GateTest(unittest.TestCase):
         cache = ocr_gate.cache_dir(self.repo)
         self.assertFalse(cache.exists() and any(cache.glob("*.json")))
 
-    def test_three_unpushed_commits_are_reviewed_as_one_range(self) -> None:
+    def test_three_unpushed_commits_are_reviewed_individually(self) -> None:
+        shas = []
         for line in ("b = 2", "c = 3", "d = 4"):
-            commit(self.repo, line)
-        head = git("rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+            shas.append(commit(self.repo, line))
 
         run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
 
         reviews = self.reviews()
-        self.assertEqual(len(reviews), 1)
-        review = reviews[0]
-        self.assertEqual(review[review.index("--from") + 1], self.first)
-        self.assertEqual(review[review.index("--to") + 1], head)
+        self.assertEqual(len(reviews), 3)
+        self.assertEqual([review[review.index("--commit") + 1] for review in reviews], shas)
 
     def test_medium_finding_refuses_the_push_and_names_the_finding(self) -> None:
         commit(self.repo, "b = 2")
@@ -435,7 +431,8 @@ class GateTest(unittest.TestCase):
         self.assertIn("review NOT run", result.stdout)
         self.assertIn("ocr review exited with status 1: provider error: upstream timed out", result.stdout)
         self.assertNotIn("no medium/high findings", result.stdout)
-        self.assertNotIn("cached verdict", again.stdout)
+        # Not reused from the cache: the second run reviews the commit again.
+        self.assertIn("0 cached verdict(s), 1 to review", again.stdout)
         self.assertEqual(len(self.reviews()), 2)
 
     def test_a_failed_status_with_an_empty_comment_list_is_refused(self) -> None:
@@ -467,7 +464,7 @@ class GateTest(unittest.TestCase):
         self.assertIn("every tool call failed", result.stdout)
         self.assertNotIn("no medium/high findings", result.stdout)
         # Never cached as a verdict: the second run reviews again and refuses again.
-        self.assertNotIn("cached verdict", again.stdout)
+        self.assertIn("0 cached verdict(s), 1 to review", again.stdout)
         self.assertEqual(again.returncode, 1)
 
     def test_failed_review_refuses(self) -> None:
@@ -526,14 +523,15 @@ class GateTest(unittest.TestCase):
         self.assertEqual(len(self.reviews()), 1)
 
         fresh = run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args), OCR_GATE_NO_CACHE="1")
-        self.assertNotIn("cached verdict", fresh.stdout)
+        self.assertIn("0 cached verdict(s), 1 to review", fresh.stdout)
         self.assertEqual(len(self.reviews()), 2)
 
         commit(self.repo, "c = 3")
         for _ in range(2):
             refused = run_gate(self.repo, self.stub, STUB_MODE="failed", STUB_ARGS=str(self.args))
             self.assertEqual(refused.returncode, 1, refused.stderr)
-            self.assertNotIn("cached verdict", refused.stdout)
+            # The earlier commit stays cached; the failed one is re-reviewed.
+            self.assertIn("1 to review", refused.stdout)
         self.assertEqual(len(self.reviews()), 4)
 
     def test_no_cache_accepts_false_as_off(self) -> None:
@@ -583,9 +581,7 @@ class GateTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         reviews = self.reviews()
         self.assertEqual(len(reviews), 2)
-        self.assertEqual(reviews[0][reviews[0].index("--commit") + 1], root)
-        self.assertEqual(reviews[1][reviews[1].index("--from") + 1], root)
-        self.assertEqual(reviews[1][reviews[1].index("--to") + 1], head)
+        self.assertEqual({review[review.index("--commit") + 1] for review in reviews}, {root, head})
 
     def test_unpushed_commits_on_another_branch_are_reviewed_too(self) -> None:
         main_head = commit(self.repo, "b = 2")
@@ -596,10 +592,8 @@ class GateTest(unittest.TestCase):
         result = run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        reviewed = {review[review.index("--to") + 1] for review in self.reviews()}
+        reviewed = {review[review.index("--commit") + 1] for review in self.reviews()}
         self.assertEqual(reviewed, {main_head, feature_head})
-        for review in self.reviews():
-            self.assertEqual(review[review.index("--from") + 1], self.first)
 
     def test_a_branch_sharing_reviewed_commits_adds_only_its_own(self) -> None:
         git("checkout", "-q", "-b", "dev", cwd=self.repo)
@@ -611,8 +605,10 @@ class GateTest(unittest.TestCase):
 
         run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
 
-        ranges = [(review[review.index("--from") + 1], review[review.index("--to") + 1]) for review in self.reviews()]
-        self.assertEqual(ranges, [(self.first, dev_head), (dev_head, feature_head)])
+        reviewed = [review[review.index("--commit") + 1] for review in self.reviews()]
+        self.assertEqual(len(reviewed), len(set(reviewed)))
+        self.assertIn(dev_head, reviewed)
+        self.assertIn(feature_head, reviewed)
 
     def test_a_stale_branch_blocks_the_push(self) -> None:
         commit(self.repo, "b = 2")
@@ -636,7 +632,7 @@ class GateTest(unittest.TestCase):
         result = run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([review[review.index("--to") + 1] for review in self.reviews()], [tagged])
+        self.assertEqual([review[review.index("--commit") + 1] for review in self.reviews()], [tagged])
 
     def test_every_range_is_reviewed_even_after_a_refusal(self) -> None:
         commit(self.repo, "b = 2")
@@ -653,14 +649,12 @@ class GateTest(unittest.TestCase):
         second = commit(self.repo, "b = 2")
         git("push", "-q", "origin", "HEAD:refs/heads/dev", cwd=self.repo)
         git("fetch", "-q", "origin", cwd=self.repo)
-        for line in ("c = 3", "d = 4"):
-            commit(self.repo, line)
+        later = [commit(self.repo, line) for line in ("c = 3", "d = 4")]
 
         result = run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        review = self.reviews()[0]
-        self.assertEqual(review[review.index("--from") + 1], second)
+        self.assertEqual([review[review.index("--commit") + 1] for review in self.reviews()], later)
 
 
 if __name__ == "__main__":

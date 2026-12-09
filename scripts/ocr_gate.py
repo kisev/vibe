@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import NamedTuple
 
@@ -39,7 +40,7 @@ MAX_REVIEW_MINUTES = 60
 GIT_COMMAND_TIMEOUT_SECONDS = 30
 GIT_TIMEOUT_EXIT = 124
 GIT_LAUNCH_ERROR_EXIT = 127
-GATE_VERSION = "3"
+GATE_VERSION = "4"
 BLOCKING_SEVERITIES = {"high", "medium", "critical"}
 PREVIEW_TIMEOUT_SECONDS = 120
 MAX_REVIEW_BASES = 64
@@ -187,9 +188,8 @@ def cache_dir(root: Path) -> Path:
     return Path(git_dir.stdout.strip()) / "ocr-gate"
 
 
-def cache_key(base: str | None, head: str, settings: str) -> str:
-    base_key = f"commit:{head}" if base is None else base
-    material = f"{GATE_VERSION}:{EFFORT}:{settings}:{base_key}:{head}".encode()
+def cache_key(reviewed_id: str, settings: str) -> str:
+    material = f"{GATE_VERSION}:{EFFORT}:{settings}:{reviewed_id}".encode()
     return hashlib.sha256(material).hexdigest()
 
 
@@ -503,29 +503,61 @@ def range_commit_count(root: Path, base: str | None, head: str) -> int:
         raise Refused(f"git returned an invalid commit count for {base[:8]}..{head[:8]}") from error
 
 
-def review_range(
+def range_commit_shas(root: Path, base: str | None, head: str) -> list[str]:
+    """The commits of one range, oldest first; a bare head is just itself."""
+    if base is None:
+        return [head]
+    listed = run_git("rev-list", "--reverse", f"{base}..{head}", cwd=root)
+    if listed.returncode != 0:
+        raise Refused(f"git could not list {base[:8]}..{head[:8]}: {listed.stderr.strip()}")
+    return listed.stdout.split()
+
+
+def is_merge_commit(root: Path, sha: str) -> bool:
+    second = run_git("rev-parse", "--verify", "-q", f"{sha}^2", cwd=root)
+    return second.returncode == 0
+
+
+def commit_patch_id(root: Path, sha: str) -> str | None:
+    """The stable patch-id of a commit's own diff; None for merges and empty diffs.
+
+    The patch-id survives rebase, amend and neighbour changes, so it identifies
+    what was reviewed rather than where the commit sits in history.
+    """
+    diff = run_git("diff-tree", "-p", "--no-color", sha, cwd=root)
+    if diff.returncode != 0 or not diff.stdout.strip():
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "patch-id", "--stable"],
+            input=diff.stdout,
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=GIT_COMMAND_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    parts = result.stdout.split()
+    return parts[0] if parts else None
+
+
+def review_commit(
     root: Path,
     command: list[str],
-    base: str | None,
-    head: str,
-    minutes: int | None = None,
+    sha: str,
+    identifier: str | None = None,
+    minutes: int = BASE_REVIEW_MINUTES,
 ) -> int:
-    """Review one range or root commit and return the gate's exit code."""
-    label = range_label(base, head)
-    try:
-        commits = range_commit_count(root, base, head)
-    except Refused as error:
-        return refuse(str(error))
-    minutes = review_minutes(commits) if minutes is None else minutes
-    if minutes > MAX_REVIEW_MINUTES:
-        return refuse(
-            f"{label} has {commits} commits and needs {minutes} minutes per OCR round; "
-            f"the maximum is {MAX_REVIEW_MINUTES}. Split the push into stages of at most "
-            f"{(MAX_REVIEW_MINUTES - BASE_REVIEW_MINUTES) // 2 + 5} commits"
-        )
+    """Review one commit and return the gate's exit code for it."""
+    label = f"commit {sha[:8]}"
+    identifier = identifier if identifier is not None else f"commit:{sha}"
     budget_seconds = review_timeout_seconds(minutes)
 
-    cache_path = cache_dir(root) / f"{cache_key(base, head, review_settings_fingerprint())}.json"
+    cache_path = cache_dir(root) / f"{cache_key(identifier, review_settings_fingerprint())}.json"
     if os.environ.get("OCR_GATE_NO_CACHE", "").strip().lower() not in {
         "1",
         "true",
@@ -538,15 +570,10 @@ def review_range(
             return report(blocking, low, cached.get("session_id"), label)
 
     print(
-        f"ocr push gate: reviewing {label} ({commits} commits, "
+        f"ocr push gate: reviewing {label} ("
         f"{minutes} minutes per OCR round; up to {budget_seconds // 60} minutes per attempt)"
     )
-    preview_command = [*command, "review"]
-    if base is None:
-        preview_command.extend(["--commit", head])
-    else:
-        preview_command.extend(["--from", base, "--to", head])
-    preview_command.extend(["--preview", "--repo", str(root)])
+    preview_command = [*command, "review", "--commit", sha, "--preview", "--repo", str(root)]
     try:
         preview = subprocess.run(
             preview_command,
@@ -573,27 +600,24 @@ def review_range(
             )
         with tempfile.TemporaryDirectory(prefix="ocr-gate-") as work:
             output = Path(work) / "review.json"
-            review_command = [*command, "review"]
-            if base is None:
-                review_command.extend(["--commit", head])
-            else:
-                review_command.extend(["--from", base, "--to", head])
-            review_command.extend(
-                [
-                    "--format",
-                    "json",
-                    "--output",
-                    str(output),
-                    "--audience",
-                    "agent",
-                    "--effort",
-                    EFFORT,
-                    "--timeout",
-                    str(minutes),
-                    "--repo",
-                    str(root),
-                ]
-            )
+            review_command = [
+                *command,
+                "review",
+                "--commit",
+                sha,
+                "--format",
+                "json",
+                "--output",
+                str(output),
+                "--audience",
+                "agent",
+                "--effort",
+                EFFORT,
+                "--timeout",
+                str(minutes),
+                "--repo",
+                str(root),
+            ]
             try:
                 review = subprocess.run(
                     review_command,
@@ -703,29 +727,83 @@ def _main() -> int:
         return refuse("ocr is not installed (mise install)")
 
     worst_case_seconds = sum(
-        (review_timeout_seconds(minutes) + PREVIEW_TIMEOUT_SECONDS) * (1 + PARTIAL_RETRIES)
-        for _, _, minutes in planned
+        (review_timeout_seconds(BASE_REVIEW_MINUTES) + PREVIEW_TIMEOUT_SECONDS)
+        * (1 + PARTIAL_RETRIES)
+        * commits
+        for _, commits, _ in planned
     )
     print(
         f"ocr push gate: {len(planned)} review range(s) planned; "
         f"worst-case allowance {worst_case_seconds // 60} minutes"
     )
-    for target, commits, minutes in planned:
+    for target, commits, _minutes in planned:
         print(
-            f"  {range_label(target.base, target.head)}: {commits} commits, "
-            f"--timeout {minutes} min/round"
+            f"  {range_label(target.base, target.head)}: {commits} commit(s), "
+            f"--timeout {BASE_REVIEW_MINUTES} min/round per commit"
         )
 
-    # Every range is reviewed even after a refusal, so one push shows all its
-    # findings at once; any refusal refuses the push. A gate that crashes
-    # refuses too, and says so, instead of dying without a verdict line.
+    # Verdicts are cached per commit: the key is the patch-id of the commit's
+    # own diff, so a rebase, an amend or a fix of one commit never invalidates
+    # its neighbours. Every range is still walked even after a refusal, so one
+    # push shows all its findings at once; any refusal refuses the push. A gate
+    # that crashes refuses too, and says so, instead of dying without a verdict.
+    settings = review_settings_fingerprint()
+    cache_disabled = os.environ.get("OCR_GATE_NO_CACHE", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
     worst = 0
-    for target, commits, minutes in planned:
+    reviewed_count = 0
+    review_seconds = 0.0
+    for target, commits, _minutes in planned:
         label = range_label(target.base, target.head)
         try:
-            worst = max(worst, review_range(root, command, target.base, target.head, minutes))
-        except Exception as error:  # noqa: BLE001 — the push stops whatever broke
-            worst = max(worst, refuse(f"{label}: review crashed: {error!r}"))
+            shas = range_commit_shas(root, target.base, target.head)
+        except Refused as error:
+            worst = max(worst, refuse(str(error)))
+            continue
+        cached_hits: list[tuple[str, dict]] = []
+        uncovered: list[tuple[str, str]] = []
+        merges: list[str] = []
+        for sha in shas:
+            if is_merge_commit(root, sha):
+                merges.append(sha)
+                continue
+            identifier = commit_patch_id(root, sha) or f"commit:{sha}"
+            payload = (
+                None
+                if cache_disabled
+                else read_cache(cache_dir(root) / f"{cache_key(identifier, settings)}.json")
+            )
+            if payload is None:
+                uncovered.append((sha, identifier))
+            else:
+                cached_hits.append((sha, payload))
+        print(
+            f"ocr push gate: {label}: {len(shas)} commit(s) — "
+            f"{len(cached_hits)} cached verdict(s), {len(uncovered)} to review, "
+            f"{len(merges)} merge commit(s) skipped"
+        )
+        for sha, payload in cached_hits:
+            blocking, low = classify(payload["comments"])
+            if not blocking and not low:
+                continue
+            worst = max(worst, report(blocking, low, payload.get("session_id"), f"commit {sha[:8]}"))
+        for sha, identifier in uncovered:
+            started = time.monotonic()
+            try:
+                code = review_commit(root, command, sha, identifier)
+            except Exception as error:  # noqa: BLE001 — the push stops whatever broke
+                code = refuse(f"commit {sha[:8]}: review crashed: {error!r}")
+            review_seconds += time.monotonic() - started
+            reviewed_count += 1
+            worst = max(worst, code)
+    if reviewed_count:
+        print(
+            f"ocr push gate: reviewed {reviewed_count} commit(s) "
+            f"in {review_seconds / 60:.1f} minutes"
+        )
     return worst
 
 

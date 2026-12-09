@@ -209,7 +209,7 @@ Every CI step that corresponds to a task target SHALL call that target, and `tas
 
 ### Requirement: The review gate runs before a push
 
-After `task verify`, the pre-push hook SHALL review every commit on local branches, tags or `HEAD` not present on remote-tracking refs, one range per ref against the closest remote. It SHALL block critical/medium/high findings, print and allow lows, and cache only complete verdicts by range and settings. With no unpushed commits it SHALL pass before OCR; without a merge-base it SHALL review local roots and descendants or refuse.
+After `task verify`, the pre-push hook SHALL review every commit on local branches, tags or `HEAD` not present on remote-tracking refs, one range per ref against the closest remote, and each commit of a range individually. A complete verdict SHALL be cached by the patch-id of the commit's own diff plus the review settings, so a rebase, amend or fix of one commit never re-reviews its neighbours; a covered commit is never reviewed twice, and a cached blocking finding refuses the push exactly like a fresh one. A review that does not complete SHALL refuse without caching. A merge commit has no diff of its own and SHALL be skipped with a report line. With no unpushed commits the gate SHALL pass before OCR; without a merge-base it SHALL review local roots and descendants or refuse.
 
 #### Scenario: A medium finding
 
@@ -224,7 +224,7 @@ After `task verify`, the pre-push hook SHALL review every commit on local branch
 #### Scenario: Everything that was not pushed
 
 - **WHEN** `HEAD` holds three commits no remote ref contains
-- **THEN** the review sees exactly those three commits' changes as one range, and nothing from a commit already on a remote branch
+- **THEN** each of those three commits is reviewed on its own, and nothing from a commit already on a remote branch
 
 #### Scenario: Another branch holds unpushed commits
 
@@ -239,7 +239,12 @@ After `task verify`, the pre-push hook SHALL review every commit on local branch
 #### Scenario: Review ranges are announced
 
 - **WHEN** a push contains one or more review ranges
-- **THEN** the gate prints the planned range count and each range with its commit count and timeout before starting OCR
+- **THEN** the gate prints the planned range count and each range with its commit count before starting OCR
+
+#### Scenario: The per-range coverage report
+
+- **WHEN** a range is walked
+- **THEN** the gate prints how many of its commits came from the cache, how many are reviewed fresh, how many merge commits were skipped, and after the reviews the total minutes spent
 
 #### Scenario: Nothing new to review
 
@@ -258,8 +263,28 @@ After `task verify`, the pre-push hook SHALL review every commit on local branch
 
 #### Scenario: A retried push
 
-- **WHEN** a push is retried after `task verify` failed on the same commits
+- **WHEN** a push is retried on commits whose verdicts are cached
 - **THEN** the cached verdicts are used and no second review runs
+
+#### Scenario: A fix re-reviews only its own commit
+
+- **WHEN** one commit of a reviewed range is amended or replaced while its neighbours keep their diffs
+- **THEN** only that commit is reviewed again; the neighbours are answered from the cache
+
+#### Scenario: A rebase keeps every verdict
+
+- **WHEN** reviewed commits are replayed onto a new base without their diffs changing
+- **THEN** all their verdicts come from the cache and no review runs
+
+#### Scenario: A cached blocking verdict
+
+- **WHEN** a cached verdict holds a blocking finding
+- **THEN** the push is refused with that finding printed, without running a new review
+
+#### Scenario: A merge commit in the range
+
+- **WHEN** the range contains a merge commit
+- **THEN** the merge itself is not reviewed, and the report says how many merge commits were skipped
 
 ### Requirement: A review that did not run blocks the push
 
