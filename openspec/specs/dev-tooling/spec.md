@@ -34,7 +34,7 @@ No second task runner SHALL exist in the repository: a `chorefile`, a `*.chore` 
 
 ### Requirement: Local gates via git hooks
 
-The repository SHALL install lefthook hooks once per checkout (`task hooks`) with three gates: pre-commit runs file-scoped checks in parallel over the staged set and, when reviewable files are staged, the commit-time review gate; pre-push runs `task verify`, the local mirror of the CI gate set; commit-msg enforces the commit message convention.
+The repository SHALL install lefthook hooks once per checkout (`task hooks`) with three gates: pre-commit runs file-scoped checks in parallel over the staged set; pre-push runs `task verify`, the local mirror of the CI gate set, and then the review gate over every unpushed commit; commit-msg enforces the commit message convention.
 
 #### Scenario: Fast pre-commit
 
@@ -55,50 +55,6 @@ The repository SHALL install lefthook hooks once per checkout (`task hooks`) wit
 
 - **WHEN** a commit message violates the configured convention
 - **THEN** the commit is rejected and the rule that failed is named
-
-### Requirement: Commit-time review gate
-
-When a commit stages at least one file the review tool supports, the repository SHALL review exactly the staged snapshot before the commit is created. A `critical`, `medium` or `high` finding SHALL block the commit; a `low` finding SHALL be reported without blocking. When the review cannot run — provider unreachable, timeout, or missing configuration — the gate SHALL warn and allow the commit. The gate SHALL be explicitly bypassable.
-
-#### Scenario: Only the staged snapshot is reviewed
-
-- **WHEN** a worktree has staged files, unstaged edits, and untracked files
-- **THEN** the review sees only the staged snapshot, and a finding in an unstaged or untracked file cannot block the commit
-
-#### Scenario: A medium finding blocks
-
-- **WHEN** the review reports a `medium` finding in the staged snapshot
-- **THEN** the commit is rejected and the finding's path, line, severity, and message are printed
-
-#### Scenario: A high finding blocks
-
-- **WHEN** the review reports a `high` finding in the staged snapshot
-- **THEN** the commit is rejected and the finding's path, line, severity, and message are printed
-
-#### Scenario: A critical finding blocks
-
-- **WHEN** the review reports a `critical` finding in the staged snapshot
-- **THEN** the commit is rejected and the finding's path, line, severity, and message are printed
-
-#### Scenario: Low findings do not block
-
-- **WHEN** the review reports only `low` findings
-- **THEN** the findings are printed and the commit proceeds
-
-#### Scenario: No reviewable files
-
-- **WHEN** the staged set contains no file the review tool supports
-- **THEN** the gate exits without calling the language model
-
-#### Scenario: Review infrastructure fails
-
-- **WHEN** the provider is unreachable, the review times out, or OCR is not configured
-- **THEN** the gate prints a warning naming the failure and the commit proceeds
-
-#### Scenario: Explicit bypass
-
-- **WHEN** `OCR_SKIP=1` is set for the commit
-- **THEN** no review runs and the commit proceeds
 
 ### Requirement: Pinned toolchain
 
@@ -251,22 +207,129 @@ Every CI step that corresponds to a task target SHALL call that target, and `tas
 - **WHEN** a translation catalog, `scripts/ci/e2e.sh` or `taskfile.yml` changes
 - **THEN** the E2E workflow runs
 
-### Requirement: An unreviewed commit says so
+### Requirement: The review gate runs before a push
 
-The commit gate SHALL fail open when it cannot review, and SHALL say that the review did not run in wording distinct from a clean verdict: a skip names its reason and is printed where the commit's hook output shows it. Deliberate bypasses (`OCR_SKIP`) SHALL name the bypass, and the cases with nothing to review SHALL keep their own wording.
+After `task verify`, the pre-push hook SHALL review every commit on local branches, tags or `HEAD` not present on remote-tracking refs, one range per ref against the closest remote. It SHALL block critical/medium/high findings, print and allow lows, and cache only complete verdicts by range and settings. With no unpushed commits it SHALL pass before OCR; without a merge-base it SHALL review local roots and descendants or refuse.
+
+#### Scenario: A medium finding
+
+- **WHEN** the review reports a `medium` finding in any unpushed range
+- **THEN** the push is refused, and the finding's path, line, severity and message are printed
+
+#### Scenario: Only low findings
+
+- **WHEN** the review reports only `low` findings
+- **THEN** each is printed, the push proceeds, and the verdict line says how many were low
+
+#### Scenario: Everything that was not pushed
+
+- **WHEN** `HEAD` holds three commits no remote ref contains
+- **THEN** the review sees exactly those three commits' changes as one range, and nothing from a commit already on a remote branch
+
+#### Scenario: Another branch holds unpushed commits
+
+- **WHEN** a local branch other than the current one holds commits no remote ref contains
+- **THEN** those commits are reviewed too, as their own range, and a finding in them refuses the push
+
+#### Scenario: Two branches share their commits
+
+- **WHEN** two local branches share unpushed commits and one adds its own
+- **THEN** the shared commits are reviewed once, and the second branch's range covers only its own commits
+
+#### Scenario: Review ranges are announced
+
+- **WHEN** a push contains one or more review ranges
+- **THEN** the gate prints the planned range count and each range with its commit count and timeout before starting OCR
+
+#### Scenario: Nothing new to review
+
+- **WHEN** every local commit is already on a remote branch, or a range holds no file OCR reviews
+- **THEN** the push proceeds before requiring OCR and the output says there was nothing to review, which is not a skip
+
+#### Scenario: No remote-tracking refs are available
+
+- **WHEN** a local root commit has no remote-tracking ref to compare against
+- **THEN** the gate reviews that root commit and its descendants; if it cannot construct that review, it refuses with an actionable reason
+
+#### Scenario: A local ref has no merge-base with a remote
+
+- **WHEN** an unpushed local ref has unrelated history from every remote-tracking ref
+- **THEN** the gate reviews the local root commit(s) and descendant range, or refuses if that coverage cannot be formed
+
+#### Scenario: A retried push
+
+- **WHEN** a push is retried after `task verify` failed on the same commits
+- **THEN** the cached verdicts are used and no second review runs
+
+### Requirement: A review that did not run blocks the push
+
+Any failure to complete the review SHALL refuse the push — OCR missing, provider unreachable, timeout, non-zero exit, failed status, no comment list, every tool call failed, a partly failed run — and the output SHALL say the review did not run and why, never a clean verdict. A partly failed run SHALL be reviewed again before the push is refused; only a run that completes counts. No environment variable or hook option SHALL skip the review.
 
 #### Scenario: The provider is unreachable
 
-- **WHEN** the review cannot run because the provider fails, times out, or returns no usable output
-- **THEN** the commit proceeds
-- **AND** the output carries `review NOT run` with the reason, never a clean-verdict line
+- **WHEN** the review cannot run because the provider fails or times out
+- **THEN** the push is refused
+- **AND** the output carries `review NOT run` with the reason
 
-#### Scenario: The gate is bypassed on purpose
+#### Scenario: OCR is not installed
 
-- **WHEN** a commit is made with `OCR_SKIP=1`
-- **THEN** the output says the review did not run and names the bypass
+- **WHEN** the `ocr` command is missing
+- **THEN** the push is refused with a message naming `mise install`
 
-#### Scenario: Nothing to review
+#### Scenario: A non-zero exit with a written result
 
-- **WHEN** the staged snapshot holds no reviewable file
-- **THEN** the output says there was nothing to review, not that a review was skipped
+- **WHEN** `ocr review` exits non-zero yet wrote a parsable result
+- **THEN** the push is refused with the exit status and the provider's last line, and nothing is cached
+
+#### Scenario: A partly failed review
+
+- **WHEN** some of the review's subtasks fail
+- **THEN** the range is reviewed again, up to twice, and the push is still refused when a run does not complete, with the findings obtained printed
+
+#### Scenario: No bypass
+
+- **WHEN** `OCR_SKIP` is set in the environment
+- **THEN** it has no effect and the review runs
+
+### Requirement: Every member declares its lints table
+
+In a workspace that defines lints, every member SHALL declare a `[lints]` table. Fork-owned crates in the strict clippy target SHALL inherit `[workspace.lints]`; an upstream-owned member intentionally outside that target SHALL declare an explicit empty opt-out listed in the lint test. The workspace SHALL deny `missing_lints_inheritance`, and `task scripts:test` SHALL reject an unlisted or missing table; CI SHALL run that test.
+
+#### Scenario: A member forgets its lints table
+
+- **WHEN** a crate joins a workspace that defines lints without declaring a `[lints]` table
+- **THEN** `task scripts:test` fails naming the crate and the two-line fix, instead of cargo printing a warning into a green build
+
+#### Scenario: A build of a dormant member
+
+- **WHEN** a crate that is not in the clippy selection is built on its own
+- **THEN** cargo prints no `missing_lints_inheritance` warning for any member of the workspace
+
+#### Scenario: A vendored member explicitly opts out
+
+- **WHEN** an upstream-owned crate is intentionally excluded from the fork's strict clippy target
+- **THEN** its manifest has an empty `[lints]` table, the opt-out is listed in the lint test, and upstream-sync guidance says to preserve that fork delta
+
+### Requirement: The review budget grows with the range
+
+The time budget of one review round SHALL be thirty minutes for ranges up to five commits and two more minutes per commit past the first five, capped at sixty minutes. A range over the cap SHALL be refused before OCR with actionable split guidance. A review that does not complete within its budget SHALL refuse the push as a timeout.
+
+#### Scenario: A long unpushed range
+
+- **WHEN** a range holds twenty commits
+- **THEN** each review round is budgeted sixty minutes, and the range is reviewed within that budget
+
+#### Scenario: A short range
+
+- **WHEN** a range holds up to five commits
+- **THEN** each review round is budgeted thirty minutes
+
+#### Scenario: A review that outgrows its budget
+
+- **WHEN** the review does not complete within the budget calculated for its range
+- **THEN** the push is refused with `review NOT run` naming the timeout
+
+#### Scenario: A range exceeds the per-round cap
+
+- **WHEN** a range holds more than twenty commits
+- **THEN** the push is refused before OCR and the output instructs the contributor to split the push into smaller stages

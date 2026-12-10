@@ -85,6 +85,7 @@
 - [ ] 10.2 Remove `whisper-rs` and its tests from the workspace, keep `parakeet-rs` for Ultra and `nemotron-rs` for the two Nemotron models, and keep only the crates the new engine uses; verify the server clippy and test suites
 - [ ] 10.3 Bundle ffmpeg 9.1 on Linux and verify the packaged app finds and runs it; update the macOS Intel/arm and Windows pins to 9.1
 - [ ] 10.4 Bump the server version to the next minor, publish the release, move `.server-version` after all assets exist, and rebuild the app pin
+  - Note: there is no server release line to publish or pin any more — `one-release-per-version` retired it; the server ships with the next app release, so this task ends at the app-release step.
 - [ ] 10.5 Run `task verify`, the gated model suite and the five-platform dev build; verify the manual desktop path for Russian, English, `auto`, GigaAM v4 RNN-T/CTC, Parakeet Ultra, both Nemotron models, VAD choices, diarization and TitaNet
 - [ ] 10.6 Verify the preserved contracts after the rewrite: the model load response still reports whether the time included a model load (the `server-interface` residency field), comparison runs use the selected VAD model, and the local Windows build needs only the Rust toolchain and the prebuilt GGML supply chain
 

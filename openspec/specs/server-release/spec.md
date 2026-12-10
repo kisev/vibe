@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines how the server is versioned and published: its own release line, independent of the app and of upstream, and the rule that consumers pin only to a complete published release.
+Defines how the server is versioned and published: inside the app release, one tag and one version for the app and its server, and the rule that consumers take the server from that release or build it from the tree.
 
 ## Requirements
 
