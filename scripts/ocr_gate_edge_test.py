@@ -231,6 +231,53 @@ class GateEdgeTest(unittest.TestCase):
         self.assertIn("ocr push gate blocked", output)
         self.assertNotIn("suppressed by a later commit", output)
 
+    def test_a_fix_that_shifts_lines_still_suppresses_the_finding(self) -> None:
+        # The finding's lines live in the reviewed commit's tree; the fix
+        # inserts lines above them and rewrites them, so only the old side of
+        # the cumulative diff can say the place changed.
+        make_repo(self.repo, remote=True)
+        lines = [f"line {index} = {index}" for index in range(1, 41)]
+        first = commit(self.repo, "file.py", "\n".join(lines[:2] + ["line 3 = early"] + lines[3:]) + "\n")
+        fixed = ["inserted = 1", "inserted = 2"] + lines[:2] + ["line 3 = fixed"] + lines[3:]
+        commit(self.repo, "file.py", "\n".join(fixed) + "\n")
+
+        result, output = self.run_main(
+            self.repo, {"STUB_MODE": "medium", "STUB_FINDING_SHA": first}
+        )
+
+        self.assertEqual(result, 0, output)
+        self.assertIn("suppressed by a later commit that changes this place", output)
+
+    def test_a_change_three_lines_below_the_finding_does_not_suppress(self) -> None:
+        # Context windows would swallow the finding; --unified=0 keeps the
+        # hunk to exactly the changed lines.
+        make_repo(self.repo, remote=True)
+        lines = [f"line {index} = {index}" for index in range(1, 41)]
+        first_content = lines[:2] + ["line 3 = early"] + lines[3:]
+        first = commit(self.repo, "file.py", "\n".join(first_content) + "\n")
+        commit(self.repo, "file.py", "\n".join(first_content[:5] + ["line 6 = changed"] + first_content[6:]) + "\n")
+
+        result, output = self.run_main(
+            self.repo, {"STUB_MODE": "medium", "STUB_FINDING_SHA": first}
+        )
+
+        self.assertEqual(result, 1, output)
+        self.assertNotIn("suppressed by a later commit", output)
+
+    def test_deleting_the_finding_s_file_suppresses_it(self) -> None:
+        make_repo(self.repo, remote=True)
+        lines = [f"line {index} = {index}" for index in range(1, 41)]
+        first = commit(self.repo, "file.py", "\n".join(lines[:2] + ["line 3 = early"] + lines[3:]) + "\n")
+        git(self.repo, "rm", "-q", "file.py")
+        git(self.repo, "commit", "-q", "-m", "remove the flagged file")
+
+        result, output = self.run_main(
+            self.repo, {"STUB_MODE": "medium", "STUB_FINDING_SHA": first}
+        )
+
+        self.assertEqual(result, 0, output)
+        self.assertIn("suppressed by a later commit that changes this place", output)
+
     def test_a_cached_finding_is_suppressed_by_a_later_fix(self) -> None:
         make_repo(self.repo, remote=True)
         lines = [f"line {index} = {index}" for index in range(1, 41)]

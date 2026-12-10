@@ -551,34 +551,48 @@ def commit_patch_id(root: Path, sha: str) -> str | None:
 Suppressor = Callable[[str, int, int], "str | None"]
 
 
-def commit_hunks(root: Path, sha: str) -> dict[str, list[tuple[int, int]]]:
-    """The new-side line ranges a commit's hunks cover, per file.
+def changed_files(root: Path, sha: str) -> set[str]:
+    """The files a commit itself touched (empty for a merge)."""
+    listed = run_git("diff-tree", "--no-commit-id", "--name-only", "-r", sha, cwd=root)
+    if listed.returncode != 0:
+        raise Refused(f"git could not list the files of {sha[:8]}: {listed.stderr.strip()}")
+    return set(listed.stdout.split())
 
-    The suppression rule asks whether a later commit changed the same place a
-    finding points at; hunks are git's own answer to "which lines".
+
+def range_coverage(root: Path, base: str, head: str) -> dict[str, list[tuple[int, int]]]:
+    """Old-side changed-line ranges of the cumulative diff base..head, per file.
+
+    The finding's line numbers live in the reviewed commit's tree, so the
+    only comparable coordinates are the OLD side of what changed after it.
+    `--unified=0` keeps hunks to exactly the changed lines — no context
+    window, and no dependence on the user's diff.context config. A whole-file
+    deletion covers every line, so findings in a deleted file suppress.
     """
-    diff = run_git("diff-tree", "-p", "--no-color", sha, cwd=root)
+    diff = run_git("diff", "--unified=0", base, head, cwd=root)
     if diff.returncode != 0:
-        raise Refused(f"git could not diff {sha[:8]}: {diff.stderr.strip()}")
-    hunks: dict[str, list[tuple[int, int]]] = {}
+        raise Refused(f"git could not diff {base[:8]}..{head[:8]}: {diff.stderr.strip()}")
+    coverage: dict[str, list[tuple[int, int]]] = {}
     path: str | None = None
     for line in diff.stdout.splitlines():
-        if line.startswith("+++ b/"):
+        if line.startswith("--- a/"):
             path = line[6:]
         elif line.startswith("@@") and path is not None:
-            # "@@ -old,count +start,count @@ ..." — the new side is what the
-            # commit leaves in the file.
+            # "@@ -start,count +start,count @@ ..." — the old side is the
+            # reviewed commit's coordinate system. A zero count is a pure
+            # insertion: it changes no old line, so it suppresses nothing.
             parts = line.split("@@")
-            new = parts[1].split("+", 1)[1].strip() if len(parts) > 2 and "+" in parts[1] else ""
-            start, _, count = new.partition(",")
+            old = parts[1].split("+", 1)[0].strip().lstrip("-") if len(parts) > 2 else ""
+            start, _, count = old.partition(",")
             try:
                 start_i = int(start)
                 count_i = int(count) if count else 1
             except ValueError as error:
-                raise Refused(f"git returned an unparseable hunk header in {sha[:8]}") from error
+                raise Refused(
+                    f"git returned an unparseable hunk header in {base[:8]}..{head[:8]}"
+                ) from error
             if count_i > 0:
-                hunks.setdefault(path, []).append((start_i, start_i + count_i - 1))
-    return hunks
+                coverage.setdefault(path, []).append((start_i, start_i + count_i - 1))
+    return coverage
 
 
 def finding_range(comment: dict) -> tuple[int, int] | None:
@@ -752,17 +766,31 @@ def review_commit(
     return refuse(f"{label}: the review did not complete")
 
 
-def make_suppressor(later: list[tuple[str, dict[str, list[tuple[int, int]]] | None]]) -> Suppressor:
-    """A per-commit check: which later commit changes the place a finding names."""
+def make_suppressor(
+    later: list[tuple[str, set[str]]],
+    coverage: dict[str, list[tuple[int, int]]],
+    fallback: str,
+) -> Suppressor:
+    """A per-commit check: which later commit changes the place a finding names.
+
+    `later` pairs each later commit with the files it itself touched, newest
+    knowledge last; `coverage` holds the cumulative old-side ranges for the
+    finding's commit, and `fallback` names the range head when only the net
+    change (for instance through a merge) can be attributed.
+    """
 
     def check(path: str, start_line: int, end_line: int) -> str | None:
-        for other, hunk_map in later:
-            if not hunk_map:
-                continue
-            for hunk_start, hunk_end in hunk_map.get(path, []):
-                if start_line <= hunk_end and hunk_start <= end_line:
-                    return other
-        return None
+        covered = False
+        for hunk_start, hunk_end in coverage.get(path, []):
+            if start_line <= hunk_end and hunk_start <= end_line:
+                covered = True
+                break
+        if not covered:
+            return None
+        for commit, files in reversed(later):
+            if path in files:
+                return commit
+        return fallback
 
     return check
 
@@ -870,22 +898,36 @@ def _main() -> int:
             f"{len(merges)} merge commit(s) skipped"
         )
         # Suppression: a finding only blocks while no later commit in this
-        # range changes the place it points at. Hunks that cannot be
-        # established suppress nothing — a finding then stays blocking.
-        hunks_by_sha: dict[str, dict[str, list[tuple[int, int]]] | None] = {}
+        # range changes the place it points at, measured on the old side of
+        # the cumulative diff from the finding's commit to the range head —
+        # the one coordinate system the finding's lines also live in. A diff
+        # that cannot be computed suppresses nothing — a finding then stays
+        # blocking.
+        coverage_cache: dict[str, dict[str, list[tuple[int, int]]] | None] = {}
+        touched_cache: dict[str, set[str] | None] = {}
         for sha in shas:
             try:
-                hunks_by_sha[sha] = commit_hunks(root, sha)
+                touched_cache[sha] = changed_files(root, sha)
             except Refused as error:
                 print(f"ocr push gate: {error}")
-                hunks_by_sha[sha] = None
+                touched_cache[sha] = None
         suppressors: dict[str, Suppressor] = {}
         for index, sha in enumerate(shas):
             later = [
-                (other, hunks_by_sha[other])
+                (other, touched_cache[other] or set())
                 for other in shas[index + 1 :]
             ]
-            suppressors[sha] = make_suppressor(later)
+            if sha not in coverage_cache:
+                try:
+                    coverage_cache[sha] = range_coverage(root, sha, target.head)
+                except Refused as error:
+                    print(f"ocr push gate: {error}")
+                    coverage_cache[sha] = None
+            coverage = coverage_cache[sha]
+            if coverage is None:
+                suppressors[sha] = make_suppressor([], {}, target.head)
+            else:
+                suppressors[sha] = make_suppressor(later, coverage, target.head)
 
         for sha, payload in cached_hits:
             blocking, low = classify(payload["comments"])
