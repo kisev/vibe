@@ -105,14 +105,16 @@ hash_file() {
     fi
 }
 
+# The input hashes are computed once here: the marker mismatch cleanup below
+# compares them field by field to drop only what the changed inputs staged.
+ffmpeg_input="$(hash_file scripts/ci/fetch_ffmpeg.py)"
+ggml_ci_input="$(hash_file scripts/ci/ggml-libs.sh)"
+ggml_input="$(hash_file scripts/ggml_libs.sh)"
+helper_input="$(hash_file scripts/ci/diarize-helper.sh)"
+build_input="$(hash_file scripts/server_build.sh)"
+
 serialize_provenance() {
     local sidecar_source="$1"
-    local ffmpeg_input ggml_ci_input ggml_input helper_input build_input
-    ffmpeg_input="$(hash_file scripts/ci/fetch_ffmpeg.py)"
-    ggml_ci_input="$(hash_file scripts/ci/ggml-libs.sh)"
-    ggml_input="$(hash_file scripts/ggml_libs.sh)"
-    helper_input="$(hash_file scripts/ci/diarize-helper.sh)"
-    build_input="$(hash_file scripts/server_build.sh)"
     printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' \
         "$sidecar_source" "$version" "$tag" "$tree_revision" "$tree_diff" \
         "$tree_status" "$tree_untracked" "$ffmpeg_input" "$ggml_ci_input" \
@@ -125,13 +127,24 @@ valid_binary() {
     [ -s "$1" ] && [ -x "$1" ]
 }
 
-# A marker that no longer matches means an input changed: drop what those
-# inputs staged so this run restages them, instead of certifying old bytes
-# with the new key. Local-server runs never read or write the marker and
+# A marker that no longer matches means an input changed: drop only what the
+# changed inputs staged, instead of certifying old bytes with the new key.
+# ffmpeg's bytes depend on the fetch pin alone; the helper builds from
+# server/ (the tree, ggml and helper-script inputs); the server restages on
+# any mismatch anyway. Local-server runs never read or write the marker and
 # already revalidate every sidecar at the end, so they are exempt: a
 # release-to-local toggle must not re-download a byte-identical ffmpeg.
 if [ "$local_server" != "1" ] && [ -f "$marker" ] && [ "$(cat "$marker")" != "$provenance" ]; then
-    rm -f "$ffmpeg" "$helper" "$marker"
+    old_marker="$(cat "$marker")"
+    old_fetch="$(cut -d'|' -f8 <<<"$old_marker")"
+    old_helper_inputs="$(cut -d'|' -f9,10,11 <<<"$old_marker")"
+    old_tree="$(cut -d'|' -f4,5,6,7 <<<"$old_marker")"
+    [ "$old_fetch" = "$ffmpeg_input" ] || rm -f "$ffmpeg"
+    if [ "$old_helper_inputs" != "$ggml_ci_input|$ggml_input|$helper_input" ] ||
+        [ "$old_tree" != "$tree_revision|$tree_diff|$tree_status|$tree_untracked" ]; then
+        rm -f "$helper"
+    fi
+    rm -f "$marker"
 fi
 
 if [ "$local_server" != "1" ] &&

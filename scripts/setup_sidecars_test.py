@@ -348,27 +348,38 @@ class SetupSidecarsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("download v1.1.0 vibe-server-linux-amd64", self.event_lines())
 
-    def test_release_noop_rebuilds_when_ffmpeg_or_ggml_inputs_change(self) -> None:
-        first = self.run_setup(LINUX)
+    def test_marker_mismatch_restages_only_what_its_inputs_changed(self) -> None:
+        first = self.run_setup(MAC, env={"STUB_TRIPLE": MAC})
         self.assertEqual(first.returncode, 0, first.stderr)
+        ffmpeg = self.binaries() / f"ffmpeg-{MAC}"
 
-        for index, name in enumerate(PROVENANCE_INPUTS, start=1):
-            with self.subTest(name=name):
-                path = self.root / name
-                path.write_bytes(path.read_bytes() + f"\n# changed {index}\n".encode())
-                result = self.run_setup(LINUX)
+        # The fetch pin changes: the server restages, the pinned ffmpeg
+        # re-fetches, the helper is untouched (it builds from server/).
+        base = len(self.event_lines())
+        path = self.root / "scripts/ci/fetch_ffmpeg.py"
+        path.write_bytes(path.read_bytes() + b"\n# changed\n")
+        result = self.run_setup(MAC, env={"STUB_TRIPLE": MAC})
+        lines = self.event_lines()[base:]
 
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(
-                    sum(line.startswith("download v1.1.0 ") for line in self.event_lines()),
-                    index + 1,
-                )
-                # A changed input also restages what it produced: the helper is
-                # rebuilt, never certified stale under the new provenance key.
-                self.assertEqual(
-                    sum(line.startswith("diarize ") for line in self.event_lines()),
-                    index + 1,
-                )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(lines.count("download v1.1.0 vibe-server-darwin-arm64"), 1)
+        self.assertEqual(lines.count("ffmpeg aarch64-apple-darwin"), 1)
+        self.assertNotIn("diarize aarch64-apple-darwin", lines)
+        self.assertNotIn("ggml-libs aarch64-apple-darwin", lines)
+
+        # A ggml input changes: the helper rebuilds, the pinned ffmpeg stays.
+        base = len(self.event_lines())
+        path = self.root / "scripts/ci/ggml-libs.sh"
+        path.write_bytes(path.read_bytes() + b"\n# changed\n")
+        result = self.run_setup(MAC, env={"STUB_TRIPLE": MAC})
+        lines = self.event_lines()[base:]
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(lines.count("download v1.1.0 vibe-server-darwin-arm64"), 1)
+        self.assertEqual(lines.count("ggml-libs aarch64-apple-darwin"), 1)
+        self.assertEqual(lines.count("diarize aarch64-apple-darwin"), 1)
+        self.assertNotIn("ffmpeg aarch64-apple-darwin", lines)
+        self.assertEqual(ffmpeg.read_bytes(), b"ffmpeg sidecar\n")
 
     def test_release_noop_rebuilds_a_missing_helper(self) -> None:
         first = self.run_setup(LINUX)
