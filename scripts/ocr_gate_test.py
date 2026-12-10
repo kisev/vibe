@@ -227,6 +227,20 @@ class ParsingTest(unittest.TestCase):
         self.assertFalse(ocr_gate.tool_calls_failed(payload))
         self.assertIsNone(ocr_gate.partial_failure({"tool_calls": {"total": 3, "failure": 0}}))
 
+    def test_a_critical_finding_is_not_summarised_as_medium_high(self) -> None:
+        out = StringIO()
+        with redirect_stdout(out):
+            code = ocr_gate.report(
+                [{"path": "a.rs", "start_line": 1, "severity": "critical", "content": "x"}],
+                [],
+                None,
+            )
+        text = out.getvalue()
+        self.assertEqual(code, 1)
+        self.assertIn("a.rs:1 [critical] x", text)
+        self.assertIn("1 blocking finding(s)", text)
+        self.assertNotIn("medium/high finding(s)", text)
+
     def test_refuse_partial_shows_the_findings_and_refuses(self) -> None:
         out = StringIO()
         with redirect_stdout(out):

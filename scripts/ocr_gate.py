@@ -261,7 +261,12 @@ def report(
     for comment in blocking:
         print(describe(comment))
     if blocking:
-        print(f"ocr push gate blocked: {len(blocking)} medium/high finding(s).")
+        # The blocking set is not just medium/high: a critical finding refuses
+        # the push too, and the verdict line must not hide which severity did it.
+        print(
+            f"ocr push gate blocked: {len(blocking)} blocking finding(s) "
+            "(medium, high or critical)."
+        )
         if low:
             if session_id:
                 print(
