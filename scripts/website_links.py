@@ -13,7 +13,10 @@ import httpx
 RELEASES_PATH = Path(__file__).resolve().parent.parent / "website/src/lib/latest_release.json"
 OWNER = "kisev"
 REPO = "vibe"
-BLACKLIST_PATTERNS = ["opencl", "nvidia", "older", ".rpm", "portable", "cuda", "ubuntu", "setup_", "arm64-setup"]
+# The app release carries the server beside the bundles (one release per
+# version); the download page lists the bundles only. The ffmpeg bundles are
+# already kept out by their extension.
+BLACKLIST_PATTERNS = ["opencl", "nvidia", "older", ".rpm", "portable", "cuda", "ubuntu", "setup_", "arm64-setup", "vibe-server-"]
 VALID_EXTENSION_RE = re.compile(r"\.(sig|json|zip|tar\.gz)$")
 
 
