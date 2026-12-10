@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
 import pathlib
+import shutil
 import urllib.request
 import zipfile
 
@@ -55,6 +55,12 @@ PINS: dict[str, tuple[str, str, str | None]] = {
     ),
 }
 
+TRIPLE_URLS: dict[str, str] = {
+    "x86_64-apple-darwin": "https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip",
+    "aarch64-apple-darwin": "https://www.osxexperts.net/ffmpeg91arm.zip",
+    "x86_64-pc-windows-msvc": "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+}
+
 
 def pin_for(url: str) -> tuple[str, str, str | None]:
     """The archive to download for `url`, its digest, and the binary digest if known."""
@@ -69,9 +75,24 @@ def pin_for(url: str) -> tuple[str, str, str | None]:
     return url, digest, None
 
 
+def url_for(triple: str, override: str | None = None) -> str:
+    """Resolve the source URL without allowing a target's pin to be overridden."""
+    pinned_url = TRIPLE_URLS.get(triple)
+    if pinned_url is not None:
+        if override and override != pinned_url:
+            raise SystemExit(
+                f"FFMPEG_URL mismatch for {triple}: expected its pinned URL {pinned_url}, "
+                f"got {override}"
+            )
+        return override or pinned_url
+    if override:
+        return override
+    raise SystemExit(f"no ffmpeg archive is configured for target {triple}")
+
+
 def main() -> None:
-    url = os.environ["FFMPEG_URL"]
     triple = os.environ["TRIPLE"]
+    url = url_for(triple, os.environ.get("FFMPEG_URL") or None)
     exe = os.environ.get("EXE", "")
     pinned_url, expected, binary_expected = pin_for(url)
     tmp = pathlib.Path(os.environ["RUNNER_TEMP"]) / "ffmpeg-download"
