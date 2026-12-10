@@ -66,6 +66,7 @@ class ReleaseContractsTest(unittest.TestCase):
             "server_asset_name.sh",
             "verify_server_asset.sh",
             "check_release_assets.sh",
+            "check-server.sh",
         ):
             shutil.copy2(CI / name, self.root / "scripts/ci" / name)
         gh = self.bin / "gh"
@@ -138,7 +139,7 @@ class ReleaseContractsTest(unittest.TestCase):
     def test_verify_rejects_bad_version_or_commit(self) -> None:
         binary = self.assets / "vibe-server-windows-amd64.exe"
         binary.write_text(
-            "#!/usr/bin/env bash\necho 'vibe-server 1.2.2'\n# commit missing\n",
+            "#!/usr/bin/env bash\necho 'vibe-server 1.2.2'\n# commit deadbeef\n",
             encoding="utf-8",
         )
         binary.chmod(0o755)
@@ -176,6 +177,27 @@ class ReleaseContractsTest(unittest.TestCase):
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("does not contain GITHUB_SHA", result.stderr)
+
+    def test_verify_refuses_without_a_commit_to_check(self) -> None:
+        binary = self.assets / "vibe-server-linux-amd64"
+        binary.write_text(
+            "#!/usr/bin/env bash\necho 'vibe-server 1.2.3'\n# commit deadbeef\n",
+            encoding="utf-8",
+        )
+        binary.chmod(0o755)
+        environment = dict(
+            self.env,
+            TRIPLE="x86_64-unknown-linux-gnu",
+            EXE="",
+            TAG="v1.2.3",
+            EXPECTED_VERSION="1.2.3",
+        )
+        environment.pop("GITHUB_SHA", None)
+
+        result = self.run_script("verify_server_asset.sh", environment)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("GITHUB_SHA is required", result.stderr)
 
     def make_release_assets(self) -> list[str]:
         names = [name + (".exe" if triple.endswith("msvc") else "") for triple, name in TRIPLES.items()]
@@ -365,6 +387,113 @@ class ReleaseContractsTest(unittest.TestCase):
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("sequence does not match tag", result.stderr)
+
+    def test_dev_release_resolves_its_version_from_the_release_name(self) -> None:
+        names = [
+            "vibe-server-darwin-arm64",
+            "vibe-server-darwin-amd64",
+            "vibe-server-linux-amd64",
+            "vibe-server-linux-arm64",
+            "vibe-server-windows-amd64.exe",
+        ]
+        environment = dict(
+            self.env,
+            TAG="dev.42",
+            STUB_RELEASE_NAME="Dev build 1.1.0-dev.42.abcdef0",
+            STUB_ASSET_NAMES="\n".join(names),
+        )
+
+        result = self.run_script("check_release_assets.sh", environment)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("EXPECTED_SERVER_VERSION=1.1.0-dev.42.abcdef0", result.stdout)
+
+    def test_release_tag_must_be_v_prefixed(self) -> None:
+        names = [
+            "vibe-server-darwin-arm64",
+            "vibe-server-darwin-amd64",
+            "vibe-server-linux-amd64",
+            "vibe-server-linux-arm64",
+            "vibe-server-windows-amd64.exe",
+            "vibe-server-darwin-arm64-with-ffmpeg.tar.gz",
+            "vibe-server-darwin-amd64-with-ffmpeg.tar.gz",
+            "vibe-server-windows-amd64-with-ffmpeg.zip",
+        ]
+        environment = dict(
+            self.env,
+            TAG="1.2.3",
+            STUB_RELEASE_NAME="v1.2.3",
+            STUB_ASSET_NAMES="\n".join(names),
+        )
+
+        result = self.run_script("check_release_assets.sh", environment)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("release tag must be v-prefixed", result.stderr)
+
+    def test_release_asset_check_refuses_an_unknown_bundle_switch(self) -> None:
+        names = self.make_release_assets()
+        environment = dict(
+            self.env,
+            TAG="v1.2.3",
+            STUB_RELEASE_NAME="v1.2.3",
+            STUB_ASSET_NAMES="\n".join(names),
+            CHECK_BUNDLES="true",
+        )
+
+        result = self.run_script("check_release_assets.sh", environment)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("CHECK_BUNDLES must be 0 or 1, not 'true'", result.stderr)
+
+    def test_check_server_compares_the_exact_version_line(self) -> None:
+        binaries = self.root / "desktop/src-tauri/binaries"
+        binaries.mkdir(parents=True)
+        binary = binaries / "vibe-server-x86_64-unknown-linux-gnu"
+        binary.write_text(
+            "#!/usr/bin/env bash\n"
+            "echo 'vibe-server 1.2.3'\n"
+            "# commit deadbeef\n",
+            encoding="utf-8",
+        )
+        binary.chmod(0o755)
+        environment = dict(
+            self.env,
+            TRIPLE="x86_64-unknown-linux-gnu",
+            EXE="",
+            EXPECTED_VERSION="1.2.3",
+            GITHUB_SHA="deadbeef",
+        )
+
+        result = self.run_script("check-server.sh", environment)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        environment["EXPECTED_VERSION"] = "1.2.4"
+        result = self.run_script("check-server.sh", environment)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(
+            "server version mismatch: expected 'vibe-server 1.2.4', got 'vibe-server 1.2.3'",
+            result.stderr,
+        )
+
+    def test_check_server_refuses_without_an_expected_version(self) -> None:
+        binaries = self.root / "desktop/src-tauri/binaries"
+        binaries.mkdir(parents=True)
+        binary = binaries / "vibe-server-x86_64-unknown-linux-gnu"
+        binary.write_text("#!/usr/bin/env bash\necho 'vibe-server 1.2.3'\n", encoding="utf-8")
+        binary.chmod(0o755)
+        environment = dict(
+            self.env,
+            TRIPLE="x86_64-unknown-linux-gnu",
+            EXE="",
+            GITHUB_SHA="deadbeef",
+        )
+        environment.pop("EXPECTED_VERSION", None)
+
+        result = self.run_script("check-server.sh", environment)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("EXPECTED_VERSION is required", result.stderr)
 
     def test_server_bundle_packages_the_already_staged_ffmpeg(self) -> None:
         binary = self.root / "vibe-server"

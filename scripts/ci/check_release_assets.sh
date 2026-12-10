@@ -58,8 +58,17 @@ trap 'rm -rf "$tmp"' EXIT
 # The bundle inspection is platform-independent, so callers that run it in
 # every matrix cell set CHECK_BUNDLES=0 and keep only the name and version
 # resolution (the per-cell download of the bundles is then done once
-# elsewhere).
-if [[ "$tag" != dev.* ]] && [[ "${CHECK_BUNDLES:-1}" == "1" ]]; then
+# elsewhere). Only 0 and 1 are answers: anything else is a caller's typo, and
+# letting it fall through would silently skip the strongest check here.
+bundle_check="${CHECK_BUNDLES:-1}"
+case "$bundle_check" in
+0 | 1) ;;
+*)
+    echo "CHECK_BUNDLES must be 0 or 1, not '$bundle_check'" >&2
+    exit 1
+    ;;
+esac
+if [[ "$tag" != dev.* ]] && [[ "$bundle_check" == "1" ]]; then
     python="$(command -v python3 || command -v python || true)"
     [ -n "$python" ] || {
         echo "Python is required to inspect release bundles" >&2
