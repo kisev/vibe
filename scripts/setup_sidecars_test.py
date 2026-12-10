@@ -381,6 +381,24 @@ class SetupSidecarsTest(unittest.TestCase):
         self.assertNotIn("ffmpeg aarch64-apple-darwin", lines)
         self.assertEqual(ffmpeg.read_bytes(), b"ffmpeg sidecar\n")
 
+    def test_a_server_tree_change_rebuilds_the_helper_but_keeps_ffmpeg(self) -> None:
+        first = self.run_setup(MAC, env={"STUB_TRIPLE": MAC})
+        self.assertEqual(first.returncode, 0, first.stderr)
+        ffmpeg = self.binaries() / f"ffmpeg-{MAC}"
+        base = len(self.event_lines())
+
+        result = self.run_setup(
+            MAC, env={"STUB_TRIPLE": MAC, "STUB_TREE_REVISION": "tree-b"}
+        )
+        lines = self.event_lines()[base:]
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(lines.count("download v1.1.0 vibe-server-darwin-arm64"), 1)
+        self.assertEqual(lines.count("ggml-libs aarch64-apple-darwin"), 1)
+        self.assertEqual(lines.count("diarize aarch64-apple-darwin"), 1)
+        self.assertNotIn("ffmpeg aarch64-apple-darwin", lines)
+        self.assertEqual(ffmpeg.read_bytes(), b"ffmpeg sidecar\n")
+
     def test_release_noop_rebuilds_a_missing_helper(self) -> None:
         first = self.run_setup(LINUX)
         self.assertEqual(first.returncode, 0, first.stderr)

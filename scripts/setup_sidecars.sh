@@ -131,20 +131,32 @@ valid_binary() {
 # changed inputs staged, instead of certifying old bytes with the new key.
 # ffmpeg's bytes depend on the fetch pin alone; the helper builds from
 # server/ (the tree, ggml and helper-script inputs); the server restages on
-# any mismatch anyway. Local-server runs never read or write the marker and
-# already revalidate every sidecar at the end, so they are exempt: a
-# release-to-local toggle must not re-download a byte-identical ffmpeg.
+# any mismatch anyway. The marker itself is kept: a mismatching marker never
+# grants the no-op, a successful run replaces it atomically, and an aborted
+# run leaves the field gates for its successor — deleting it up front would
+# leave a state where only the final validity checks speak. Local-server
+# runs never read or write the marker and already revalidate every sidecar
+# at the end, so they are exempt: a release-to-local toggle must not
+# re-download a byte-identical ffmpeg.
 if [ "$local_server" != "1" ] && [ -f "$marker" ] && [ "$(cat "$marker")" != "$provenance" ]; then
     old_marker="$(cat "$marker")"
     old_fetch="$(cut -d'|' -f8 <<<"$old_marker")"
     old_helper_inputs="$(cut -d'|' -f9,10,11 <<<"$old_marker")"
     old_tree="$(cut -d'|' -f4,5,6,7 <<<"$old_marker")"
     [ "$old_fetch" = "$ffmpeg_input" ] || rm -f "$ffmpeg"
-    if [ "$old_helper_inputs" != "$ggml_ci_input|$ggml_input|$helper_input" ] ||
+    # Without git metadata the tree fields collapse to placeholders, so
+    # server/ edits are invisible to the key: treat the tree as unmeasured
+    # and restage the helper rather than certify bytes it may not match.
+    tree_unmeasured=false
+    if [ "$tree_revision" = "unknown" ] || [ "$tree_diff" = "unavailable" ] ||
+        [ "$tree_status" = "unavailable" ] || [ "$tree_untracked" = "unavailable" ]; then
+        tree_unmeasured=true
+    fi
+    if $tree_unmeasured ||
+        [ "$old_helper_inputs" != "$ggml_ci_input|$ggml_input|$helper_input" ] ||
         [ "$old_tree" != "$tree_revision|$tree_diff|$tree_status|$tree_untracked" ]; then
         rm -f "$helper"
     fi
-    rm -f "$marker"
 fi
 
 if [ "$local_server" != "1" ] &&
