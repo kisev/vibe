@@ -1,0 +1,86 @@
+[
+  {
+    "path": "taskfile.yml",
+    "text": "Renaming the target drops `review:staged`, but `docs/how-to/check-your-change.md` still tells contributors to run `task review:staged`",
+    "closed_by": "b68883a7",
+    "reason": "docs/how-to/check-your-change.md documents task review:push and states OCR_SKIP has no effect (part C)",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "lefthook.yml",
+    "text": "Dropping the pre-commit review also leaves `openspec/specs/dev-tooling/spec.md` contradicting the hooks",
+    "closed_by": "28cf02be",
+    "reason": "openspec/specs/dev-tooling/spec.md and the ocr-gate-budget delta describe the pre-push gate (part E)",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "lefthook.yml",
+    "text": "Command order is not the file order: lefthook executes the commands of a hook in alphabetical order",
+    "closed_by": "061c4a88",
+    "reason": "verify and review carry explicit priorities, so verify gates the review",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/check-server.sh",
+    "text": "This new comparison branch has no test: `scripts/ci/release_contracts_test.py` copies only",
+    "closed_by": "2c124b8e",
+    "reason": "release_contracts_test.py covers the exact version line and the refusal without an expected version",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/check_release_assets.sh",
+    "text": "The dev path has no positive test: `release_contracts_test.py` only covers a sequence mismatch.",
+    "closed_by": "2c124b8e",
+    "reason": "release_contracts_test.py resolves a dev release's version from its name and rejects a non-v tag",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/publish_server.sh",
+    "text": "This script is not invoked from anywhere: no workflow and no `taskfile.yml` target references `publish_server.sh`",
+    "closed_by": "b68883a7",
+    "reason": "release.yml and dev-build.yml run task ci:publish-server in every matrix cell (part C)",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/check_release_assets.sh",
+    "text": "The expected server version is derived from the application tag alone",
+    "closed_by": "b68883a7",
+    "reason": "the server-v line is retired: the server is built and published with the app version (part C)",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/server_source.sh",
+    "text": "Nothing in the repository ever passes a tag to this script",
+    "closed_by": "65fe7d4c",
+    "reason": "setup_sidecars.sh asks server_source.sh whether server/ is that tag's tree (part B2)",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/check_release_assets.sh",
+    "text": "The completeness gate never inspects the *content* of any asset",
+    "closed_by": "b68883a7",
+    "reason": "release.yml and dev-build.yml run ci:verify-server-asset per cell, which checks the downloaded asset's version and commit (part C)",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/package_server_release.sh",
+    "text": "Making the ffmpeg argument required is a breaking interface change",
+    "closed_by": "b68883a7",
+    "reason": "server-release.yml is deleted; publish_server.sh passes the staged ffmpeg as the fifth argument (part C)",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/check_release_assets.sh",
+    "text": "Name mismatch across this contract: this script exports `EXPECTED_SERVER_VERSION`",
+    "closed_by": "b68883a7",
+    "reason": "each job sets the name its own script reads; server-test.yml consumes EXPECTED_SERVER_VERSION directly (part C)",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/check-server.sh",
+    "text": "This makes `EXPECTED_VERSION` mandatory, but the only caller of this script",
+    "closed_by": "b68883a7",
+    "reason": "dev-build.yml and release.yml export EXPECTED_VERSION for ci:check-server (part C)",
+    "added": "2026-12-11"
+  }
+]

@@ -30,6 +30,8 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import date
 from pathlib import Path
 from typing import NamedTuple
 
@@ -47,6 +49,17 @@ PREVIEW_TIMEOUT_SECONDS = 120
 MAX_REVIEW_BASES = 64
 MAX_REVIEW_RANGES = 8
 EFFORT_ROUNDS: dict[str, int] = {"low": 1, "medium": 2, "high": 3}
+# Commits of one range are reviewed independently, so a few OCR sessions run at
+# once: three keeps a long chain from costing its length in wall-clock hours and
+# still leaves the provider room to answer. Each session gets its own temporary
+# directory and its own review, so a commit that must be reviewed again occupies
+# one worker and never holds the others back.
+REVIEW_PARALLEL = 3
+# Waivers name a finding a later commit closed somewhere else — another file, a
+# test, a workflow. The text is a normalised prefix so a reworded tail of the
+# finding still matches; a short prefix would waive findings it never meant.
+WAIVERS_FILE = "scripts/ocr_waivers.json"
+WAIVER_TEXT_MIN = 24
 
 
 def review_minutes(commits: int) -> int:
@@ -255,11 +268,14 @@ def report(
     low: list[dict],
     session_id: str | None,
     range_name: str | None = None,
+    waived: int = 0,
 ) -> int:
     if range_name:
         print(f"ocr push gate: verdict for {range_name}")
     for comment in blocking:
         print(describe(comment))
+    if waived:
+        print(f"ocr push gate: {waived} waived (see {WAIVERS_FILE}).")
     if blocking:
         # The blocking set is not just medium/high: a critical finding refuses
         # the push too, and the verdict line must not hide which severity did it.
@@ -628,6 +644,106 @@ def filter_suppressed(blocking: list[dict], suppressor: Suppressor) -> list[dict
     return kept
 
 
+def waiver_text(value: object) -> str:
+    """A finding's or a waiver's text, normalised for prefix matching."""
+    return " ".join(str(value or "").split()).casefold()
+
+
+class Waivers:
+    """Findings a later commit closed somewhere other than the place they name.
+
+    The gate's own suppression only sees a fix that changes the same lines, so a
+    finding closed by a test, a doc or a workflow would refuse the push forever.
+    A waiver records that closure once, with the commit that did it; anything the
+    file does not name still blocks, and a file that cannot be read or parsed
+    refuses instead of quietly waiving nothing.
+    """
+
+    def __init__(self, entries: list[dict]) -> None:
+        self.entries = entries
+
+    def match(self, comment: dict) -> dict | None:
+        path = comment.get("path")
+        text = waiver_text(comment.get("content"))
+        if not path or not text:
+            return None
+        for entry in self.entries:
+            if entry["path"] != path:
+                continue
+            prefix = waiver_text(entry["text"])
+            if len(prefix) >= WAIVER_TEXT_MIN and text.startswith(prefix):
+                return entry
+        return None
+
+
+def _waiver_date(entry: dict, field: str, index: int) -> date:
+    try:
+        return date.fromisoformat(str(entry[field]))
+    except (KeyError, ValueError) as error:
+        raise Refused(
+            f"{WAIVERS_FILE} entry {index}: '{field}' must be an ISO date (YYYY-MM-DD)"
+        ) from error
+
+
+def load_waivers(root: Path, today: date | None = None) -> Waivers:
+    """Read the committed waivers, dropping the ones that have expired."""
+    path = root / WAIVERS_FILE
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return Waivers([])
+    except OSError as error:
+        raise Refused(f"could not read {WAIVERS_FILE}: {error}") from error
+    try:
+        data = json.loads(raw)
+    except ValueError as error:
+        raise Refused(f"{WAIVERS_FILE} is not valid JSON: {error}") from error
+    if isinstance(data, dict):
+        data = data.get("waivers")
+    if not isinstance(data, list):
+        raise Refused(f"{WAIVERS_FILE} must hold a list of waivers")
+
+    today = today or date.today()
+    entries: list[dict] = []
+    for index, entry in enumerate(data, 1):
+        if not isinstance(entry, dict):
+            raise Refused(f"{WAIVERS_FILE} entry {index} is not an object")
+        for field in ("path", "text", "closed_by", "reason"):
+            value = entry.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise Refused(f"{WAIVERS_FILE} entry {index}: '{field}' is required")
+        if len(waiver_text(entry["text"])) < WAIVER_TEXT_MIN:
+            raise Refused(
+                f"{WAIVERS_FILE} entry {index}: 'text' must be at least "
+                f"{WAIVER_TEXT_MIN} characters of the finding it closes"
+            )
+        _waiver_date(entry, "added", index)
+        if "expires" in entry and _waiver_date(entry, "expires", index) < today:
+            continue
+        entries.append(entry)
+    return Waivers(entries)
+
+
+def apply_waivers(blocking: list[dict], waivers: Waivers | None) -> tuple[list[dict], int]:
+    """Drop the findings a waiver names, printing each with the commit that closed it."""
+    if waivers is None:
+        return blocking, 0
+    kept: list[dict] = []
+    waived = 0
+    for comment in blocking:
+        entry = waivers.match(comment)
+        if entry is None:
+            kept.append(comment)
+            continue
+        waived += 1
+        print(f"ocr push gate: {describe(comment)}")
+        print(
+            f"ocr push gate: waived by {WAIVERS_FILE} — closed by "
+            f"{str(entry['closed_by'])[:8]}: {entry['reason']}"
+        )
+    return kept, waived
+
+
 def review_commit(
     root: Path,
     command: list[str],
@@ -635,6 +751,7 @@ def review_commit(
     identifier: str | None = None,
     minutes: int = BASE_REVIEW_MINUTES,
     suppressor: Suppressor | None = None,
+    waivers: Waivers | None = None,
 ) -> int:
     """Review one commit and return the gate's exit code for it."""
     label = f"commit {sha[:8]}"
@@ -652,8 +769,9 @@ def review_commit(
             blocking, low = classify(cached["comments"])
             if suppressor is not None:
                 blocking = filter_suppressed(blocking, suppressor)
+            blocking, waived = apply_waivers(blocking, waivers)
             print(f"ocr push gate: cached verdict for {label}")
-            return report(blocking, low, cached.get("session_id"), label)
+            return report(blocking, low, cached.get("session_id"), label, waived=waived)
 
     print(
         f"ocr push gate: reviewing {label} ("
@@ -767,7 +885,8 @@ def review_commit(
         blocking, low = classify(comments)
         if suppressor is not None:
             blocking = filter_suppressed(blocking, suppressor)
-        return report(blocking, low, session_id, label)
+        blocking, waived = apply_waivers(blocking, waivers)
+        return report(blocking, low, session_id, label, waived=waived)
     return refuse(f"{label}: the review did not complete")
 
 
@@ -842,6 +961,13 @@ def _main() -> int:
     command = ocr_command()
     if command is None:
         return refuse("ocr is not installed (mise install)")
+
+    try:
+        waivers = load_waivers(root)
+    except Refused as error:
+        return refuse(str(error))
+    if waivers.entries:
+        print(f"ocr push gate: {len(waivers.entries)} waiver(s) from {WAIVERS_FILE}")
 
     worst_case_seconds = sum(
         (review_timeout_seconds(BASE_REVIEW_MINUTES) + PREVIEW_TIMEOUT_SECONDS)
@@ -938,18 +1064,52 @@ def _main() -> int:
             blocking, low = classify(payload["comments"])
             if blocking:
                 blocking = filter_suppressed(blocking, suppressors[sha])
-            if not blocking and not low:
+            blocking, waived = apply_waivers(blocking, waivers)
+            if not blocking and not low and not waived:
                 continue
-            worst = max(worst, report(blocking, low, payload.get("session_id"), f"commit {sha[:8]}"))
-        for sha, identifier in uncovered:
+            worst = max(
+                worst,
+                report(
+                    blocking,
+                    low,
+                    payload.get("session_id"),
+                    f"commit {sha[:8]}",
+                    waived=waived,
+                ),
+            )
+        if uncovered:
+            # Commits are independent, so a handful of reviews run at once; each
+            # has its own temporary directory and its own OCR session, and a
+            # commit that has to be reviewed again occupies one worker only.
+            workers = min(REVIEW_PARALLEL, len(uncovered))
+            print(
+                f"ocr push gate: reviewing {len(uncovered)} commit(s), "
+                f"{workers} in parallel"
+            )
             started = time.monotonic()
-            try:
-                code = review_commit(root, command, sha, identifier, suppressor=suppressors[sha])
-            except Exception as error:  # noqa: BLE001 — the push stops whatever broke
-                code = refuse(f"commit {sha[:8]}: review crashed: {error!r}")
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                pending = {
+                    pool.submit(
+                        review_commit,
+                        root,
+                        command,
+                        sha,
+                        identifier,
+                        BASE_REVIEW_MINUTES,
+                        suppressors[sha],
+                        waivers,
+                    ): sha
+                    for sha, identifier in uncovered
+                }
+                for future in as_completed(pending):
+                    sha = pending[future]
+                    try:
+                        code = future.result()
+                    except Exception as error:  # noqa: BLE001 — the push stops whatever broke
+                        code = refuse(f"commit {sha[:8]}: review crashed: {error!r}")
+                    worst = max(worst, code)
             review_seconds += time.monotonic() - started
-            reviewed_count += 1
-            worst = max(worst, code)
+            reviewed_count += len(uncovered)
     if reviewed_count:
         print(
             f"ocr push gate: reviewed {reviewed_count} commit(s) "

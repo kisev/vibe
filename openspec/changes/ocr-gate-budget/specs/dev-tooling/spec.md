@@ -120,6 +120,31 @@ After `task verify`, the pre-push hook SHALL review every commit on local branch
 - **WHEN** a later commit changes the same file but not the finding's lines
 - **THEN** the finding still refuses the push
 
+#### Scenario: A waiver names a finding a later commit closed elsewhere
+
+- **WHEN** a blocking finding matches a committed waiver's path and normalised text prefix
+- **THEN** the finding is printed with the commit that closed it, counts as waived in the report, and does not refuse the push
+
+#### Scenario: A waiver that does not describe the finding
+
+- **WHEN** a blocking finding differs from every waiver in path or in text
+- **THEN** the finding still refuses the push
+
+#### Scenario: An expired waiver
+
+- **WHEN** a waiver's `expires` date has passed
+- **THEN** the waiver is ignored and the finding refuses the push again
+
+#### Scenario: A waiver file that cannot be used
+
+- **WHEN** `scripts/ocr_waivers.json` is not valid JSON or a record lacks a field
+- **THEN** the push is refused rather than waiving anything
+
+#### Scenario: Several commits need a review
+
+- **WHEN** more than one commit of the push has no cached verdict
+- **THEN** three reviews run at once, each in its own temporary directory and OCR session, the report names how many run in parallel and how many came from cache, and a commit that must be reviewed again holds no other review back
+
 #### Scenario: A finding with no established place
 
 - **WHEN** a blocking finding carries no usable line range

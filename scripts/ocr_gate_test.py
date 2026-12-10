@@ -283,6 +283,18 @@ class ParsingTest(unittest.TestCase):
         self.assertIsNone(ocr_gate.extract_comments(fixture))
 
 
+class RepositoryWaiverTest(unittest.TestCase):
+    def test_the_committed_waivers_load(self) -> None:
+        # A waiver file that does not parse refuses every push; the one this
+        # repository ships must load and name at least the closures it records.
+        waivers = ocr_gate.load_waivers(Path(__file__).resolve().parents[1])
+
+        self.assertTrue(waivers.entries)
+        for entry in waivers.entries:
+            self.assertTrue(entry["closed_by"])
+            self.assertTrue(entry["reason"])
+
+
 class GateTest(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
@@ -368,7 +380,80 @@ class GateTest(unittest.TestCase):
 
         reviews = self.reviews()
         self.assertEqual(len(reviews), 3)
-        self.assertEqual([review[review.index("--commit") + 1] for review in reviews], shas)
+        # Commits are reviewed in parallel, so the recorded order is not the range order.
+        self.assertEqual(
+            {review[review.index("--commit") + 1] for review in reviews}, set(shas)
+        )
+
+    def test_uncovered_commits_are_reviewed_three_at_a_time(self) -> None:
+        for line in ("b = 2", "c = 3", "d = 4", "e = 5"):
+            commit(self.repo, line)
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("4 commit(s), 3 in parallel", result.stdout)
+        self.assertEqual(len(self.reviews()), 4)
+
+    def write_waiver(self, **overrides: str) -> None:
+        entry = {
+            "path": "file.py",
+            "text": "A deliberately reported finding.",
+            "closed_by": "deadbeef",
+            "reason": "the test closes it here",
+            "added": "2026-01-01",
+        }
+        entry.update(overrides)
+        scripts = self.repo / "scripts"
+        scripts.mkdir(exist_ok=True)
+        (scripts / "ocr_waivers.json").write_text(
+            json.dumps([entry]), encoding="utf-8"
+        )
+
+    def test_a_waiver_closes_a_finding_a_later_commit_fixed_elsewhere(self) -> None:
+        commit(self.repo, "b = 2")
+        self.write_waiver()
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="medium")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 waived", result.stdout)
+        self.assertIn("closed by deadbeef: the test closes it here", result.stdout)
+
+    def test_a_waiver_for_another_path_or_wording_still_blocks(self) -> None:
+        commit(self.repo, "b = 2")
+        for overrides in (
+            {"path": "other.py"},
+            {"text": "A completely different finding that never appeared."},
+        ):
+            with self.subTest(overrides=overrides):
+                self.write_waiver(**overrides)
+                result = run_gate(self.repo, self.stub, STUB_MODE="medium")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertNotIn("waived", result.stdout)
+
+    def test_an_expired_waiver_still_blocks(self) -> None:
+        commit(self.repo, "b = 2")
+        self.write_waiver(expires="2000-01-01")
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="medium")
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertNotIn("waived", result.stdout)
+
+    def test_an_unreadable_waiver_file_refuses_rather_than_waiving(self) -> None:
+        commit(self.repo, "b = 2")
+        scripts = self.repo / "scripts"
+        scripts.mkdir(exist_ok=True)
+        for body, expected in (
+            ("{not json", "is not valid JSON"),
+            ('[{"path": "file.py", "text": "short", "closed_by": "x", "reason": "y", "added": "2026-01-01"}]', "at least"),
+        ):
+            with self.subTest(body=body):
+                (scripts / "ocr_waivers.json").write_text(body, encoding="utf-8")
+                result = run_gate(self.repo, self.stub, STUB_MODE="medium")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(expected, result.stdout)
 
     def test_medium_finding_refuses_the_push_and_names_the_finding(self) -> None:
         commit(self.repo, "b = 2")
@@ -668,7 +753,11 @@ class GateTest(unittest.TestCase):
         result = run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([review[review.index("--commit") + 1] for review in self.reviews()], later)
+        # The two later commits are reviewed in parallel; only the set is fixed.
+        self.assertEqual(
+            {review[review.index("--commit") + 1] for review in self.reviews()},
+            set(later),
+        )
 
 
 if __name__ == "__main__":
