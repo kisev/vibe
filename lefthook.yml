@@ -98,17 +98,22 @@ pre-push:
   # Sequential and fail-fast: `task verify` runs first and its failure refuses
   # the push before the expensive OCR review starts. Without `piped`, hook
   # commands run concurrently and either order wastes a failed run's work.
+  # Lefthook orders piped commands alphabetically, not by their place in this
+  # file, so the explicit priorities below — not the definitions — are what
+  # keep the cheap gate ahead of the review.
   piped: true
   commands:
     # The same set the workflows run: lint, format:check, rustfmt, clippy over
     # both workspaces, the dependency gates, the unit suites and the E2E suite.
     verify:
+      priority: 1
       run: task verify
     # Reviews everything that was not pushed with OCR: every commit on every
     # local branch and tag that no remote ref contains. A medium/high finding
     # refuses the push, and so does a review that did not complete: there is
     # no skip, and the gate never fails open.
     review:
+      priority: 2
       run: task review:push
 
 commit-msg:
