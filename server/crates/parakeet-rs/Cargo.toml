@@ -13,3 +13,7 @@ rustfft = "6.4"
 thiserror = "2"
 ggml-rs-sys = { path = "../ggml-rs-sys" }
 vad-rs = { path = "../vad-rs" }
+
+# Fork-side opt-out: upstream-owned crate, intentionally outside server:clippy.
+# Keep this empty table and the test allowlist through upstream restores.
+[lints]

@@ -34,3 +34,9 @@ unwrap_used = "warn"
 # Inheritance is opt-in: a member receives these only when its own manifest
 # declares `[lints] workspace = true`, and server:clippy must also name it
 # with -p. A member with neither is not linted by these rules at all.
+
+[workspace.lints.cargo]
+# scripts/cargo_lints_test.py enforces that every member declares its lints
+# table, including members that inherit nothing. This cargo lint is defense in
+# depth: it can only reach members that inherit workspace lints.
+missing_lints_inheritance = "deny"

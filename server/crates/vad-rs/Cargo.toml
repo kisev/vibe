@@ -12,3 +12,7 @@ ggml-rs-sys = { path = "../ggml-rs-sys" }
 
 [dev-dependencies]
 hound = "3.5"
+
+# Fork-side opt-out: upstream-owned crate, intentionally outside server:clippy.
+# Keep this empty table and the test allowlist through upstream restores.
+[lints]

@@ -2,8 +2,12 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 fn main() {
-    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    let root = manifest_dir.parent().and_then(Path::parent).unwrap();
+    let manifest_dir =
+        PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|error| panic!("CARGO_MANIFEST_DIR is not set: {error}")));
+    let root = manifest_dir
+        .parent()
+        .and_then(Path::parent)
+        .unwrap_or_else(|| panic!("ggml-rs-sys manifest must be inside server/crates"));
     let include_dir = root.join("libs/include");
     let lib_dir = root.join("libs/lib");
     let wrapper = manifest_dir.join("wrapper.h");
@@ -34,11 +38,13 @@ fn main() {
             }
         }
     }
-    bindings
+    let bindings = bindings
         .generate()
-        .expect("failed to generate GGML bindings")
-        .write_to_file(PathBuf::from(env::var("OUT_DIR").unwrap()).join("bindings.rs"))
-        .expect("failed to write bindings");
+        .unwrap_or_else(|error| panic!("failed to generate GGML bindings: {error}"));
+    let out_dir = env::var("OUT_DIR").unwrap_or_else(|error| panic!("OUT_DIR is not set: {error}"));
+    bindings
+        .write_to_file(PathBuf::from(out_dir).join("bindings.rs"))
+        .unwrap_or_else(|error| panic!("failed to write GGML bindings: {error}"));
 
     println!("cargo:include={}", include_dir.display());
     println!("cargo:rustc-link-search=native={}", lib_dir.display());

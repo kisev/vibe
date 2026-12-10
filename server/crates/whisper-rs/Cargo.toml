@@ -29,3 +29,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_LibraryLoader",
 ] }
+
+# Fork-side opt-out: upstream-owned crate, intentionally outside server:clippy.
+# Keep this empty table and the test allowlist through upstream restores.
+[lints]

@@ -30,6 +30,8 @@ fn haswell() -> bool {
 
 #[no_mangle]
 pub extern "C" fn ggml_backend_cpu_reg() -> ggml_backend_reg_t {
+    // SAFETY: build.rs links both suffixed registry functions for this target,
+    // and each returns the backend registry selected for the detected CPU.
     unsafe {
         if haswell() {
             ggml_backend_cpu_reg_hsw()

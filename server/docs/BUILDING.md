@@ -29,7 +29,7 @@ cargo build -p vibe-server --release
 
 On Windows, the vibe-server binary uses Rust's default MSVC target. The Vulkan loader is opened at runtime, so running vibe-server needs no Vulkan SDK. Building does need the Vulkan headers plus `glslc`, `glslangValidator`, and the SPIRV-Headers cmake config:
 
-- **Ubuntu 24.04 / openSUSE**: `sudo apt install libvulkan-dev glslc glslang-tools spirv-headers` / `sudo zypper install vulkan-devel shaderc glslang-devel spirv-headers`
+- **Ubuntu**: `sudo apt install libvulkan-dev glslc glslang-tools spirv-headers` (the compiler's package is `glslc`; 22.04 is the exception below) / openSUSE: `sudo zypper install vulkan-devel shaderc glslang-devel spirv-headers` (`shaderc` there)
 - **Ubuntu 22.04**: no `glslc` package and a config-less `spirv-headers` — use the [LunarG repo](https://packages.lunarg.com/) and install `vulkan-sdk`
 - **Windows**: `choco install vulkansdk` (or the LunarG installer), with `VULKAN_SDK` on the environment
 
@@ -55,25 +55,14 @@ AVX2 is compiled into every ggml CPU kernel, so one build cannot serve a CPU wit
 
 ## Packaging a release archive
 
-`task server:package-release -- <binary> <darwin|windows> <amd64|arm64> <out.tar.gz|out.zip>` bundles a built `vibe-server` binary with ffmpeg the way the release workflow does.
+`task server:package-release -- <binary> <darwin|windows> <amd64|arm64> <out.tar.gz|out.zip> <staged-ffmpeg>` bundles a built `vibe-server` binary with the staged ffmpeg sidecar the way `release.yml` does. The release workflow runs it through `task ci:publish-server`, which also stages the binary under its release name and uploads both to the app's release.
 
 ## Releasing binaries
 
-`Release vibe-server` workflow builds and uploads Rust `vibe-server` binaries for:
-
-- Linux: `amd64`, `arm64`
-- macOS: Apple Silicon and Intel
-- Windows: `amd64`
-
-It also injects the CLI version at build time via environment variables:
+There is no server release of its own. `release.yml` builds and uploads `vibe-server` for Linux (`amd64`, `arm64`), macOS (Apple Silicon and Intel) and Windows (`amd64`) in the same cells as the app, from the tagged revision, and attaches the five raw binaries and the three ffmpeg bundles to the app's release. The version is the app's, injected at build time:
 
 ```bash
-VIBE_SERVER_VERSION=<tag> VIBE_SERVER_COMMIT=<sha> cargo build -p vibe-server --release
+VIBE_SERVER_VERSION=<app version> VIBE_SERVER_COMMIT=<sha> cargo build -p vibe-server --release
 ```
 
-You can run releases in two ways:
-
-1. Push a tag like `server-v1.0.2` (workflow trigger: `push tags: server-v*`)
-1. Manual dispatch with input `version` (example: `server-v1.0.2`)
-
-The server has its own version line: it starts at `server-v1.0.0` and never follows upstream's 0.x numbers. Tagging publishes the release as a prerelease; `.server-version` in the repository root takes the new tag only afterwards.
+`server-test.yml` tests a release's binaries by app tag: `gh workflow run server-test.yml -f tag=v1.1.0`.
