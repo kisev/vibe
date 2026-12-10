@@ -29,6 +29,9 @@ def main() -> int:
         raise SystemExit(
             f"{TAURI_CONFIG} version must be a nonempty single-line string"
         )
+    # Normalised, not just validated: the raw value would carry stray spaces
+    # into the tag, VIBE_SERVER_VERSION and the release name via the output.
+    version = version.strip()
     print(version)
     output = os.environ.get("GITHUB_OUTPUT")
     if output:

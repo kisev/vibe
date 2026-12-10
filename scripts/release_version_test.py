@@ -65,6 +65,13 @@ class ReleaseVersionTest(unittest.TestCase):
         self.assertEqual(result.stdout, "1.2.3-rc.4\n")
         self.assertEqual(output, "version=1.2.3-rc.4\n")
 
+    def test_padded_version_is_normalised_before_it_is_emitted(self) -> None:
+        result, output = self.run_version(json.dumps({"version": " 1.2.3 "}))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "1.2.3\n")
+        self.assertEqual(output, "version=1.2.3\n")
+
 
 if __name__ == "__main__":
     unittest.main()
