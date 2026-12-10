@@ -76,6 +76,14 @@ The updater artifacts are signed by Tauri with `TAURI_PRIVATE_KEY` regardless; t
 
 The updater only moves forward. Fix a bad release by shipping a newer one, which is what the beta line is for: catch the problem before stable gets it. See [Update channels](../explanation/update-channels.md).
 
-## The server has its own version line
+## The release carries the server
 
-The engine ships as a separate product: its releases are tagged `server-v<version>`, start at `server-v1.0.0`, and advance independently of the app and of upstream. Bump `vibe-server`'s crate version for the next release, cut the tag, and only then set `.server-version` to it — a pin that points ahead of the release breaks every build that downloads the sidecar.
+One tag, one version, one release. `release.yml` builds `vibe-server` in each platform's cell from the tagged revision, with the app's version, and uploads it to the same release as five raw binaries (`vibe-server-linux-amd64`, …) and three ffmpeg bundles. There is no server tag to cut and nothing to pin.
+
+Before promoting a release, test its server binaries on the five platforms:
+
+```console
+gh workflow run server-test.yml -f tag=v1.1.0
+```
+
+The same dispatch takes a `dev.<n>` tag, so the asset path can be exercised on a dev build before any release is cut.

@@ -29,7 +29,7 @@ permissions:
 
 env:
     # The same x86_64 flag set the release cells pass (dev-build.yml,
-    # server-release.yml): never let ggml tune for the build host — a native
+    # release.yml): never let ggml tune for the build host — a native
     # build dies with an illegal instruction on a runner with an older CPU, and
     # this workflow shares a cache between runners. The AVX2/FMA/BMI2 floors
     # matter too: they are what users without a Haswell-class CPU get. It sits
@@ -89,7 +89,7 @@ jobs:
               timeout-minutes: 8
               env:
                   VULKAN_VERSION: 1.4.357.0
-              # Same script dev-build and server-release run; mise is not set up
+              # Same script dev-build and release run; mise is not set up
               # in this workflow, so the task facade is bypassed.
               run: pwsh -NoProfile -File "${{ github.workspace }}/scripts/ci/vulkan-sdk-windows.ps1"
 

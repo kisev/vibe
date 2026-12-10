@@ -31,6 +31,11 @@
       "automerge": false
     },
     {
+      "description": "pnpm moves in one piece: the packageManager pin in every package.json and the mise.toml tool pin.",
+      "matchDepNames": ["pnpm"],
+      "groupName": "pnpm"
+    },
+    {
       "matchUpdateTypes": ["major"],
       "groupName": "major {{{depName}}}",
       "dependencyDashboardApproval": false,

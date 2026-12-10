@@ -16,9 +16,20 @@ on:
                 type: boolean
                 default: false
 
+# A release reuses one tag and release across all matrix cells. Serialize
+# dispatches so two runs cannot overwrite assets for the same version.
+concurrency:
+    group: release
+    cancel-in-progress: false
+
+# One tag, one version, one release: every cell builds vibe-server from the
+# tagged revision beside the app, with the app's version, and uploads it to
+# the same release as five raw binaries (and three ffmpeg bundles). Nothing
+# here downloads a previously published server; contributor sidecars are staged
+# from their checkout, not from this release workflow.
 jobs:
     publish-tauri:
-        timeout-minutes: 120
+        timeout-minutes: 240
         permissions:
             contents: write
         strategy:
@@ -28,18 +39,40 @@ jobs:
                     - platform: "macos-latest"
                       args: "--target aarch64-apple-darwin"
                       target_triple: "aarch64-apple-darwin"
+                      exe: ""
+                      ffmpeg: https://www.osxexperts.net/ffmpeg91arm.zip
+                      archive: "1"
                     - platform: "macos-latest"
                       args: "--target x86_64-apple-darwin"
                       target_triple: "x86_64-apple-darwin"
+                      exe: ""
+                      # osxexperts has no 9.1 Intel build, so Intel takes
+                      # evermeet's; scripts/ci/fetch_ffmpeg.py pins both.
+                      ffmpeg: https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip
+                      archive: "1"
+                    # x86_64 distribution builds pin the portable AVX floor
+                    # (SSE4.2 + AVX + F16C): the legacy baseline CPU tier, so one
+                    # binary runs on every x86-64 CPU since 2011. Local builds
+                    # stay native-tuned; tinyBLAS still runtime-dispatches AVX2
+                    # kernels for the matmul hot path.
                     - platform: "ubuntu-22.04"
                       args: "--target x86_64-unknown-linux-gnu"
                       target_triple: "x86_64-unknown-linux-gnu"
+                      exe: ""
+                      ffmpeg: ""
+                      cmake_args: -DGGML_NATIVE=OFF -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_F16C=ON -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_BMI2=OFF
                     - platform: "ubuntu-24.04-arm"
                       args: "--target aarch64-unknown-linux-gnu"
                       target_triple: "aarch64-unknown-linux-gnu"
+                      exe: ""
+                      ffmpeg: ""
                     - platform: "windows-latest"
                       args: "--target x86_64-pc-windows-msvc"
                       target_triple: "x86_64-pc-windows-msvc"
+                      exe: .exe
+                      cmake_args: -DGGML_NATIVE=OFF -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_F16C=ON -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_BMI2=OFF
+                      ffmpeg: https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+                      archive: "1"
 
         runs-on: ${{ matrix.platform }}
         env:
@@ -67,6 +100,14 @@ jobs:
                   VERSION: ${{ inputs.version }}
               run: mise exec -- task release:set-version
 
+            # After the override, tauri.conf.json holds the one version every
+            # later step must agree on: the tag tauri-action creates, the
+            # server's version and the release the server assets upload to.
+            - name: Resolve the release version
+              id: version
+              shell: bash
+              run: mise exec -- task release:version
+
             # The prerelease carries the same body a promotion will: the
             # versioned English entry under the website link line. A link-only
             # placeholder is what let a stable release ship without its notes.
@@ -90,10 +131,11 @@ jobs:
             - name: setup uv
               uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-            # The server is its own workspace, and `task setup` (below) builds
-            # vibe-diarize-native from it; a root-only cache would rebuild both
-            # from scratch on every release. The key keeps the two macOS cells
-            # (same arm64 runner, different --target) from evicting each other.
+            # The server is its own workspace, and the diarization helper
+            # below links its prebuilt ggml; a root-only cache would rebuild
+            # everything from scratch on every release. The key keeps the two
+            # macOS cells (same arm64 runner, different --target) from evicting
+            # each other.
             - name: Rust cache
               uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
               with:
@@ -115,15 +157,57 @@ jobs:
 
             - name: Install Linux build dependencies
               if: runner.os == 'Linux'
-              run: mise exec -- task linux-deps
+              run: mise exec -- task ci:linux-build-deps
 
             - name: Require release notes for this version
               shell: bash
               run: mise exec -- task ci:changelog-gate
-            - name: Fetch the sidecars for ${{ matrix.target_triple }}
+
+            # ggml's Vulkan backend needs headers + glslc + glslangValidator +
+            # SPIRV-Headers cmake config at build time only; the loader comes
+            # from the user's GPU driver at runtime. Noble ships all of it in
+            # apt, jammy (kept for the older glibc floor) needs the LunarG repo.
+            - name: Install Vulkan build prerequisites (noble)
+              if: runner.os == 'Linux' && matrix.target_triple == 'aarch64-unknown-linux-gnu'
+              run: mise exec -- task ci:vulkan-noble
+
+            - name: Install Vulkan SDK (jammy)
+              if: matrix.target_triple == 'x86_64-unknown-linux-gnu'
+              run: mise exec -- task ci:vulkan-jammy
+
+            - name: Install Vulkan SDK (Windows)
+              if: runner.os == 'Windows'
+              timeout-minutes: 8
               env:
-                  GH_TOKEN: ${{ github.token }}
-              run: mise exec -- task setup -- ${{ matrix.target_triple }}
+                  VULKAN_VERSION: 1.4.357.0
+              run: mise exec -- task ci:vulkan-sdk-windows
+
+            # The same server steps as dev-build.yml: the sidecar is built from
+            # the tagged revision in the cell that bundles it, so the release
+            # never ships an app against a server from another revision.
+            - name: Build vibe-server
+              shell: bash
+              env:
+                  TRIPLE: ${{ matrix.target_triple }}
+                  EXE: ${{ matrix.exe }}
+                  VIBE_SERVER_VERSION: ${{ steps.version.outputs.version }}
+                  VIBE_SERVER_COMMIT: ${{ github.sha }}
+                  # Empty on the arm64 and macOS cells; the sys crate pins its
+                  # own portable floors there. An empty value is a no-op.
+                  TRANSCRIBE_CMAKE_ARGS: ${{ matrix.cmake_args }}
+              run: mise exec -- task ci:build-server
+
+            # The version proves the build env reached the crate; the commit is
+            # printed by `serve` at startup, so check it is embedded instead of
+            # starting a server on every runner.
+            - name: Check the server sidecar
+              shell: bash
+              env:
+                  TRIPLE: ${{ matrix.target_triple }}
+                  EXE: ${{ matrix.exe }}
+                  EXPECTED_VERSION: ${{ steps.version.outputs.version }}
+                  GITHUB_SHA: ${{ github.sha }}
+              run: mise exec -- task ci:check-server
 
             # vibe-diarize-native statically links the prebuilt GGML the native
             # stack is built against; vibe-server stays on transcribe.cpp's GGML.
@@ -139,8 +223,20 @@ jobs:
               shell: bash
               env:
                   TRIPLE: ${{ matrix.target_triple }}
-                  EXE: ${{ contains(matrix.target_triple, 'windows') && '.exe' || '' }}
+                  EXE: ${{ matrix.exe }}
               run: mise exec -- task ci:diarize-helper
+
+            # Linux takes a system ffmpeg; the other platforms bundle one as a
+            # sidecar, but only where the model needs it, so this has to match
+            # what tauri.*.windows.conf.json and the macOS build expect.
+            - name: Fetch ffmpeg
+              if: matrix.ffmpeg != '' && matrix.ffmpeg != null
+              env:
+                  FFMPEG_URL: ${{ matrix.ffmpeg }}
+                  TRIPLE: ${{ matrix.target_triple }}
+                  EXE: ${{ matrix.exe }}
+                  RUNNER_TEMP: ${{ runner.temp }}
+              run: mise exec -- task ci:fetch-ffmpeg
 
             - name: Setup macOS signing env
               if: matrix.platform == 'macos-latest' && inputs.sign-macos
@@ -177,3 +273,28 @@ jobs:
                   args: ${{ matrix.args }} ${{ matrix.platform == 'windows-latest' && inputs.sign-windows && '--config src-tauri/tauri.windows.signing.conf.json' || '' }}
                   projectPath: "./desktop"
                   tauriScript: pnpm exec tauri
+
+            # Last, because tauri-action is what creates the release the upload
+            # needs. A cell that fails here uploads neither its bundles nor its
+            # server assets; a re-run of the failed jobs rebuilds both, and
+            # --clobber makes that idempotent.
+            - name: Publish the server sidecar
+              shell: bash
+              env:
+                  TRIPLE: ${{ matrix.target_triple }}
+                  EXE: ${{ matrix.exe }}
+                  TAG: v${{ steps.version.outputs.version }}
+                  GH_TOKEN: ${{ github.token }}
+                  SERVER_ARCHIVE: ${{ matrix.archive || '0' }}
+              run: mise exec -- task ci:publish-server
+
+            - name: Verify the consumer-visible server asset
+              shell: bash
+              env:
+                  TRIPLE: ${{ matrix.target_triple }}
+                  EXE: ${{ matrix.exe }}
+                  TAG: v${{ steps.version.outputs.version }}
+                  EXPECTED_VERSION: ${{ steps.version.outputs.version }}
+                  GITHUB_SHA: ${{ github.sha }}
+                  GH_TOKEN: ${{ github.token }}
+              run: mise exec -- task ci:verify-server-asset

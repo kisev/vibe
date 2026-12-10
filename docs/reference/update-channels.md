@@ -23,7 +23,7 @@ Each file is the `latest.json` a release build produced. A channel with no file 
 ## Where the manifests come from
 
 - **Release and beta**: the release build's Tauri updater produces `latest.json`. `scripts/channel.py <version> --channel <stable|beta>` downloads it from `https://github.com/kisev/vibe/releases/download/v<version>/latest.json`, validates the version, and writes `website/public/updater/<channel>.json`. Commit the file to `main`; the website deploy publishes it.
-- **Dev**: `.github/workflows/dev-build.yml` publishes a prerelease with updater artifacts and `latest.json`. `scripts/dev_manifest.py` reads the newest complete dev release and writes `website/public/updater/dev.json`; a fresh dev build dispatches the website deploy. If the newest release is partial or the API call fails, the previous `dev.json` stays.
+- **Dev**: `.github/workflows/dev-build.yml` publishes a prerelease with updater artifacts, `latest.json` and its raw `vibe-server` binaries. `scripts/dev_manifest.py` reads the newest complete dev release and writes `website/public/updater/dev.json`; a fresh dev build dispatches the website deploy. If the newest release is partial or the API call fails, the previous `dev.json` stays.
 
 `channel.py` refuses to move a channel backwards and understands `-rc.<n>` ordering.
 

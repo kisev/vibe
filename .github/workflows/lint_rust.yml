@@ -62,10 +62,11 @@ jobs:
             - name: setup uv
               uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-            - name: Fetch the sidecars
-              env:
-                  GH_TOKEN: ${{ github.token }}
-              run: mise exec -- task setup
+            # tauri's build script wants the sidecar names to exist; clippy never
+            # runs them, so placeholders stand in and Lint downloads no server —
+            # a missing release can no longer turn this workflow red.
+            - name: Stage placeholder sidecars
+              run: mise exec -- task ci:placeholder-sidecars
 
             - name: install node deps
               run: pnpm install

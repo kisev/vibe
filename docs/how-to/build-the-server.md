@@ -1,9 +1,9 @@
 # Build the server
 
-The engine lives in `server/` and ships as the `vibe-server` sidecar. To run the app against a build from the tree instead of the pinned release:
+The engine lives in `server/` and ships as the `vibe-server` sidecar. To run the app against a build from the tree instead of the one `task setup` stages:
 
 ```console
-task setup            # fetch the released server and ffmpeg once
+task setup            # stage the sidecars once (ffmpeg on macOS and Windows, the helper on Linux)
 task server:build     # build server/ and stage it as the sidecar
 task dev
 ```
@@ -16,9 +16,11 @@ task server:build -- x86_64-pc-windows-msvc
 
 The sidecar name and location come from Tauri's `externalBin` configuration, so no app-side change is needed when the server build changes.
 
-## Versions
+## Where the server comes from
 
-The server is its own product with its own version line: releases are tagged `server-v<version>`, start at `server-v1.0.0`, and advance independently of the app and of upstream. `.server-version` names the release `task setup` downloads, and it moves only after that release exists with every platform's assets — a pin ahead of the release breaks every build that downloads the sidecar. See [Publish a release](publish-a-release.md#the-server-has-its-own-version-line) for the release steps.
+One tag, one version, one release: the app release `vX.Y.Z` carries `vibe-server` as assets, built in the same run as the app. `task setup` downloads the server from the release of the checkout's version — `v<version>` read from `desktop/src-tauri/tauri.conf.json` — only when the checkout's `server/` tree is that tag's tree. Otherwise it builds the server from the tree, as the dev build does, so a checkout with engine changes never runs a stale server and no build depends on a release that does not exist. A tree-built server reports `dev` as its version.
+
+A tree build needs the Vulkan build prerequisites below and takes longer the first time; the message says which path `setup` took. See [Publish a release](publish-a-release.md#the-release-carries-the-server) for the release side.
 
 ## Engine on its own
 

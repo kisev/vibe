@@ -7,9 +7,10 @@
 #
 # This is deliberately a separate file from release.yml, which belongs to the
 # upstream release flow and stays untouched. The sidecars are built from the
-# tree instead of being downloaded from a `server-v*` release, because the
-# pinned `.server-version` may name a release that does not exist yet, and the
-# build must carry the engine changes on main.
+# tree, never downloaded: the build must carry the engine changes on `dev`, and
+# no dev revision has a release to download from. Each cell publishes its raw
+# vibe-server beside the bundles, under the same asset name an app release
+# uses, so the asset path is exercised on every dev build.
 name: Dev Build
 
 on:
@@ -190,6 +191,7 @@ jobs:
               env:
                   TRIPLE: ${{ matrix.triple }}
                   EXE: ${{ matrix.exe }}
+                  EXPECTED_VERSION: ${{ steps.dev-version.outputs.version }}
                   GITHUB_SHA: ${{ github.sha }}
               run: mise exec -- task ci:check-server
 
@@ -251,6 +253,31 @@ jobs:
                   args: --target ${{ matrix.triple }} --config ${{ steps.dev-version.outputs.config }}
                   projectPath: ./desktop
                   tauriScript: pnpm exec tauri
+
+            # After tauri-action, which is what creates the release the upload
+            # needs; --clobber makes a re-run idempotent. No ffmpeg bundle: the
+            # dev release exercises the raw-binary path `task setup` downloads.
+            - name: Publish the server sidecar
+              shell: bash
+              env:
+                  TRIPLE: ${{ matrix.triple }}
+                  EXE: ${{ matrix.exe }}
+                  TAG: ${{ steps.dev-version.outputs.tag }}
+                  GH_TOKEN: ${{ github.token }}
+              run: mise exec -- task ci:publish-server
+
+            # Exercise the same raw release asset URL/name consumed by
+            # `task setup`, rather than merely trusting the upload command.
+            - name: Fetch and verify the consumer-visible server asset
+              shell: bash
+              env:
+                  TRIPLE: ${{ matrix.triple }}
+                  EXE: ${{ matrix.exe }}
+                  TAG: ${{ steps.dev-version.outputs.tag }}
+                  EXPECTED_VERSION: ${{ steps.dev-version.outputs.version }}
+                  GITHUB_SHA: ${{ github.sha }}
+                  GH_TOKEN: ${{ github.token }}
+              run: mise exec -- task ci:verify-server-asset
 
     # Bounded retention, not a one-release sweep: the newest five dev releases
     # always stay, anything from the last 24 hours stays, and only releases

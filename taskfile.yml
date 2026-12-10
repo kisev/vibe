@@ -20,7 +20,7 @@ tasks:
   # The development loop: sidecars, the app, the site and the phone handoff.
   # The logic is in scripts/; these targets only name it.
   setup:
-    desc: Fetch the vibe-server and ffmpeg sidecars for a target triple (default - this machine)
+    desc: Stage the vibe-server and ffmpeg sidecars for a target triple (default - this machine) - the server from the app release when server/ is that tag's tree, else from the tree
     cmds:
       - bash scripts/setup_sidecars.sh {{.CLI_ARGS}}
 
@@ -35,7 +35,7 @@ tasks:
       - bash scripts/ggml_libs.sh fetch-headers
 
   server:package-release:
-    desc: Package a built vibe-server with ffmpeg - arguments, goos, goarch and the archive path
+    desc: Package a built vibe-server with its staged ffmpeg - binary, goos, goarch, archive path and the ffmpeg sidecar path
     cmds:
       - bash scripts/package_server_release.sh {{.CLI_ARGS}}
 
@@ -346,11 +346,11 @@ tasks:
     desc: Clippy the fork-owned server crates, warnings fatal
     dir: server
     cmds:
-      # The dormant upstream crates are vendored byte-for-byte; their lint
-      # cleanliness is upstream's CI (upstream never lints server/ — its root
-      # workspace excludes it). New fork-owned crates join -p here; ggml-rs-sys
-      # carries the one fork-side allow line for its generated bindings.
-      - bash ../scripts/ci/clippy.sh -p vibe-server -p vibe-diarize-native -p nemotron-diarize-rs -p titanet-rs --all-targets -- -D warnings
+      # Dormant upstream crates stay outside this fork-owned target; their empty
+      # lint tables only satisfy Cargo inheritance and are preserved at sync.
+      # ggml-rs-sys is included explicitly because its inherited lints otherwise
+      # do not make it a primary package for clippy.
+      - bash ../scripts/ci/clippy.sh -p vibe-server -p vibe-diarize-native -p nemotron-diarize-rs -p titanet-rs -p ggml-rs-sys --all-targets -- -D warnings
 
   scripts:test:
     desc: Unit tests for the standalone Python scripts
@@ -362,6 +362,15 @@ tasks:
       - uv run scripts/local_windows_build_test.py
       - uv run scripts/content_i18n_test.py
       - uv run scripts/security_audit_test.py
+      - uv run scripts/toolchain_pins_test.py
+      - uv run scripts/publish_server_test.py
+      - uv run scripts/server_source_test.py
+      - uv run scripts/setup_sidecars_test.py
+      - uv run scripts/ci/fetch_ffmpeg_test.py
+      - uv run scripts/ci/release_contracts_test.py
+      - uv run scripts/release_version_test.py
+      - uv run scripts/website_links_test.py
+      - uv run scripts/cargo_lints_test.py
 
   test:
     desc: All unit suites
@@ -593,6 +602,11 @@ tasks:
     cmds:
       - bash scripts/ci/vulkan-deps.sh
 
+  ci:ffmpeg-deps:
+    desc: Install ffmpeg for the lint runner's server tests (3 bounded attempts)
+    cmds:
+      - bash scripts/ci/ffmpeg-deps.sh
+
   ci:vulkan-noble:
     desc: Install Vulkan build prerequisites from noble apt (Ubuntu arm build)
     cmds:
@@ -637,6 +651,26 @@ tasks:
     desc: Check the server sidecar reports its version and embeds the commit (TRIPLE, EXE, GITHUB_SHA)
     cmds:
       - bash scripts/ci/check-server.sh
+
+  ci:publish-server:
+    desc: Upload the staged vibe-server under its release name (TRIPLE, EXE, TAG, GH_TOKEN; SERVER_ARCHIVE=1 adds the ffmpeg bundle)
+    cmds:
+      - bash scripts/ci/publish_server.sh
+
+  ci:verify-server-asset:
+    desc: Fetch and verify the consumer-visible raw server asset (TRIPLE, EXE, TAG, EXPECTED_VERSION, GITHUB_SHA, GH_TOKEN)
+    cmds:
+      - bash scripts/ci/verify_server_asset.sh
+
+  ci:check-release-assets:
+    desc: Check required release assets and bundle contents, then export EXPECTED_SERVER_VERSION (TAG, GH_TOKEN)
+    cmds:
+      - bash scripts/ci/check_release_assets.sh
+
+  ci:placeholder-sidecars:
+    desc: Create empty sidecars for the host triple so the desktop crate type-checks without a server
+    cmds:
+      - bash scripts/ci/placeholder-sidecars.sh
 
   ci:macos-signing-env:
     desc: Export the Apple signing secrets into GITHUB_ENV (APPLE_*)
@@ -688,6 +722,11 @@ tasks:
     desc: Validate and apply the release version override to tauri.conf.json (VERSION, GITHUB_REF)
     cmds:
       - '{{.PYTHON}} scripts/release_set_version.py'
+
+  release:version:
+    desc: Print the effective tauri.conf.json version to GITHUB_OUTPUT and stdout
+    cmds:
+      - '{{.PYTHON}} scripts/release_version.py'
 
   release:notes:
     desc: Assemble the GitHub release body - English notes under the website changelog link (VERSION defaults to tauri.conf.json; RELEASE_NOTES; --github-output appends to $GITHUB_OUTPUT)

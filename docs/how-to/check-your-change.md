@@ -47,29 +47,21 @@ task desktop:typecheck
 task website:typecheck   # runs the website build
 ```
 
-## Review at commit time
+## Review before a push
 
-The pre-commit hook reviews exactly the staged snapshot with [OCR](https://open-codereview.ai): the commit is blocked when the review reports a `critical`, `medium` or `high` finding, while `low` findings are printed and allowed through. Run it by hand before staging, or to see the full report:
-
-```console
-task review:staged
-```
-
-Only staged content is sent: unstaged and untracked files are not reviewed and cannot block. A docs-only or translation-only commit calls no model. The result is cached per staged diff, so retrying a commit after a failing lint does not pay for the same review twice.
-
-The gate fails open on purpose. If the provider is unreachable, the review times out, or OCR is not configured, it prints `ocr commit gate: review NOT run — <reason>` and lets the commit through: an LLM outage must not stop local work. That line is deliberately the opposite of a clean verdict (`no medium/high findings`), so an unreviewed commit never reads like a reviewed one. Configure the provider once with `ocr config provider` (the settings live in `~/.opencodereview/config.json`, not in the repository) and install the pinned CLI with `mise install`.
-
-Bypasses, in order of scope:
+The pre-push hook reviews everything that was not pushed with [OCR](https://open-codereview.ai): every commit reachable from a local branch, a tag or `HEAD` that no remote branch contains yet, whatever branch it sits on. Each such ref is reviewed as one range against the closest remote branch; a branch that shares reviewed commits adds only its own. The review runs after `task verify`. The push is refused when any range reports a `critical`, `medium` or `high` finding; `low` findings are printed and allowed through. Run it by hand before pushing, or to see the full report:
 
 ```console
-OCR_SKIP=1 git commit ...               # this commit only
-LEFTHOOK_EXCLUDE=review git commit ...  # skip the review while keeping the other hooks
-git commit --no-verify ...              # skip every hook
+task review:push
 ```
 
-Say in the commit body why a bypass was used; the same severity policy makes a silent bypass look like a clean review.
+The gate never fails open. If OCR is not installed, the provider is unreachable, the review times out, exits non-zero, reports a failed status, its output carries no comment list, or part of the review failed, it prints `ocr push gate: review NOT run — <reason>; the push is refused` and the push stops. That line is deliberately the opposite of a clean verdict (`no medium/high findings`), so a review that did not happen never reads like a reviewed one. There is no variable that skips the review: `OCR_SKIP` has no effect. Configure the provider once with `ocr config provider` (the settings live in `~/.opencodereview/config.json`, not in the repository) and install the pinned CLI with `mise install`.
 
-The review is deliberately thorough (`--effort high`, a 15-minute budget), so a commit with code can take minutes. Staged code is sent to the provider configured for OCR — with the default local `claude-code-router` that is a model you configure yourself; a remote provider means the diff leaves the machine at commit time.
+A checkout with no unpushed commit, or a range with no file OCR reviews, passes with `nothing to review`: the review had nothing to do, which is not a skip. A stale local branch with unpushed commits is reviewed on every push until it is fixed, pushed or deleted; nothing unreviewed reaches the remote. A complete verdict is cached per range and provider settings, so a push retried after `task verify` failed does not pay for the same review twice; `OCR_GATE_NO_CACHE=1` forces a fresh review. A partly failed review is reviewed again, up to twice, before the push is refused — a model's malformed final tool call is not a verdict — and a refused or incomplete review is never cached.
+
+`git push --no-verify` and `LEFTHOOK_EXCLUDE` are git and lefthook switches outside this gate; the Lint run on the pushed revision is the backstop for them.
+
+The review is deliberately thorough (`--effort high`), so a push with code can take substantial time. Its budget per round grows with the range — 30 minutes for up to five commits, two more per commit past the first five (60 minutes per round for twenty commits). A range that would exceed 60 minutes per round is refused before OCR with instructions to split the push into smaller stages. High effort allows up to three rounds, and a partly failed review may be retried twice before the push is refused, so a large review can take several hours. Timeouts and incomplete reviews still fail closed. The range's diff is sent to the provider configured for OCR — with the default local `claude-code-router` that is a model you configure yourself; a remote provider means the diff leaves the machine at push time.
 
 ## Before you push
 
@@ -77,7 +69,7 @@ The review is deliberately thorough (`--effort high`, a 15-minute budget), so a 
 task verify
 ```
 
-`task verify` runs everything a push or pull request triggers that can run locally: `task lint`, `task format:check`, `cargo fmt --all -- --check`, clippy over the desktop/CLI workspace and the server, `cargo-deny` and `cargo-machete`, the three unit suites, and the browser E2E suite. The pre-push hook runs the same command, so a push that would go red is refused on the machine that made it.
+`task verify` runs everything a push or pull request triggers that can run locally: `task lint`, `task format:check`, `cargo fmt --all -- --check`, clippy over the desktop/CLI workspace and the server, `cargo-deny` and `cargo-machete`, the three unit suites, and the browser E2E suite. The pre-push hook runs the same command, then the review above, so a push that would go red or carry an unreviewed or refused change is stopped on the machine that made it.
 
 On Linux the desktop clippy step needs the build packages from [the build tutorial](../tutorials/build-and-run.md) (`task linux-deps`, once, with sudo). Without them `task verify` stops at that step and says so instead of failing inside `gdk-sys`.
 

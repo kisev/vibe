@@ -27,7 +27,7 @@ The task fetches `main` and `dev` with tags, refuses to run off `dev`, computes 
 ## What happens next
 
 - `.github/workflows/dev-build.yml` builds the five release platforms, reusing the tag. The release name carries the application version with a `-dev.<n>.<sha>` suffix, and the body names the full commit.
-- The sidecars are built from the tree rather than downloaded from a `server-v*` release, so the build carries the engine changes on `main`.
+- The sidecars are built from the tree, never downloaded, so the build carries the engine changes on `dev`. Each cell also uploads its raw `vibe-server-<platform>` to the dev release, the same asset name an app release uses.
 - The release is a GitHub prerelease with signed updater artifacts and `latest.json`.
 - The Deploy Website workflow reads the newest complete dev release and writes `updater/dev.json`. A fresh build dispatches that deploy. If the newest release is partial or the API call fails, the site keeps the previous `dev.json`.
 
@@ -35,6 +35,6 @@ The task fetches `main` and `dev` with tags, refuses to run off `dev`, computes 
 
 Cleanup keeps the newest **5** dev releases, keeps anything created in the last **24 hours**, and only considers releases created before the running build started. A late-healed older run therefore cannot delete a release a newer build is filling.
 
-Tags are never deleted; they are the history. To fix a bad dev build, ship the next one.
+The sweep never deletes a tag. A maintainer may remove dev tags and their releases in one decision, as happened on 2026-12-01; numbering then restarts from the surviving tags (`dev.1` after a full removal), and the version still moves forward because a dev version is ordered by the application version before its tag number. To fix a bad dev build, ship the next one.
 
 See [Update channels](../reference/update-channels.md) for what the dev line means to the updater, and [Publish a release](publish-a-release.md) for the stable line.

@@ -23,6 +23,11 @@ min_version = "2026.10.10"
 "npm:oxfmt" = "0.80.0"
 "npm:oxlint" = "1.95.0"
 "npm:prettier" = "3.10.1"
+# The package manager itself, at the version every package.json names in
+# `packageManager` (Renovate moves the two pins together). Node provisions
+# pnpm through corepack per node install, so a checkout that took it from the
+# global node lost `pnpm` on every node bump; the project must carry its own.
+"npm:pnpm" = "12.23.0"
 # Renovate's yarn parser pulls @yarnpkg/libzip@3.2.2. It is signed and published
 # from yarnpkg/berry by yarnbot like 3.2.0/3.2.1, but without their provenance
 # attestations; the narrow exclusion keeps the no-downgrade policy everywhere else.

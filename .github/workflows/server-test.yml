@@ -1,19 +1,20 @@
+# Tests a release's vibe-server binaries by app tag: vX.Y.Z, vX.Y.Z-rc.<n> or
+# dev.<n>. Every cell downloads the raw binary its platform gets from `task
+# setup` and transcribes the pinned sample with the pinned model. Linux takes a
+# system ffmpeg; the other cells stage the same pinned ffmpeg sidecar the app
+# bundles and hand it to the server the way the app does, by VIBE_SERVER_FFMPEG_PATH.
 name: Test Server Release
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Server release tag to test (for example: server-v1.0.2)"
+        description: "Release tag whose vibe-server binaries to test: vX.Y.Z, vX.Y.Z-rc.<n> or dev.<n>"
         required: true
         type: string
 
 permissions:
   contents: read
-
-defaults:
-  run:
-    working-directory: server
 
 jobs:
   test:
@@ -23,35 +24,50 @@ jobs:
       matrix:
         include:
           - runner: ubuntu-24.04
-            archive: vibe-server-linux-amd64
-            binary: vibe-server
-            raw: true
+            triple: x86_64-unknown-linux-gnu
+            binary: vibe-server-linux-amd64
+            exe: ""
           - runner: ubuntu-24.04-arm
-            archive: vibe-server-linux-arm64
-            binary: vibe-server
-            raw: true
+            triple: aarch64-unknown-linux-gnu
+            binary: vibe-server-linux-arm64
+            exe: ""
           # macos-latest, not macos-14: the pinned label never gets a runner on this fork
           # (two dispatches in a row saw the cell cancelled while still queued), while
           # macos-latest is picked up reliably and is the same arm64 image.
           - runner: macos-latest
-            archive: vibe-server-darwin-arm64-with-ffmpeg.tar.gz
-            binary: vibe-server
+            triple: aarch64-apple-darwin
+            binary: vibe-server-darwin-arm64
+            exe: ""
+            ffmpeg: https://www.osxexperts.net/ffmpeg91arm.zip
           - runner: macos-15-intel
-            archive: vibe-server-darwin-amd64-with-ffmpeg.tar.gz
-            binary: vibe-server
+            triple: x86_64-apple-darwin
+            binary: vibe-server-darwin-amd64
+            exe: ""
+            ffmpeg: https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip
           - runner: windows-latest
-            archive: vibe-server-windows-amd64-with-ffmpeg.zip
-            binary: vibe-server.exe
+            triple: x86_64-pc-windows-msvc
+            binary: vibe-server-windows-amd64
+            exe: .exe
+            ffmpeg: https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
     runs-on: ${{ matrix.runner }}
     env:
-      TAG: ${{ github.event.inputs.tag }}
-      ARCHIVE: ${{ matrix.archive }}
-      BINARY: ${{ matrix.binary }}
+      MISE_EXEC_AUTO_INSTALL: "false"
+      TAG: ${{ inputs.tag }}
+      BINARY: ${{ matrix.binary }}${{ matrix.exe }}
+      STAGED_FFMPEG: desktop/src-tauri/binaries/ffmpeg-${{ matrix.triple }}${{ matrix.exe }}
       MODEL_URL: https://huggingface.co/handy-computer/whisper-tiny-gguf/resolve/main/whisper-tiny-Q5_K_M.gguf
       MODEL_SHA256: 72cfa8ee436a635a5b6fb373cc056a828b9efe96d32d6eb8769ed3cc5b429719
       SAMPLE_URL: https://github.com/ggml-org/whisper.cpp/raw/master/samples/jfk.wav
     steps:
       - uses: actions/checkout@v7
+
+      - name: Setup mise
+        # v2, pinned to a commit SHA: only `task` is installed, for ci:fetch-ffmpeg.
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install: true
+          install_args: aqua:go-task/task
+          cache: true
 
       - name: Setup MSYS2 wget (Windows)
         if: runner.os == 'Windows'
@@ -60,48 +76,112 @@ jobs:
           msystem: MINGW64
           install: wget
 
+      # Check the whole consumer-facing release contract before depending on an
+      # external ffmpeg download or running any platform's transcription.
+      # The bundle downloads are platform-independent, so only the x86_64
+      # Linux cell inspects them (CHECK_BUNDLES=0 elsewhere): every cell still
+      # resolves EXPECTED_SERVER_VERSION from the release name.
+      - name: Check release assets and resolve server version
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          CHECK_BUNDLES: ${{ matrix.triple == 'x86_64-unknown-linux-gnu' && '1' || '0' }}
+        run: mise exec -- task ci:check-release-assets
+
       - name: Install system ffmpeg (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
-      - name: Download release bundle and test assets (Unix)
+      - name: Fetch ffmpeg (macOS, Windows)
+        if: ${{ matrix.ffmpeg || '' }}
+        env:
+          FFMPEG_URL: ${{ matrix.ffmpeg }}
+          TRIPLE: ${{ matrix.triple }}
+          EXE: ${{ matrix.exe }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: mise exec -- task ci:fetch-ffmpeg
+
+      - name: Download release binary and test assets (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
           mkdir -p models samples
-          wget -O "${ARCHIVE}" "https://github.com/${{ github.repository }}/releases/download/${TAG}/${ARCHIVE}"
-          if [ "${{ matrix.raw }}" = "true" ]; then
-            mv "${ARCHIVE}" "${BINARY}"
-          else
-            tar -xzf "${ARCHIVE}"
-          fi
+          wget -O "${BINARY}" "https://github.com/${{ github.repository }}/releases/download/${TAG}/${BINARY}"
           wget -O models/whisper-tiny-Q5_K_M.gguf "${MODEL_URL}"
           wget -O samples/jfk.wav "${SAMPLE_URL}"
           echo "${MODEL_SHA256}  models/whisper-tiny-Q5_K_M.gguf" | sha256sum -c -
           chmod +x "${BINARY}"
-          chmod +x ffmpeg || true
+          version="$("./${BINARY}" --version)"
+          expected="vibe-server ${EXPECTED_SERVER_VERSION}"
+          if [[ "$version" != "$expected" ]]; then
+            echo "server version mismatch: expected '$expected', got '$version'" >&2
+            exit 1
+          fi
 
       - name: Run binary (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          "./${BINARY}" transcribe models/whisper-tiny-Q5_K_M.gguf samples/jfk.wav
+          mkdir -p "$RUNNER_TEMP/no-ffmpeg-in-path"
+          # PATH is emptied on purpose: find_ffmpeg() searches PATH first, so an
+          # empty PATH forces the staged sidecar to be the ffmpeg under test.
+          # The assignment also propagates a non-zero exit under bash -e.
+          if [ -n "${{ matrix.ffmpeg }}" ]; then
+              if [ ! -x "${STAGED_FFMPEG}" ]; then
+                  echo "staged ffmpeg is missing or not executable: ${STAGED_FFMPEG}" >&2
+                  exit 1
+              fi
+              transcript="$(
+                  PATH="$RUNNER_TEMP/no-ffmpeg-in-path" \
+                      VIBE_SERVER_FFMPEG_PATH="$GITHUB_WORKSPACE/${STAGED_FFMPEG}" \
+                      "./${BINARY}" transcribe --enhance-audio models/whisper-tiny-Q5_K_M.gguf samples/jfk.wav --format json
+              )"
+          else
+              transcript="$("./${BINARY}" transcribe --enhance-audio models/whisper-tiny-Q5_K_M.gguf samples/jfk.wav --format json)"
+          fi
+          if ! grep -Eiq 'fellow.*americans' <<<"$transcript"; then
+              echo "transcription did not contain the JFK reference text" >&2
+              echo "$transcript" >&2
+              exit 1
+          fi
 
-      - name: Download release bundle and test assets (Windows)
+      - name: Download release binary and test assets (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          function Invoke-Wget {
+              & C:\msys64\usr\bin\wget.exe --progress=bar:force:noscroll @args
+              if ($LASTEXITCODE -ne 0) { throw "wget failed with exit code $LASTEXITCODE" }
+          }
           New-Item -ItemType Directory -Force -Path models | Out-Null
           New-Item -ItemType Directory -Force -Path samples | Out-Null
-          C:\msys64\usr\bin\wget.exe --progress=bar:force:noscroll "https://github.com/${{ github.repository }}/releases/download/$env:TAG/$env:ARCHIVE" -O "$env:ARCHIVE"
-          Expand-Archive -Path "$env:ARCHIVE" -DestinationPath "." -Force
-          C:\msys64\usr\bin\wget.exe --progress=bar:force:noscroll "$env:MODEL_URL" -O "models/whisper-tiny-Q5_K_M.gguf"
-          C:\msys64\usr\bin\wget.exe --progress=bar:force:noscroll "$env:SAMPLE_URL" -O "samples/jfk.wav"
+          Invoke-Wget "https://github.com/${{ github.repository }}/releases/download/$env:TAG/$env:BINARY" -O "$env:BINARY"
+          Invoke-Wget "$env:MODEL_URL" -O "models/whisper-tiny-Q5_K_M.gguf"
+          Invoke-Wget "$env:SAMPLE_URL" -O "samples/jfk.wav"
           $hash = (Get-FileHash -Algorithm SHA256 "models/whisper-tiny-Q5_K_M.gguf").Hash.ToLower()
           if ($hash -ne $env:MODEL_SHA256) { throw "model checksum mismatch: $hash" }
+          $version = (& ".\$env:BINARY" --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "server --version failed with exit code $LASTEXITCODE" }
+          $expected = "vibe-server $env:EXPECTED_SERVER_VERSION"
+          if ($version -ne $expected) { throw "server version mismatch: expected '$expected', got '$version'" }
 
       - name: Run binary (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          .\${{ matrix.binary }} transcribe models\whisper-tiny-Q5_K_M.gguf samples\jfk.wav
+          $emptyPath = Join-Path $env:RUNNER_TEMP "no-ffmpeg-in-path"
+          New-Item -ItemType Directory -Force -Path $emptyPath | Out-Null
+          if ("${{ matrix.ffmpeg }}" -ne "") {
+              if (-not (Test-Path -LiteralPath $env:STAGED_FFMPEG -PathType Leaf)) {
+                  throw "staged ffmpeg is missing: $env:STAGED_FFMPEG"
+              }
+              $env:VIBE_SERVER_FFMPEG_PATH = Join-Path $PWD $env:STAGED_FFMPEG
+              $env:PATH = $emptyPath
+          }
+          $transcript = .\${{ matrix.binary }}${{ matrix.exe }} transcribe --enhance-audio models\whisper-tiny-Q5_K_M.gguf samples\jfk.wav --format json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result = ($transcript -join "`n") | ConvertFrom-Json
+          if ($result.text -notmatch '(?i)fellow.*Americans') {
+              throw "transcription did not contain the JFK reference text"
+          }

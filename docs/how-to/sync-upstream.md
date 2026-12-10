@@ -44,5 +44,6 @@ git diff upstream-tags/v3.3.0 main
 
 - Never push upstream tags to `origin`.
 - Never fetch `refs/tags/*` from `upstream` into `refs/tags/*`; a command that needs that is asking to overwrite the fork's history. Use the namespaced task instead.
+- Preserve the fork-side empty `[lints]` opt-out tables in `server/crates/{nemotron-rs,parakeet-rs,vad-rs,whisper-rs}/Cargo.toml` when restoring those upstream-owned manifests. These crates are intentionally outside the fork's strict `server:clippy` target; `scripts/cargo_lints_test.py` is the authoritative opt-out list.
 - The fork's versioning is its own: releases are `vX.Y.Z` on `main` starting at 1.0.0, and dev builds are `dev.<n>` on `dev`.
 - The requirements an upstream sync must satisfy live in `openspec/specs/upstream-sync/spec.md`; this page covers the git plumbing.

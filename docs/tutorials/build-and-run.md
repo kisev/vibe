@@ -37,7 +37,7 @@ pnpm --dir desktop install
 task dev
 ```
 
-`task setup` downloads the `vibe-server` sidecar (and `ffmpeg` on macOS and Windows) from the server release pinned by `.server-version` into `desktop/src-tauri/binaries/`. `task dev` then runs `tauri dev`.
+`task setup` stages the `vibe-server` sidecar (and `ffmpeg` on macOS and Windows) into `desktop/src-tauri/binaries/`. The server comes from the app release of the checkout's version — `v<version>`, the tag the release workflow publishes — when the checkout's `server/` tree is that tag's tree; otherwise `setup` builds it from `server/`, which takes longer the first time and needs the Vulkan build prerequisites listed in [Build the server](../how-to/build-the-server.md). `task dev` then runs `tauri dev`.
 
 The same steps by hand:
 

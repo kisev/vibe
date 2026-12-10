@@ -1,7 +1,8 @@
 # One lint gate, shared by hooks and CI: the same mise pins, the same task
 # facade. A green local `task lint` means the same commands ran here. The
 # frontend unit suites ride along so a push exercises what pre-push does
-# locally; server tests have their own server-test.yml.
+# locally; server:test and scripts:test run the backend and release-asset
+# contract suites here, while server-test.yml exercises published binaries.
 name: Lint
 
 on:
@@ -22,7 +23,7 @@ permissions:
 
 jobs:
     lint:
-        timeout-minutes: 30
+        timeout-minutes: 60
         runs-on: ubuntu-24.04
         steps:
             - uses: actions/checkout@v7
@@ -73,6 +74,21 @@ jobs:
 
             - name: Server clippy
               run: mise exec -- task server:clippy
+
+            - name: Python script tests
+              run: mise exec -- task scripts:test
+
+            # The audio tests in vibe-server skip themselves silently when no
+            # ffmpeg is on PATH (audio.rs: `if find_ffmpeg().is_err() { return; }`),
+            # and the hosted Ubuntu images ship none: install it so the suite
+            # this job advertises actually exercises the mix/enhance paths.
+            # Same bounded, retried apt as the Vulkan step: the runner's DNS
+            # flakes have failed whole lints before.
+            - name: Install ffmpeg
+              run: mise exec -- task ci:ffmpeg-deps
+
+            - name: Server tests
+              run: mise exec -- task server:test
 
             - name: Dependency gates
               run: mise exec -- task security:deny server:machete
