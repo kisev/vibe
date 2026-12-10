@@ -209,7 +209,7 @@ Every CI step that corresponds to a task target SHALL call that target, and `tas
 
 ### Requirement: The review gate runs before a push
 
-After `task verify`, the pre-push hook SHALL review every commit on local branches, tags or `HEAD` not present on remote-tracking refs, one range per ref against the closest remote, and each commit of a range individually. A complete verdict SHALL be cached by the patch-id of the commit's own diff plus the review settings, so a rebase, amend or fix of one commit never re-reviews its neighbours; a covered commit is never reviewed twice, and a cached blocking finding refuses the push exactly like a fresh one. A review that does not complete SHALL refuse without caching. A merge commit has no diff of its own and SHALL be skipped with a report line. With no unpushed commits the gate SHALL pass before OCR; without a merge-base it SHALL review local roots and descendants or refuse.
+After `task verify`, the pre-push hook SHALL review every commit on local branches, tags or `HEAD` not present on remote-tracking refs, one range per ref against the closest remote, and each commit of a range individually. A complete verdict SHALL be cached by the patch-id of the commit's own diff plus the review settings, so a rebase, amend or fix of one commit never re-reviews its neighbours; a covered commit is never reviewed twice, and a cached blocking finding refuses the push exactly like a fresh one. A review that does not complete SHALL refuse without caching. A merge commit has no diff of its own and SHALL be skipped with a report line. With no unpushed commits the gate SHALL pass before OCR; without a merge-base it SHALL review local roots and descendants or refuse. A blocking finding SHALL NOT refuse the push when a later commit of the same range changes the place it points at — the same file with overlapping line ranges; a finding whose place cannot be established SHALL stay blocking.
 
 #### Scenario: A medium finding
 
@@ -285,6 +285,31 @@ After `task verify`, the pre-push hook SHALL review every commit on local branch
 
 - **WHEN** the range contains a merge commit
 - **THEN** the merge itself is not reviewed, and the report says how many merge commits were skipped
+
+#### Scenario: A later commit fixes the same place
+
+- **WHEN** a blocking finding points at lines a later commit of the same range changes
+- **THEN** the finding is printed as suppressed by that commit and does not refuse the push
+
+#### Scenario: A later commit touches a different file
+
+- **WHEN** a blocking finding's file is untouched by every later commit of the range
+- **THEN** the finding still refuses the push
+
+#### Scenario: A later commit touches the same file elsewhere
+
+- **WHEN** a later commit changes the same file but not the finding's lines
+- **THEN** the finding still refuses the push
+
+#### Scenario: A finding with no established place
+
+- **WHEN** a blocking finding carries no usable line range
+- **THEN** it is never suppressed and still refuses the push
+
+#### Scenario: The fixing commit's own finding
+
+- **WHEN** the later commit that changes the place is itself reported a blocking finding
+- **THEN** that finding refuses the push: suppression covers earlier work, not the new commit's own verdict
 
 ### Requirement: A review that did not run blocks the push
 

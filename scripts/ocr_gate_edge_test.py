@@ -31,10 +31,18 @@ if "--preview" in args:
     raise SystemExit(0)
 output = args[args.index("--output") + 1]
 comments = []
-if os.environ.get("STUB_MODE") == "medium":
-    comments.append(
-        {"path": "file.py", "start_line": 3, "severity": "medium", "content": "A deliberately reported finding."}
-    )
+target = args[args.index("--commit") + 1] if "--commit" in args else None
+only = os.environ.get("STUB_FINDING_SHA")
+if os.environ.get("STUB_MODE") == "medium" and (not only or target == only):
+    comment = {
+        "path": "file.py",
+        "start_line": 3,
+        "severity": "medium",
+        "content": "A deliberately reported finding.",
+    }
+    if os.environ.get("STUB_NOLINES"):
+        comment.pop("start_line")
+    comments.append(comment)
 with open(output, "w", encoding="utf-8") as handle:
     json.dump({"status": "completed", "comments": comments, "session_id": "edge-test"}, handle)
 """
@@ -150,6 +158,95 @@ class GateEdgeTest(unittest.TestCase):
 
         self.assertEqual(result, 0, output)
         self.assertIn("nothing to review", output)
+
+    def test_a_later_commit_fixing_the_same_place_suppresses_the_finding(self) -> None:
+        make_repo(self.repo, remote=True)
+        lines = [f"line {index} = {index}" for index in range(1, 41)]
+        first = commit(self.repo, "file.py", "\n".join(lines[:2] + ["line 3 = early"] + lines[3:]) + "\n")
+        commit(self.repo, "file.py", "\n".join(lines[:2] + ["line 3 = fixed"] + lines[3:]) + "\n")
+
+        result, output = self.run_main(
+            self.repo, {"STUB_MODE": "medium", "STUB_FINDING_SHA": first}
+        )
+
+        self.assertEqual(result, 0, output)
+        self.assertIn("suppressed by a later commit that changes this place", output)
+        self.assertIn("reviewed 2 commit(s)", output)
+
+    def test_a_later_commit_touching_another_file_does_not_suppress(self) -> None:
+        make_repo(self.repo, remote=True)
+        lines = [f"line {index} = {index}" for index in range(1, 41)]
+        first = commit(self.repo, "file.py", "\n".join(lines[:2] + ["line 3 = early"] + lines[3:]) + "\n")
+        commit(self.repo, "other.py", "unrelated = 1\n")
+
+        result, output = self.run_main(
+            self.repo, {"STUB_MODE": "medium", "STUB_FINDING_SHA": first}
+        )
+
+        self.assertEqual(result, 1, output)
+        self.assertNotIn("suppressed by a later commit", output)
+
+    def test_a_later_commit_touching_the_same_file_elsewhere_does_not_suppress(self) -> None:
+        make_repo(self.repo, remote=True)
+        lines = [f"line {index} = {index}" for index in range(1, 41)]
+        first_content = lines[:2] + ["line 3 = early"] + lines[3:]
+        first = commit(self.repo, "file.py", "\n".join(first_content) + "\n")
+        commit(
+            self.repo,
+            "file.py",
+            "\n".join(first_content[:29] + ["line 30 = changed"] + first_content[30:]) + "\n",
+        )
+
+        result, output = self.run_main(
+            self.repo, {"STUB_MODE": "medium", "STUB_FINDING_SHA": first}
+        )
+
+        self.assertEqual(result, 1, output)
+        self.assertNotIn("suppressed by a later commit", output)
+
+    def test_a_finding_without_a_place_is_never_suppressed(self) -> None:
+        make_repo(self.repo, remote=True)
+        lines = [f"line {index} = {index}" for index in range(1, 41)]
+        first = commit(self.repo, "file.py", "\n".join(lines[:2] + ["line 3 = early"] + lines[3:]) + "\n")
+        commit(self.repo, "file.py", "\n".join(lines[:2] + ["line 3 = fixed"] + lines[3:]) + "\n")
+
+        result, output = self.run_main(
+            self.repo, {"STUB_MODE": "medium", "STUB_FINDING_SHA": first, "STUB_NOLINES": "1"}
+        )
+
+        self.assertEqual(result, 1, output)
+        self.assertNotIn("suppressed by a later commit", output)
+
+    def test_the_fixing_commit_s_own_finding_still_blocks(self) -> None:
+        make_repo(self.repo, remote=True)
+        lines = [f"line {index} = {index}" for index in range(1, 41)]
+        commit(self.repo, "file.py", "\n".join(lines[:2] + ["line 3 = early"] + lines[3:]) + "\n")
+        second = commit(self.repo, "file.py", "\n".join(lines[:2] + ["line 3 = fixed"] + lines[3:]) + "\n")
+
+        result, output = self.run_main(
+            self.repo, {"STUB_MODE": "medium", "STUB_FINDING_SHA": second}
+        )
+
+        self.assertEqual(result, 1, output)
+        self.assertIn("ocr push gate blocked", output)
+        self.assertNotIn("suppressed by a later commit", output)
+
+    def test_a_cached_finding_is_suppressed_by_a_later_fix(self) -> None:
+        make_repo(self.repo, remote=True)
+        lines = [f"line {index} = {index}" for index in range(1, 41)]
+        first = commit(self.repo, "file.py", "\n".join(lines[:2] + ["line 3 = early"] + lines[3:]) + "\n")
+        enabled = {"OCR_GATE_NO_CACHE": "0", "STUB_MODE": "medium", "STUB_FINDING_SHA": first}
+
+        first_run, output = self.run_main(self.repo, enabled)
+        self.assertEqual(first_run, 1, output)
+
+        commit(self.repo, "file.py", "\n".join(lines[:2] + ["line 3 = fixed"] + lines[3:]) + "\n")
+
+        second_run, output = self.run_main(self.repo, {"OCR_GATE_NO_CACHE": "0"})
+
+        self.assertEqual(second_run, 0, output)
+        self.assertIn("1 cached verdict(s), 1 to review", output)
+        self.assertIn("suppressed by a later commit that changes this place", output)
 
     def test_unrelated_branch_reviews_root_commit_and_descendants(self) -> None:
         make_repo(self.repo, remote=True)

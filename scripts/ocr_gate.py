@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -545,12 +546,76 @@ def commit_patch_id(root: Path, sha: str) -> str | None:
     return parts[0] if parts else None
 
 
+# A suppressor answers: which later commit (if any) changes the place a
+# finding points at, so the finding no longer describes the pushed tree.
+Suppressor = Callable[[str, int, int], "str | None"]
+
+
+def commit_hunks(root: Path, sha: str) -> dict[str, list[tuple[int, int]]]:
+    """The new-side line ranges a commit's hunks cover, per file.
+
+    The suppression rule asks whether a later commit changed the same place a
+    finding points at; hunks are git's own answer to "which lines".
+    """
+    diff = run_git("diff-tree", "-p", "--no-color", sha, cwd=root)
+    if diff.returncode != 0:
+        raise Refused(f"git could not diff {sha[:8]}: {diff.stderr.strip()}")
+    hunks: dict[str, list[tuple[int, int]]] = {}
+    path: str | None = None
+    for line in diff.stdout.splitlines():
+        if line.startswith("+++ b/"):
+            path = line[6:]
+        elif line.startswith("@@") and path is not None:
+            # "@@ -old,count +start,count @@ ..." — the new side is what the
+            # commit leaves in the file.
+            parts = line.split("@@")
+            new = parts[1].split("+", 1)[1].strip() if len(parts) > 2 and "+" in parts[1] else ""
+            start, _, count = new.partition(",")
+            try:
+                start_i = int(start)
+                count_i = int(count) if count else 1
+            except ValueError as error:
+                raise Refused(f"git returned an unparseable hunk header in {sha[:8]}") from error
+            if count_i > 0:
+                hunks.setdefault(path, []).append((start_i, start_i + count_i - 1))
+    return hunks
+
+
+def finding_range(comment: dict) -> tuple[int, int] | None:
+    """The finding's line range; None when it cannot be established."""
+    start = comment.get("start_line")
+    end = comment.get("end_line") or start
+    if not isinstance(start, int) or not isinstance(end, int) or start < 1 or end < start:
+        return None
+    return start, end
+
+
+def filter_suppressed(blocking: list[dict], suppressor: Suppressor) -> list[dict]:
+    """Drop findings a later commit already changed the place of.
+
+    The suppressed findings are printed with the commit that covers them, so
+    the verdict stays honest about what was found and why it no longer blocks.
+    A finding whose place cannot be established is kept: fail-closed.
+    """
+    kept: list[dict] = []
+    for comment in blocking:
+        lines = finding_range(comment)
+        covered = suppressor(comment.get("path"), *lines) if lines else None
+        if covered is None:
+            kept.append(comment)
+        else:
+            print(f"ocr push gate: {describe(comment)}")
+            print(f"ocr push gate: suppressed by a later commit that changes this place ({covered[:8]})")
+    return kept
+
+
 def review_commit(
     root: Path,
     command: list[str],
     sha: str,
     identifier: str | None = None,
     minutes: int = BASE_REVIEW_MINUTES,
+    suppressor: Suppressor | None = None,
 ) -> int:
     """Review one commit and return the gate's exit code for it."""
     label = f"commit {sha[:8]}"
@@ -566,6 +631,8 @@ def review_commit(
         cached = read_cache(cache_path)
         if cached is not None:
             blocking, low = classify(cached["comments"])
+            if suppressor is not None:
+                blocking = filter_suppressed(blocking, suppressor)
             print(f"ocr push gate: cached verdict for {label}")
             return report(blocking, low, cached.get("session_id"), label)
 
@@ -679,8 +746,25 @@ def review_commit(
 
         write_cache(cache_path, comments, session_id)
         blocking, low = classify(comments)
+        if suppressor is not None:
+            blocking = filter_suppressed(blocking, suppressor)
         return report(blocking, low, session_id, label)
     return refuse(f"{label}: the review did not complete")
+
+
+def make_suppressor(later: list[tuple[str, dict[str, list[tuple[int, int]]] | None]]) -> Suppressor:
+    """A per-commit check: which later commit changes the place a finding names."""
+
+    def check(path: str, start_line: int, end_line: int) -> str | None:
+        for other, hunk_map in later:
+            if not hunk_map:
+                continue
+            for hunk_start, hunk_end in hunk_map.get(path, []):
+                if start_line <= hunk_end and hunk_start <= end_line:
+                    return other
+        return None
+
+    return check
 
 
 def _main() -> int:
@@ -785,15 +869,35 @@ def _main() -> int:
             f"{len(cached_hits)} cached verdict(s), {len(uncovered)} to review, "
             f"{len(merges)} merge commit(s) skipped"
         )
+        # Suppression: a finding only blocks while no later commit in this
+        # range changes the place it points at. Hunks that cannot be
+        # established suppress nothing — a finding then stays blocking.
+        hunks_by_sha: dict[str, dict[str, list[tuple[int, int]]] | None] = {}
+        for sha in shas:
+            try:
+                hunks_by_sha[sha] = commit_hunks(root, sha)
+            except Refused as error:
+                print(f"ocr push gate: {error}")
+                hunks_by_sha[sha] = None
+        suppressors: dict[str, Suppressor] = {}
+        for index, sha in enumerate(shas):
+            later = [
+                (other, hunks_by_sha[other])
+                for other in shas[index + 1 :]
+            ]
+            suppressors[sha] = make_suppressor(later)
+
         for sha, payload in cached_hits:
             blocking, low = classify(payload["comments"])
+            if blocking:
+                blocking = filter_suppressed(blocking, suppressors[sha])
             if not blocking and not low:
                 continue
             worst = max(worst, report(blocking, low, payload.get("session_id"), f"commit {sha[:8]}"))
         for sha, identifier in uncovered:
             started = time.monotonic()
             try:
-                code = review_commit(root, command, sha, identifier)
+                code = review_commit(root, command, sha, identifier, suppressor=suppressors[sha])
             except Exception as error:  # noqa: BLE001 — the push stops whatever broke
                 code = refuse(f"commit {sha[:8]}: review crashed: {error!r}")
             review_seconds += time.monotonic() - started

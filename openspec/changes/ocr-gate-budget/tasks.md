@@ -38,3 +38,9 @@
 - [x] 4.1 Key each cached verdict by the patch-id of the commit's own diff plus `review_settings_fingerprint()` and `GATE_VERSION`, stored under `.git/ocr-gate/`; a covered commit is never reviewed twice, and a rebase, amend or fix of one commit re-reviews only that commit. Verify with `uv run scripts/ocr_gate_test.py` (amend, rebase, model-change, cached-blocker and merge-skip tests).
 - [x] 4.2 Keep fail-closed: a review that does not complete is not cached and refuses the push; merge commits are skipped with a report line; the gate prints cached/reviewed/skipped counts and the total review minutes. Verify with `uv run scripts/ocr_gate_test.py`.
 - [ ] 4.3 Measure one manual `ocr review --commit <sha> --effort high` run and record its duration; decide per-commit versus batches of at most five commits from that number.
+  - Measured on `a60f784` (24 files, the stage's largest diff): 2448s / 40.8 minutes, completed. Provider load varies widely (a 37-file range once ran 972s), so batching stays open until stage-2 numbers exist.
+
+## 5. Findings closed by later commits
+
+- [x] 5.1 Suppression: a blocking finding does not refuse the push when a later commit of the same range changes the place it points at (the same file with overlapping line ranges); a finding with no established place, or hunks that cannot be computed, stays blocking — fail closed. Applied at verdict reading (cached and fresh) without invalidating cache entries. Verify with `uv run scripts/ocr_gate_test.py` (same-place, other-file, same-file-elsewhere, no-place, fix-commit-own-finding and cached-suppression tests).
+- [x] 5.2 Fix discipline: reviewed commits are immutable — findings are closed by new small commits on top, never by amending or rebasing reviewed commits. Recorded in AGENTS.md ("Push review discipline") and this change's spec delta.
