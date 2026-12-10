@@ -1,7 +1,9 @@
 # Local quality gates, same stack as kisev/skills and kisev/gitlaw. Install once
 # per checkout with `task hooks`. pre-commit runs the cheap, file-scoped checks
-# in parallel over the staged set; pre-push runs `task verify`; commit-msg
-# lints the message. Binaries come from mise (pinned in mise.toml).
+# in parallel over the staged set; pre-push runs `task verify` and then the OCR
+# review of everything that was not pushed, on every branch and tag, which
+# refuses the push unless the review completes; commit-msg lints the message.
+# Binaries come from mise (pinned in mise.toml).
 glob_matcher: doublestar
 
 pre-commit:
@@ -92,18 +94,22 @@ pre-commit:
       glob: ".github/workflows/*.{yml,yaml}"
       run: mise exec -- actionlint
 
-    review:
-      # Reviews exactly the staged snapshot with OCR. A medium/high finding
-      # blocks the commit; an unreachable provider only warns. OCR_SKIP=1
-      # bypasses the gate for a commit whose findings are already understood.
-      run: task review:staged
-
 pre-push:
+  # Sequential and fail-fast: `task verify` runs first and its failure refuses
+  # the push before the expensive OCR review starts. Without `piped`, hook
+  # commands run concurrently and either order wastes a failed run's work.
+  piped: true
   commands:
     # The same set the workflows run: lint, format:check, rustfmt, clippy over
     # both workspaces, the dependency gates, the unit suites and the E2E suite.
     verify:
       run: task verify
+    # Reviews everything that was not pushed with OCR: every commit on every
+    # local branch and tag that no remote ref contains. A medium/high finding
+    # refuses the push, and so does a review that did not complete: there is
+    # no skip, and the gate never fails open.
+    review:
+      run: task review:push
 
 commit-msg:
   commands:

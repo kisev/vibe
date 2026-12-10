@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Review exactly the staged snapshot with OCR and gate the commit on findings.
+"""Review everything that was not pushed with OCR and gate the push on the outcome.
 
-The pre-commit hook has no way to ask `ocr review` for "the index": workspace
-mode takes staged, unstaged and untracked files together. So the staged tree is
-turned into an unreferenced commit object (`git write-tree` + `git commit-tree`)
-and reviewed with `--commit`, which diffs it against `HEAD`. The object is never
-reachable from a ref, so it cannot show up in `git log` and the GC drops it.
+The pre-push hook cannot see which ref is being pushed (lefthook does not
+forward the hook's stdin), so nothing is assumed about it: every commit
+reachable from a local branch, a tag or HEAD that no remote-tracking ref
+contains is the push's content, whatever branch it sits on. Each such ref is
+reviewed as one range against the closest remote branch — or against a head
+this run already reviewed, so a branch that shares reviewed commits adds only
+its own. A checkout with no unpushed commit has nothing to review, and says so.
 
-A medium or high finding blocks the commit. Low findings are reported. A review
-that cannot run (provider down, timeout, no configuration, unknown output) is a
-warning and lets the commit through: an LLM outage must not stop local work.
-`OCR_SKIP=1` bypasses the gate entirely; `OCR_GATE_NO_CACHE=1` forces a fresh
-review.
+The gate fails closed. A critical, medium or high finding refuses the push; so
+does a review that did not complete — OCR missing, provider down, timeout, no
+usable output, every tool call failed, a partly failed run whose findings may
+be incomplete. There is no variable that skips the review. Only complete
+verdicts are cached, per range and provider settings; `OCR_GATE_NO_CACHE=1`
+forces a fresh review, which is stricter, not a skip.
 """
 
 from __future__ import annotations
@@ -26,17 +29,61 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import NamedTuple
 
 EFFORT = "high"
-REVIEW_TIMEOUT_MINUTES = 15
-GATE_VERSION = "1"
+# The smallest range took 23m04s with the configured high-effort model; round
+# up to 30 minutes per OCR round, then add two minutes per commit past five.
+BASE_REVIEW_MINUTES = 30
+MAX_REVIEW_MINUTES = 60
+GIT_COMMAND_TIMEOUT_SECONDS = 30
+GIT_TIMEOUT_EXIT = 124
+GIT_LAUNCH_ERROR_EXIT = 127
+GATE_VERSION = "3"
 BLOCKING_SEVERITIES = {"high", "medium", "critical"}
 PREVIEW_TIMEOUT_SECONDS = 120
-REVIEW_TIMEOUT_SECONDS = (REVIEW_TIMEOUT_MINUTES + 1) * 60
+MAX_REVIEW_BASES = 64
+MAX_REVIEW_RANGES = 8
+EFFORT_ROUNDS: dict[str, int] = {"low": 1, "medium": 2, "high": 3}
+
+
+def review_minutes(commits: int) -> int:
+    """ocr's per-round budget for a range of `commits` commits."""
+    return BASE_REVIEW_MINUTES + 2 * max(commits - 5, 0)
+
+
+def review_timeout_seconds(minutes: int) -> int:
+    """Bound one OCR invocation by its per-round timeout and effort multiplier."""
+    return (minutes * EFFORT_ROUNDS[EFFORT] + 1) * 60
+
+
+# A model now and then submits a malformed final tool call, which ocr counts as a
+# failed subtask and does not retry (`--resume` only continues an interrupted run).
+# A partly failed range is reviewed again this many times before the push is refused.
+PARTIAL_RETRIES = 2
+REFUSED = "; the push is refused"
 
 
 def run_git(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=False)
+    command = ["git", *args]
+    try:
+        return subprocess.run(
+            command,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=GIT_COMMAND_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        return subprocess.CompletedProcess(
+            command,
+            GIT_TIMEOUT_EXIT,
+            "",
+            f"git command timed out after {GIT_COMMAND_TIMEOUT_SECONDS}s: {error}",
+        )
+    except OSError as error:
+        return subprocess.CompletedProcess(command, GIT_LAUNCH_ERROR_EXIT, "", str(error))
 
 
 def ocr_command() -> list[str] | None:
@@ -49,15 +96,14 @@ def ocr_command() -> list[str] | None:
     return [mise, "exec", "--", "ocr"]
 
 
-def skip(reason: str) -> int:
-    """The commit proceeds without a review; say so where the commit output shows it.
+def refuse(reason: str) -> int:
+    """The push stops; say so where the hook output lands.
 
     A review that did not happen must never read like a review that found nothing:
     "no medium/high findings" is the clean verdict, and this line is its opposite.
-    It goes to stdout because that is where the hook's summary lands.
     """
-    print(f"ocr commit gate: review NOT run — {reason}")
-    return 0
+    print(f"ocr push gate: review NOT run — {reason}{REFUSED}")
+    return 1
 
 
 def find_value(payload: object, key: str) -> object | None:
@@ -141,8 +187,9 @@ def cache_dir(root: Path) -> Path:
     return Path(git_dir.stdout.strip()) / "ocr-gate"
 
 
-def cache_key(parent: str, tree: str, settings: str) -> str:
-    material = f"{GATE_VERSION}:{EFFORT}:{settings}:{parent}:{tree}".encode()
+def cache_key(base: str | None, head: str, settings: str) -> str:
+    base_key = f"commit:{head}" if base is None else base
+    material = f"{GATE_VERSION}:{EFFORT}:{settings}:{base_key}:{head}".encode()
     return hashlib.sha256(material).hexdigest()
 
 
@@ -179,15 +226,16 @@ def read_cache(path: Path) -> dict | None:
     return data if isinstance(data, dict) and isinstance(data.get("comments"), list) else None
 
 
-def write_cache(path: Path, comments: list[dict], session_id: str | None, partial: tuple[int, int] | None) -> None:
+def write_cache(path: Path, comments: list[dict], session_id: str | None) -> None:
+    # Only a complete verdict lands here; a refused run has returned already.
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"comments": comments, "session_id": session_id, "partial": partial}
+        payload = {"comments": comments, "session_id": session_id}
         temporary = path.with_suffix(f".{os.getpid()}.tmp")
         temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         temporary.replace(path)
     except OSError:
-        # A read-only git dir must not turn a clean review into a blocked commit.
+        # A read-only git dir only costs the next push a second review.
         pass
 
 
@@ -201,11 +249,18 @@ def reviewable_count(preview_text: str) -> int | None:
     return None
 
 
-def report(blocking: list[dict], low: list[dict], session_id: str | None) -> int:
+def report(
+    blocking: list[dict],
+    low: list[dict],
+    session_id: str | None,
+    range_name: str | None = None,
+) -> int:
+    if range_name:
+        print(f"ocr push gate: verdict for {range_name}")
     for comment in blocking:
         print(describe(comment))
     if blocking:
-        print(f"ocr commit gate blocked: {len(blocking)} medium/high finding(s).")
+        print(f"ocr push gate blocked: {len(blocking)} medium/high finding(s).")
         if low:
             if session_id:
                 print(
@@ -215,32 +270,218 @@ def report(blocking: list[dict], low: list[dict], session_id: str | None) -> int
                 print(f"{len(low)} low finding(s) not shown.")
         if session_id:
             print(f"review session: ocr session export {session_id}")
-        print("Fix the findings, or bypass with OCR_SKIP=1 (document it in the commit body).")
+        print("Fix the findings and push again.")
         return 1
-    # The gate spec says low findings are printed and allowed through, so a clean
+    # The spec says low findings are printed and allowed through, so a clean
     # verdict still names each one instead of only counting it.
     for comment in low:
         print(describe(comment))
     if low and session_id:
         print(f"review session: ocr session export {session_id}")
-    print(f"ocr commit gate: no medium/high findings ({len(low)} low).")
+    print(f"ocr push gate: no medium/high findings ({len(low)} low).")
     return 0
 
 
-def warn_partial(partial: object) -> None:
-    """A partly failed run still returns findings; say they may be incomplete."""
-    if (
-        # A fresh run hands over a tuple; the cached payload went through JSON,
-        # which turns it into a list.
-        isinstance(partial, (list, tuple))
-        and len(partial) == 2
-        and all(isinstance(value, int) for value in partial)
-        and 0 < partial[0] < partial[1]
-    ):
-        print(
-            f"ocr commit gate: warning: {partial[0]} of {partial[1]} review subtasks failed; findings may be incomplete",
-            file=sys.stderr,
+def refuse_after(
+    comments: list[dict],
+    session_id: str | None,
+    reason: str,
+    range_name: str | None = None,
+) -> int:
+    """A run that did not complete may still return findings; show them, then refuse."""
+    if range_name:
+        print(f"ocr push gate: incomplete review for {range_name}")
+    for comment in comments:
+        print(describe(comment))
+    if session_id:
+        print(f"review session: ocr session export {session_id}")
+    return refuse(reason)
+
+
+def refuse_partial(
+    partial: tuple[int, int],
+    comments: list[dict],
+    session_id: str | None,
+    range_name: str | None = None,
+) -> int:
+    return refuse_after(
+        comments,
+        session_id,
+        f"{partial[0]} of {partial[1]} review subtasks failed; findings may be incomplete",
+        range_name,
+    )
+
+
+class Refused(Exception):
+    """The review cannot run; the message names why, and the push stops."""
+
+
+class ReviewRange(NamedTuple):
+    base: str | None
+    head: str
+
+
+def range_label(base: str | None, head: str) -> str:
+    return f"{base[:8]}..{head[:8]}" if base else f"commit {head[:8]}"
+
+
+def remote_branches(root: Path, head: str, limit: int = MAX_REVIEW_BASES) -> list[str]:
+    """Choose bounded remote bases: ancestors of this head first, recent refs otherwise."""
+    if limit <= 0:
+        return []
+    args = [
+        "for-each-ref",
+        f"--count={limit}",
+        "--sort=-committerdate",
+        "--format=%(refname)",
+        f"--merged={head}",
+        "refs/remotes/",
+    ]
+    refs = run_git(*args, cwd=root)
+    if refs.returncode != 0:
+        raise Refused(f"git for-each-ref failed: {refs.stderr.strip()}")
+    branches = [ref for ref in refs.stdout.split() if not ref.endswith("/HEAD")]
+    if branches:
+        return branches
+    # Unrelated histories have no ancestor candidate. A bounded recent sample
+    # still lets closest_base find a shared ancestor without walking every ref.
+    refs = run_git(
+        "for-each-ref",
+        f"--count={limit}",
+        "--sort=-committerdate",
+        "--format=%(refname)",
+        "refs/remotes/",
+        cwd=root,
+    )
+    if refs.returncode != 0:
+        raise Refused(f"git for-each-ref failed: {refs.stderr.strip()}")
+    branches = [ref for ref in refs.stdout.split() if not ref.endswith("/HEAD")]
+    return branches
+
+
+def local_tips(root: Path) -> list[str]:
+    """Every ref that may hold unpushed commits: local branches, tags and HEAD."""
+    refs = run_git("for-each-ref", "--format=%(refname)", "refs/heads/", "refs/tags/", cwd=root)
+    if refs.returncode != 0:
+        raise Refused(f"git for-each-ref failed: {refs.stderr.strip()}")
+    return [*refs.stdout.split(), "HEAD"]
+
+
+def git_ref_operational_failure(result: subprocess.CompletedProcess[str]) -> bool:
+    """Whether a failed ref lookup was operational rather than an unresolved ref."""
+    # `rev-parse --verify -q` uses status 1 with no diagnostic for an absent
+    # revision. Other statuses or any diagnostic indicate an operational issue.
+    return result.returncode != 1 or bool(result.stderr.strip())
+
+
+def root_fallback_ranges(root: Path, head: str) -> list[ReviewRange]:
+    """Review all root commits and the final tree when no remote base exists."""
+    roots = run_git(
+        "rev-list",
+        "--max-parents=0",
+        f"--max-count={MAX_REVIEW_RANGES + 1}",
+        head,
+        cwd=root,
+    )
+    if roots.returncode != 0:
+        raise Refused(f"git could not find the root commits for {head[:8]}: {roots.stderr.strip()}")
+    commits = roots.stdout.split()
+    if not commits:
+        raise Refused(f"no root commit can be used to review {head[:8]}")
+    if len(commits) > MAX_REVIEW_RANGES:
+        raise Refused(
+            f"{head[:8]} has more than {MAX_REVIEW_RANGES} unrelated root commits; "
+            "review fewer local histories at once"
         )
+
+    ranges = [ReviewRange(None, commit) for commit in commits]
+    primary_root = commits[0]
+    if head != primary_root:
+        ranges.append(ReviewRange(primary_root, head))
+    return ranges
+
+
+def has_unpushed_commits(root: Path) -> bool:
+    """Bounded preflight so an empty push passes before ref-selection limits."""
+    # An unborn HEAD (an orphan checkout before its first commit) resolves to
+    # nothing; pushing other refs from such a checkout must still work.
+    refs = ["--branches", "--tags"]
+    head = run_git("rev-parse", "--verify", "-q", "HEAD", cwd=root)
+    if head.returncode == 0:
+        refs.append("HEAD")
+    elif git_ref_operational_failure(head):
+        raise Refused(f"git could not resolve HEAD: {head.stderr.strip()}")
+    result = run_git("rev-list", "--max-count=1", *refs, "--not", "--remotes", cwd=root)
+    if result.returncode != 0:
+        raise Refused(f"git could not check for unpushed commits: {result.stderr.strip()}")
+    return bool(result.stdout.strip())
+
+
+def push_ranges(root: Path) -> list[ReviewRange]:
+    """One (base, head) range per local ref with commits no remote ref contains.
+
+    Everything local that was not pushed is reviewed, whatever branch it sits
+    on: lefthook does not say which ref the push carries. A ref whose commits
+    a range reviewed earlier in this run already covered adds only its own,
+    and its base is the closest of the remote branches and those reviewed heads.
+    """
+    if not has_unpushed_commits(root):
+        return []
+
+    reviewed: list[str] = []
+    ranges: list[ReviewRange] = []
+    for tip in local_tips(root):
+        resolved = run_git("rev-parse", "--verify", "-q", f"{tip}^{{commit}}", cwd=root)
+        if resolved.returncode != 0:
+            if git_ref_operational_failure(resolved):
+                raise Refused(f"git could not resolve local ref {tip}: {resolved.stderr.strip()}")
+            continue
+        head = resolved.stdout.strip()
+        unpushed = run_git("rev-list", head, "--not", "--remotes", *reviewed, "--max-count=1", cwd=root)
+        if unpushed.returncode != 0:
+            raise Refused(f"git rev-list failed: {unpushed.stderr.strip()}")
+        if not unpushed.stdout.strip():
+            continue
+        remotes = remote_branches(root, head, MAX_REVIEW_BASES - len(reviewed))
+        bases = [*remotes, *reviewed]
+        base = closest_base(root, head, bases) if bases else None
+        if base is None:
+            ranges.extend(root_fallback_ranges(root, head))
+        else:
+            ranges.append(ReviewRange(base, head))
+        reviewed.append(head)
+        if len(ranges) > MAX_REVIEW_RANGES:
+            raise Refused(
+                f"{len(ranges)} unpushed review ranges exceed the limit ({MAX_REVIEW_RANGES}); "
+                "push fewer active branches or remove stale local refs"
+            )
+    return ranges
+
+
+def closest_base(root: Path, head: str, bases: list[str]) -> str | None:
+    """The merge-base with the ref that has the fewest commits between itself and `head`."""
+    distances: list[tuple[int, str]] = []
+    for candidate in bases:
+        count = run_git("rev-list", "--count", f"{candidate}..{head}", cwd=root)
+        if count.returncode != 0:
+            raise Refused(f"git could not measure range from {candidate}: {count.stderr.strip()}")
+        try:
+            distances.append((int(count.stdout.strip()), candidate))
+        except ValueError as error:
+            raise Refused(f"git returned an invalid range count for {candidate}") from error
+
+    for _, candidate in sorted(distances):
+        base = run_git("merge-base", head, candidate, cwd=root)
+        if base.returncode == 0 and base.stdout.strip():
+            return base.stdout.strip()
+        # Exit 1 with no output is "no common ancestor"; anything else is an
+        # operational failure that must refuse rather than fall back to
+        # reviewing the whole history from its roots.
+        if git_ref_operational_failure(base):
+            raise Refused(
+                f"git could not merge-base {head[:8]} with {candidate}: {base.stderr.strip()}"
+            )
+    return None
 
 
 def parse_result_file(path: Path) -> object | None:
@@ -250,43 +491,62 @@ def parse_result_file(path: Path) -> object | None:
         return None
 
 
-def main() -> int:
-    if os.environ.get("OCR_SKIP", "").strip().lower() in {"1", "true", "yes"}:
-        print("ocr commit gate: review NOT run — bypassed with OCR_SKIP")
-        return 0
+def range_commit_count(root: Path, base: str | None, head: str) -> int:
+    if base is None:
+        return 1
+    counted = run_git("rev-list", "--count", f"{base}..{head}", cwd=root)
+    if counted.returncode != 0:
+        raise Refused(f"git could not count {base[:8]}..{head[:8]}: {counted.stderr.strip()}")
+    try:
+        return max(1, int(counted.stdout.strip()))
+    except ValueError as error:
+        raise Refused(f"git returned an invalid commit count for {base[:8]}..{head[:8]}") from error
 
-    root_result = run_git("rev-parse", "--show-toplevel", cwd=Path.cwd())
-    if root_result.returncode != 0:
-        return skip("not inside a git worktree")
-    root = Path(root_result.stdout.strip())
 
-    staged = run_git("diff", "--cached", "--quiet", cwd=root)
-    if staged.returncode == 0:
-        print("ocr commit gate: no staged changes")
-        return 0
-    if staged.returncode != 1:
-        return skip("git diff --cached failed")
+def review_range(
+    root: Path,
+    command: list[str],
+    base: str | None,
+    head: str,
+    minutes: int | None = None,
+) -> int:
+    """Review one range or root commit and return the gate's exit code."""
+    label = range_label(base, head)
+    try:
+        commits = range_commit_count(root, base, head)
+    except Refused as error:
+        return refuse(str(error))
+    minutes = review_minutes(commits) if minutes is None else minutes
+    if minutes > MAX_REVIEW_MINUTES:
+        return refuse(
+            f"{label} has {commits} commits and needs {minutes} minutes per OCR round; "
+            f"the maximum is {MAX_REVIEW_MINUTES}. Split the push into stages of at most "
+            f"{(MAX_REVIEW_MINUTES - BASE_REVIEW_MINUTES) // 2 + 5} commits"
+        )
+    budget_seconds = review_timeout_seconds(minutes)
 
-    parent_result = run_git("rev-parse", "--verify", "-q", "HEAD", cwd=root)
-    if parent_result.returncode != 0:
-        return skip("HEAD has no parent yet (first commit)")
-    parent = parent_result.stdout.strip()
+    cache_path = cache_dir(root) / f"{cache_key(base, head, review_settings_fingerprint())}.json"
+    if os.environ.get("OCR_GATE_NO_CACHE", "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+    }:
+        cached = read_cache(cache_path)
+        if cached is not None:
+            blocking, low = classify(cached["comments"])
+            print(f"ocr push gate: cached verdict for {label}")
+            return report(blocking, low, cached.get("session_id"), label)
 
-    tree_result = run_git("write-tree", cwd=root)
-    if tree_result.returncode != 0:
-        return skip(f"git write-tree failed: {tree_result.stderr.strip()}")
-    tree = tree_result.stdout.strip()
-
-    commit_result = run_git("commit-tree", tree, "-p", parent, "-m", "ocr commit gate: staged snapshot", cwd=root)
-    if commit_result.returncode != 0:
-        return skip(f"git commit-tree failed: {commit_result.stderr.strip()}")
-    snapshot = commit_result.stdout.strip()
-
-    command = ocr_command()
-    if command is None:
-        return skip("ocr is not installed (mise install)")
-
-    preview_command = [*command, "review", "--commit", snapshot, "--preview", "--repo", str(root)]
+    print(
+        f"ocr push gate: reviewing {label} ({commits} commits, "
+        f"{minutes} minutes per OCR round; up to {budget_seconds // 60} minutes per attempt)"
+    )
+    preview_command = [*command, "review"]
+    if base is None:
+        preview_command.extend(["--commit", head])
+    else:
+        preview_command.extend(["--from", base, "--to", head])
+    preview_command.extend(["--preview", "--repo", str(root)])
     try:
         preview = subprocess.run(
             preview_command,
@@ -297,73 +557,184 @@ def main() -> int:
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
-        return skip(f"ocr preview could not run: {error}")
+        return refuse(f"{label}: ocr preview could not run: {error}")
     count = reviewable_count(f"{preview.stdout}\n{preview.stderr}")
     if preview.returncode != 0 or count is None:
-        return skip("ocr preview did not report reviewable files")
+        return refuse(f"{label}: ocr preview did not report reviewable files")
     if count == 0:
-        print("ocr commit gate: no reviewable files staged")
+        print(f"ocr push gate: nothing to review — no reviewable file in {label}")
         return 0
 
-    cache_path = cache_dir(root) / f"{cache_key(parent, tree, review_settings_fingerprint())}.json"
-    if os.environ.get("OCR_GATE_NO_CACHE", "").strip().lower() not in {"1", "true", "yes"}:
-        cached = read_cache(cache_path)
-        if cached is not None:
-            blocking, low = classify(cached["comments"])
-            warn_partial(cached.get("partial"))
-            print("ocr commit gate: cached verdict")
-            return report(blocking, low, cached.get("session_id"))
-
-    with tempfile.TemporaryDirectory(prefix="ocr-gate-") as work:
-        output = Path(work) / "review.json"
-        review_command = [
-            *command,
-            "review",
-            "--commit",
-            snapshot,
-            "--format",
-            "json",
-            "--output",
-            str(output),
-            "--audience",
-            "agent",
-            "--effort",
-            EFFORT,
-            "--timeout",
-            str(REVIEW_TIMEOUT_MINUTES),
-            "--repo",
-            str(root),
-        ]
-        try:
-            review = subprocess.run(
-                review_command,
-                cwd=root,
-                capture_output=True,
-                text=True,
-                timeout=REVIEW_TIMEOUT_SECONDS,
-                check=False,
+    for attempt in range(1 + PARTIAL_RETRIES):
+        if attempt:
+            print(
+                f"ocr push gate: reviewing {label} again "
+                f"(attempt {attempt + 1} of {1 + PARTIAL_RETRIES})"
             )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            return skip(f"ocr review could not run: {error}")
-        payload = parse_result_file(output)
-        if payload is None:
-            detail = "no JSON output"
-            if review.stderr.strip():
-                detail = f"{detail}: {review.stderr.strip().splitlines()[-1]}"
-            return skip(detail)
-        comments = extract_comments(payload)
-        if comments is None:
-            message = find_value(payload, "message")
-            return skip(f"review failed: {message}" if message else "review produced no comment list")
-        if not comments and tool_calls_failed(payload):
-            return skip("the provider returned no usable findings (every tool call failed)")
-        partial = partial_failure(payload)
-        warn_partial(partial)
+        with tempfile.TemporaryDirectory(prefix="ocr-gate-") as work:
+            output = Path(work) / "review.json"
+            review_command = [*command, "review"]
+            if base is None:
+                review_command.extend(["--commit", head])
+            else:
+                review_command.extend(["--from", base, "--to", head])
+            review_command.extend(
+                [
+                    "--format",
+                    "json",
+                    "--output",
+                    str(output),
+                    "--audience",
+                    "agent",
+                    "--effort",
+                    EFFORT,
+                    "--timeout",
+                    str(minutes),
+                    "--repo",
+                    str(root),
+                ]
+            )
+            try:
+                review = subprocess.run(
+                    review_command,
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    timeout=budget_seconds,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired) as error:
+                return refuse(f"{label}: ocr review could not run: {error}")
+            payload = parse_result_file(output)
+            if payload is None:
+                detail = "no JSON output"
+                if review.stderr.strip():
+                    detail = f"{detail}: {review.stderr.strip().splitlines()[-1]}"
+                return refuse(f"{label}: {detail}")
+            session_id = find_value(payload, "session_id")
+            session_id = session_id if isinstance(session_id, str) else None
+            comments = extract_comments(payload) or []
+            if isinstance(payload, dict) and payload.get("status") == "failed":
+                message = find_value(payload, "message")
+                return refuse_after(
+                    comments,
+                    session_id,
+                    f"review failed: {message}" if message else "review failed",
+                    label,
+                )
+            if extract_comments(payload) is None:
+                return refuse(f"{label}: review produced no comment list")
+            counts = tool_call_counts(payload)
+            if counts is not None and counts[0] == counts[1]:
+                # Every tool call failed: whatever came back, nothing was examined.
+                return refuse_after(
+                    comments,
+                    session_id,
+                    "the provider returned no usable findings (every tool call failed)",
+                    label,
+                )
+            if partial_failure(payload) is not None:
+                partial = partial_failure(payload)
+                if attempt < PARTIAL_RETRIES:
+                    print(
+                        f"ocr push gate: {label}: {partial[0]} of {partial[1]} review subtasks failed; "
+                        "the range is reviewed again rather than trusted"
+                    )
+                    continue
+                return refuse_partial(partial, comments, session_id, label)
 
-    session_id = find_value(payload, "session_id")
-    write_cache(cache_path, comments, session_id if isinstance(session_id, str) else None, partial)
-    blocking, low = classify(comments)
-    return report(blocking, low, session_id if isinstance(session_id, str) else None)
+            # ocr exits non-zero on operational failures; its JSON may still carry findings.
+            if review.returncode != 0:
+                tail = review.stderr.strip().splitlines()[-1] if review.stderr.strip() else "no stderr"
+                return refuse_after(
+                    comments,
+                    session_id,
+                    f"ocr review exited with status {review.returncode}: {tail}",
+                    label,
+                )
+
+        write_cache(cache_path, comments, session_id)
+        blocking, low = classify(comments)
+        return report(blocking, low, session_id, label)
+    return refuse(f"{label}: the review did not complete")
+
+
+def _main() -> int:
+    root_result = run_git("rev-parse", "--show-toplevel", cwd=Path.cwd())
+    if root_result.returncode != 0:
+        return refuse("not inside a git worktree")
+    root = Path(root_result.stdout.strip())
+
+    try:
+        ranges = push_ranges(root)
+    except Refused as error:
+        return refuse(str(error))
+    if not ranges:
+        print("ocr push gate: nothing to review — every local commit is on a remote branch")
+        return 0
+
+    try:
+        plan = [
+            (target, range_commit_count(root, target.base, target.head))
+            for target in ranges
+        ]
+    except Refused as error:
+        return refuse(str(error))
+    planned = [
+        (target, commits, review_minutes(commits))
+        for target, commits in plan
+    ]
+    over_budget = [
+        (target, commits, minutes)
+        for target, commits, minutes in planned
+        if minutes > MAX_REVIEW_MINUTES
+    ]
+    if over_budget:
+        target, commits, minutes = over_budget[0]
+        return refuse(
+            f"{range_label(target.base, target.head)} has {commits} commits and needs "
+            f"{minutes} minutes per OCR round; the maximum is {MAX_REVIEW_MINUTES}. "
+            f"Split the push into stages of at most "
+            f"{(MAX_REVIEW_MINUTES - BASE_REVIEW_MINUTES) // 2 + 5} commits"
+        )
+
+    command = ocr_command()
+    if command is None:
+        return refuse("ocr is not installed (mise install)")
+
+    worst_case_seconds = sum(
+        (review_timeout_seconds(minutes) + PREVIEW_TIMEOUT_SECONDS) * (1 + PARTIAL_RETRIES)
+        for _, _, minutes in planned
+    )
+    print(
+        f"ocr push gate: {len(planned)} review range(s) planned; "
+        f"worst-case allowance {worst_case_seconds // 60} minutes"
+    )
+    for target, commits, minutes in planned:
+        print(
+            f"  {range_label(target.base, target.head)}: {commits} commits, "
+            f"--timeout {minutes} min/round"
+        )
+
+    # Every range is reviewed even after a refusal, so one push shows all its
+    # findings at once; any refusal refuses the push. A gate that crashes
+    # refuses too, and says so, instead of dying without a verdict line.
+    worst = 0
+    for target, commits, minutes in planned:
+        label = range_label(target.base, target.head)
+        try:
+            worst = max(worst, review_range(root, command, target.base, target.head, minutes))
+        except Exception as error:  # noqa: BLE001 — the push stops whatever broke
+            worst = max(worst, refuse(f"{label}: review crashed: {error!r}"))
+    return worst
+
+
+def main() -> int:
+    """Run the gate, refusing safely if any unexpected ordinary exception escapes."""
+    try:
+        return _main()
+    except Exception as error:  # noqa: BLE001 — fail closed even before review starts
+        return refuse(f"gate could not complete safely: {error!r}")
 
 
 if __name__ == "__main__":

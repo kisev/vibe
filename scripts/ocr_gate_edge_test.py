@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""Tests for bounded and base-less OCR push-gate ranges."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import chdir, redirect_stdout
+from io import StringIO
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import ocr_gate
+
+STUB = """#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+if os.environ.get("STUB_ARGS"):
+    with open(os.environ["STUB_ARGS"], "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(args) + "\\n")
+if "--preview" in args:
+    print("Preview: 1 file(s) changed")
+    print("Will review (1):")
+    print("  [A] file.py +1 -0")
+    raise SystemExit(0)
+output = args[args.index("--output") + 1]
+with open(output, "w", encoding="utf-8") as handle:
+    json.dump({"status": "completed", "comments": [], "session_id": "edge-test"}, handle)
+"""
+
+
+def git(root: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", *args],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null"},
+    )
+    return result.stdout.strip()
+
+
+def commit(root: Path, filename: str, content: str) -> str:
+    (root / filename).write_text(content, encoding="utf-8")
+    git(root, "add", filename)
+    git(root, "commit", "-qm", f"update {filename}")
+    return git(root, "rev-parse", "HEAD")
+
+
+def make_repo(root: Path, remote: bool) -> tuple[str, str | None]:
+    root.mkdir(parents=True)
+    git(root, "init", "-q")
+    git(root, "config", "user.name", "ocr-edge-test")
+    git(root, "config", "user.email", "ocr-edge-test@example.invalid")
+    git(root, "config", "commit.gpgsign", "false")
+    git(root, "config", "tag.gpgsign", "false")
+    first = commit(root, "file.py", "a = 1\n")
+    if not remote:
+        return first, None
+
+    bare = root.parent / f"{root.name}-remote.git"
+    bare.mkdir()
+    git(bare, "init", "--bare", "-q")
+    git(root, "remote", "add", "origin", str(bare))
+    git(root, "push", "-q", "origin", "HEAD:refs/heads/main")
+    git(root, "fetch", "-q", "origin")
+    return first, bare
+
+
+class GateEdgeTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.repo = self.root / "repo"
+        self.stub = self.root / "ocr-stub.py"
+        self.stub.write_text(STUB, encoding="utf-8")
+        self.stub.chmod(0o755)
+        self.args = self.root / "ocr-args.jsonl"
+
+    def run_main(self, repo: Path) -> tuple[int, str]:
+        output = StringIO()
+        with (
+            chdir(repo),
+            mock.patch.object(ocr_gate, "ocr_command", return_value=[sys.executable, str(self.stub)]),
+            mock.patch.dict(os.environ, {"STUB_ARGS": str(self.args), "STUB_MODE": "low", "OCR_GATE_NO_CACHE": "1"}),
+            redirect_stdout(output),
+        ):
+            result = ocr_gate.main()
+        return result, output.getvalue()
+
+    def calls(self) -> list[list[str]]:
+        if not self.args.exists():
+            return []
+        return [json.loads(line) for line in self.args.read_text(encoding="utf-8").splitlines()]
+
+    def test_no_unpushed_ranges_pass_before_ocr_is_required(self) -> None:
+        make_repo(self.repo, remote=True)
+        output = StringIO()
+        with (
+            chdir(self.repo),
+            mock.patch.object(ocr_gate, "ocr_command", return_value=None),
+            mock.patch.object(ocr_gate, "remote_branches", side_effect=AssertionError("must not enumerate remotes")),
+            mock.patch.object(ocr_gate, "local_tips", side_effect=AssertionError("must not enumerate local refs")),
+            redirect_stdout(output),
+        ):
+            result = ocr_gate.main()
+        self.assertEqual(result, 0)
+        self.assertIn("nothing to review", output.getvalue())
+
+    def test_unexpected_range_planning_error_refuses_the_push(self) -> None:
+        make_repo(self.repo, remote=True)
+        commit(self.repo, "child.py", "child = True\n")
+        output = StringIO()
+        with (
+            chdir(self.repo),
+            mock.patch.object(ocr_gate, "push_ranges", side_effect=RuntimeError("synthetic planning failure")),
+            redirect_stdout(output),
+        ):
+            result = ocr_gate.main()
+
+        self.assertEqual(result, 1)
+        self.assertIn("ocr push gate: review NOT run", output.getvalue())
+        self.assertIn("synthetic planning failure", output.getvalue())
+        self.assertIn("the push is refused", output.getvalue())
+
+    def test_an_unborn_head_with_everything_pushed_still_passes(self) -> None:
+        make_repo(self.repo, remote=True)
+        commit(self.repo, "child.py", "child = True\n")
+        git(self.repo, "push", "-q", "origin", "HEAD:refs/heads/main")
+        git(self.repo, "fetch", "-q", "origin")
+        git(self.repo, "checkout", "-q", "--orphan", "fresh")
+
+        result, output = self.run_main(self.repo)
+
+        self.assertEqual(result, 0, output)
+        self.assertIn("nothing to review", output)
+
+    def test_unrelated_branch_reviews_root_commit_and_descendants(self) -> None:
+        make_repo(self.repo, remote=True)
+        git(self.repo, "checkout", "--orphan", "orphan")
+        git(self.repo, "rm", "-rf", ".")
+        root_commit = commit(self.repo, "orphan.py", "root = True\n")
+        head = commit(self.repo, "child.py", "child = True\n")
+
+        result, output = self.run_main(self.repo)
+
+        self.assertEqual(result, 0, output)
+        reviews = [call for call in self.calls() if "--output" in call]
+        self.assertTrue(any("--commit" in call and call[call.index("--commit") + 1] == root_commit for call in reviews))
+        self.assertTrue(
+            any(
+                "--from" in call
+                and call[call.index("--from") + 1] == root_commit
+                and call[call.index("--to") + 1] == head
+                for call in reviews
+            )
+        )
+
+    def test_no_remote_refs_reviews_root_and_range(self) -> None:
+        root_commit, _ = make_repo(self.repo, remote=False)
+        head = commit(self.repo, "child.py", "child = True\n")
+
+        result, output = self.run_main(self.repo)
+
+        self.assertEqual(result, 0, output)
+        self.assertIn("planned", output)
+        reviews = [call for call in self.calls() if "--output" in call]
+        self.assertTrue(any("--commit" in call and call[call.index("--commit") + 1] == root_commit for call in reviews))
+        self.assertTrue(
+            any("--from" in call and call[call.index("--from") + 1] == root_commit and
+                call[call.index("--to") + 1] == head for call in reviews)
+        )
+
+    def test_failed_base_distance_refuses_instead_of_becoming_best_candidate(self) -> None:
+        make_repo(self.repo, remote=True)
+        commit(self.repo, "child.py", "child = True\n")
+        real_run_git = ocr_gate.run_git
+
+        def broken_distance(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+            if args[:2] == ("rev-list", "--count"):
+                return subprocess.CompletedProcess(["git", *args], 1, "", "synthetic rev-list failure")
+            return real_run_git(*args, cwd=cwd)
+
+        with (
+            mock.patch.object(ocr_gate, "run_git", broken_distance),
+            self.assertRaisesRegex(ocr_gate.Refused, "could not measure range"),
+        ):
+            ocr_gate.push_ranges(self.repo)
+
+    def test_merge_base_operational_failure_refuses_instead_of_root_fallback(self) -> None:
+        make_repo(self.repo, remote=True)
+        commit(self.repo, "child.py", "child = True\n")
+        real_run_git = ocr_gate.run_git
+
+        def failed_merge_base(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+            if args[:1] == ("merge-base",):
+                return subprocess.CompletedProcess(
+                    ["git", *args], ocr_gate.GIT_TIMEOUT_EXIT, "", "git merge-base timed out"
+                )
+            return real_run_git(*args, cwd=cwd)
+
+        with (
+            mock.patch.object(ocr_gate, "run_git", failed_merge_base),
+            self.assertRaisesRegex(ocr_gate.Refused, "could not merge-base"),
+        ):
+            ocr_gate.push_ranges(self.repo)
+
+    def test_unpushed_existence_query_is_bounded(self) -> None:
+        make_repo(self.repo, remote=True)
+        commit(self.repo, "child.py", "child = True\n")
+        real_run_git = ocr_gate.run_git
+        existence_queries: list[tuple[str, ...]] = []
+
+        def record(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+            if args and args[0] == "rev-list" and "--count" not in args:
+                existence_queries.append(args)
+            return real_run_git(*args, cwd=cwd)
+
+        with mock.patch.object(ocr_gate, "run_git", record):
+            ocr_gate.push_ranges(self.repo)
+        self.assertTrue(existence_queries)
+        self.assertTrue(all("--max-count=1" in query for query in existence_queries))
+
+    def test_rev_parse_timeout_and_oserror_refuse_instead_of_skipping_a_local_ref(self) -> None:
+        make_repo(self.repo, remote=True)
+        commit(self.repo, "child.py", "child = True\n")
+        real_run_git = ocr_gate.run_git
+        self.assertFalse(
+            ocr_gate.git_ref_operational_failure(
+                subprocess.CompletedProcess(["git"], 1, "", "")
+            )
+        )
+        self.assertTrue(
+            ocr_gate.git_ref_operational_failure(
+                subprocess.CompletedProcess(["git"], 128, "", "fatal: repository error")
+            )
+        )
+
+        for exit_code, detail in (
+            (ocr_gate.GIT_TIMEOUT_EXIT, "timed out"),
+            (ocr_gate.GIT_LAUNCH_ERROR_EXIT, "not executable"),
+        ):
+            with self.subTest(exit_code=exit_code):
+                failure: BaseException = (
+                    subprocess.TimeoutExpired(["git", "rev-parse"], ocr_gate.GIT_COMMAND_TIMEOUT_SECONDS)
+                    if exit_code == ocr_gate.GIT_TIMEOUT_EXIT
+                    else OSError(detail)
+                )
+                with mock.patch.object(ocr_gate.subprocess, "run", side_effect=failure):
+                    failed = ocr_gate.run_git(
+                        "rev-parse", "--verify", "refs/heads/main^{commit}", cwd=self.repo
+                    )
+                self.assertEqual(failed.returncode, exit_code)
+
+                def failed_ref(
+                    *args: str, cwd: Path, code: int = exit_code, message: str = detail
+                ) -> subprocess.CompletedProcess[str]:
+                    # Only the local-tip resolution fails operationally; the
+                    # preflight's plain HEAD probe resolves normally.
+                    if args[:2] == ("rev-parse", "--verify") and any(
+                        arg.endswith("^{commit}") for arg in args
+                    ):
+                        return subprocess.CompletedProcess(["git", *args], code, "", message)
+                    return real_run_git(*args, cwd=cwd)
+
+                with (
+                    mock.patch.object(ocr_gate, "run_git", failed_ref),
+                    self.assertRaisesRegex(ocr_gate.Refused, "could not resolve local ref"),
+                ):
+                    ocr_gate.push_ranges(self.repo)
+
+    def test_many_tags_and_upstream_refs_do_not_trigger_raw_count_refusal(self) -> None:
+        base, _ = make_repo(self.repo, remote=True)
+        for index in range(80):
+            git(self.repo, "update-ref", f"refs/remotes/origin/release-{index}", base)
+            git(self.repo, "tag", f"v{index:03d}", base)
+        head = commit(self.repo, "child.py", "child = True\n")
+        git(self.repo, "tag", "candidate", head)
+
+        candidates = ocr_gate.remote_branches(self.repo, head)
+        self.assertLessEqual(len(candidates), ocr_gate.MAX_REVIEW_BASES)
+
+        result, output = self.run_main(self.repo)
+
+        self.assertEqual(result, 0, output)
+        reviews = [call for call in self.calls() if "--output" in call]
+        self.assertEqual(len(reviews), 1)
+        self.assertEqual(reviews[0][reviews[0].index("--to") + 1], head)
+
+    def test_many_unrelated_roots_are_bounded_before_review(self) -> None:
+        roots = "\n".join(f"{index:040x}" for index in range(ocr_gate.MAX_REVIEW_RANGES + 1))
+        with mock.patch.object(
+            ocr_gate,
+            "run_git",
+            return_value=subprocess.CompletedProcess(["git"], 0, roots, ""),
+        ), self.assertRaisesRegex(ocr_gate.Refused, "unrelated root commits"):
+            ocr_gate.root_fallback_ranges(self.repo, "f" * 40)
+
+    def test_range_over_budget_cap_refuses_before_preview(self) -> None:
+        base, _ = make_repo(self.repo, remote=True)
+        head = base
+        for index in range(21):
+            head = commit(self.repo, f"file-{index}.py", f"value = {index}\n")
+
+        output = StringIO()
+        with redirect_stdout(output):
+            result = ocr_gate.review_range(self.repo, [sys.executable, str(self.stub)], base, head)
+
+        self.assertEqual(result, 1)
+        self.assertIn("maximum is 60", output.getvalue())
+        self.assertIn("Split the push into stages", output.getvalue())
+        self.assertFalse(self.args.exists())
+
+if __name__ == "__main__":
+    unittest.main()

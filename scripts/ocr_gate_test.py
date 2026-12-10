@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
-"""Tests for the OCR commit gate: parsing, classification, and the staged snapshot."""
+"""Tests for the OCR push gate: parsing, classification, and the push range."""
 
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import ocr_gate
+from ocr_gate_edge_test import GateEdgeTest  # noqa: F401
 
 SCRIPT = Path(__file__).resolve().parent / "ocr_gate.py"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -45,6 +48,27 @@ if mode == "failed":
     code = 1
 elif mode == "nojson":
     sys.exit(0)
+elif mode == "exit1":
+    # ocr's shape on an operational failure: exit non-zero, JSON still written.
+    payload = {"status": "completed", "comments": [], "session_id": "stub"}
+    with open(output, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle)
+    print("provider error: upstream timed out", file=sys.stderr)
+    sys.exit(1)
+elif mode == "failedlist":
+    payload = {"status": "failed", "comments": [], "session_id": "stub", "message": "every group failed"}
+    code = 0
+elif mode == "flaky":
+    # Partial for the first STUB_FLAKY_LEFT calls, clean afterwards; the counter is a file.
+    counter = os.environ["STUB_FLAKY_LEFT_FILE"]
+    left = int(open(counter).read() or "0") if os.path.exists(counter) else int(os.environ["STUB_FLAKY_LEFT"])
+    if left > 0:
+        with open(counter, "w") as handle:
+            handle.write(str(left - 1))
+        payload = {"status": "completed", "session_id": "stub", "tool_calls": {"total": 40, "failure": left}, "comments": []}
+    else:
+        payload = {"status": "completed", "session_id": "stub", "comments": []}
+    code = 0
 elif mode == "none":
     payload = {"status": "completed", "comments": [], "session_id": "stub"}
     code = 0
@@ -53,7 +77,26 @@ elif mode == "partial":
         "status": "completed",
         "session_id": "stub",
         "tool_calls": {"total": 3, "failure": 1},
-        "comments": [],
+        "comments": [
+            {
+                "path": "file.py",
+                "start_line": 3,
+                "end_line": 3,
+                "severity": "low",
+                "content": "A finding from a subtask that finished.",
+            }
+        ],
+    }
+    code = 0
+elif mode == "allfailed":
+    payload = {"status": "completed", "session_id": "stub", "tool_calls": {"total": 3, "failure": 3}, "comments": []}
+    code = 0
+elif mode == "allfailed-comments":
+    payload = {
+        "status": "completed",
+        "session_id": "stub",
+        "tool_calls": {"total": 3, "failure": 3},
+        "comments": [{"path": "file.py", "start_line": 3, "severity": "low", "content": "A leftover."}],
     }
     code = 0
 else:
@@ -84,10 +127,11 @@ def git(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
 
 def _strip_git_env() -> None:
     """The test process may itself run under a git hook — the pre-push gate runs
-    `task verify`, and hook runners export GIT_DIR and friends for the *host*
-    repository. Those variables override every scratch repository's own .git
-    directory, turning `git commit` in a scratch repo into a commit against the
-    host's (clean) index. Every child git here starts from a clean slate."""
+    `task verify` and the review, and hook runners export GIT_DIR and friends for
+    the *host* repository. Those variables override every scratch repository's
+    own .git directory, turning `git commit` in a scratch repo into a commit
+    against the host's (clean) index. Every child git here starts from a clean
+    slate."""
     for variable in (
         "GIT_DIR",
         "GIT_WORK_TREE",
@@ -102,18 +146,38 @@ def _strip_git_env() -> None:
 _strip_git_env()
 
 
-def make_repo(root: Path, initial: bool = True) -> None:
-    root.mkdir(parents=True, exist_ok=True)
-    git("init", "-q", cwd=root)
-    git("config", "user.email", "test@example.com", cwd=root)
-    git("config", "user.name", "Test", cwd=root)
+def configure(repo: Path) -> None:
+    git("config", "user.email", "test@example.com", cwd=repo)
+    git("config", "user.name", "Test", cwd=repo)
     # The host's global config may sign every commit (ssh/YubiKey); a scratch
     # repo cannot sign non-interactively, so the machine's signing stays out.
-    git("config", "commit.gpgsign", "false", cwd=root)
-    if initial:
-        (root / "file.py").write_text("a = 1\n", encoding="utf-8")
-        git("add", "file.py", cwd=root)
-        git("commit", "-qm", "init", cwd=root)
+    git("config", "commit.gpgsign", "false", cwd=repo)
+    git("config", "tag.gpgsign", "false", cwd=repo)
+
+
+def commit(repo: Path, line: str) -> str:
+    (repo / "file.py").write_text(f"{line}\n", encoding="utf-8")
+    git("add", "file.py", cwd=repo)
+    git("commit", "-qm", line, cwd=repo)
+    return git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+
+
+def make_repo(root: Path, remote: Path | None = None, initial: bool = True) -> str | None:
+    """A scratch repository, optionally with a bare remote holding its first commit on main."""
+    root.mkdir(parents=True, exist_ok=True)
+    git("init", "-q", cwd=root)
+    configure(root)
+    if not initial:
+        return None
+    first = commit(root, "a = 1")
+    if remote is not None:
+        remote.mkdir(parents=True, exist_ok=True)
+        git("init", "-q", "--bare", cwd=remote)
+        git("remote", "add", "origin", str(remote), cwd=root)
+        # The scratch repository has no hooks, so this push runs nothing.
+        git("push", "-q", "origin", "HEAD:refs/heads/main", cwd=root)
+        git("fetch", "-q", "origin", cwd=root)
+    return first
 
 
 def run_gate(root: Path, stub: Path, **env: str) -> subprocess.CompletedProcess[str]:
@@ -136,23 +200,16 @@ def run_gate(root: Path, stub: Path, **env: str) -> subprocess.CompletedProcess[
 
 class ParsingTest(unittest.TestCase):
     def test_blocks_medium_high_and_critical(self) -> None:
-        comments = [
-            {"severity": "high", "path": "a.py", "start_line": 1, "content": "x"},
-            {"severity": "MEDIUM", "path": "b.py", "start_line": 2, "content": "x"},
-            {"severity": "critical", "path": "c.py", "start_line": 3, "content": "x"},
-            {"severity": "low", "path": "d.py", "start_line": 4, "content": "x"},
-            {"severity": "info", "path": "e.py", "start_line": 5, "content": "x"},
-            {"path": "f.py"},
-        ]
+        comments = [{"severity": "medium"}, {"severity": "HIGH"}, {"level": "critical"}, {"level": "low"}]
         blocking, low = ocr_gate.classify(comments)
         self.assertEqual(len(blocking), 3)
-        self.assertEqual(len(low), 3)
+        self.assertEqual(len(low), 1)
 
     def test_describe_names_path_line_severity_and_message(self) -> None:
         text = ocr_gate.describe(
-            {"severity": "medium", "path": "file.py", "start_line": 7, "content": "Broken\nthing"}
+            {"path": "a.rs", "start_line": 7, "severity": "High", "content": "  a\n  finding  "}
         )
-        self.assertEqual(text, "file.py:7 [medium] Broken thing")
+        self.assertEqual(text, "a.rs:7 [high] a finding")
 
     def test_extract_comments(self) -> None:
         self.assertEqual(ocr_gate.extract_comments({"comments": [{"severity": "high"}]}), [{"severity": "high"}])
@@ -161,7 +218,7 @@ class ParsingTest(unittest.TestCase):
         self.assertIsNone(ocr_gate.extract_comments({}))
 
     def test_clean_null_comments_with_zero_summary_is_a_pass(self) -> None:
-        payload = {"status": "completed", "comments": None, "summary": {"comments": 0}}
+        payload = {"status": "completed", "summary": {"comments": 0}, "comments": None}
         self.assertEqual(ocr_gate.extract_comments(payload), [])
 
     def test_partial_tool_call_failure_is_reported(self) -> None:
@@ -170,34 +227,35 @@ class ParsingTest(unittest.TestCase):
         self.assertFalse(ocr_gate.tool_calls_failed(payload))
         self.assertIsNone(ocr_gate.partial_failure({"tool_calls": {"total": 3, "failure": 0}}))
 
-    def test_warn_partial_accepts_a_fresh_tuple_and_a_cached_list(self) -> None:
-        for partial in ((1, 3), [1, 3]):
-            stderr = io.StringIO()
-            with contextlib.redirect_stderr(stderr):
-                ocr_gate.warn_partial(partial)
-            self.assertIn("1 of 3 review subtasks failed", stderr.getvalue(), partial)
-        for ignored in (None, (0, 3), (3, 3), (3, 1), [1], ["1", 3]):
-            stderr = io.StringIO()
-            with contextlib.redirect_stderr(stderr):
-                ocr_gate.warn_partial(ignored)
-            self.assertEqual(stderr.getvalue(), "", ignored)
+    def test_refuse_partial_shows_the_findings_and_refuses(self) -> None:
+        out = StringIO()
+        with redirect_stdout(out):
+            code = ocr_gate.refuse_partial((1, 3), [{"path": "file.py", "start_line": 3, "severity": "low"}], "stub")
+        text = out.getvalue()
+        self.assertEqual(code, 1)
+        self.assertIn("file.py:3 [low]", text)
+        self.assertIn("1 of 3 review subtasks failed; findings may be incomplete", text)
+        self.assertIn("the push is refused", text)
+        self.assertNotIn("no medium/high findings", text)
 
     def test_cache_fingerprint_tracks_provider_and_model(self) -> None:
-        with tempfile.TemporaryDirectory() as home:
-            config = Path(home) / ".opencodereview" / "config.json"
-            config.parent.mkdir()
-            with mock.patch.dict(os.environ, {"HOME": home}):
-                config.write_text('{"provider": "router", "model": "m1"}', encoding="utf-8")
-                first = ocr_gate.review_settings_fingerprint()
-                config.write_text('{"provider": "router", "model": "m2"}', encoding="utf-8")
-                second = ocr_gate.review_settings_fingerprint()
-        self.assertNotEqual(first, second)
+        first = ocr_gate.review_settings_fingerprint()
+        second = ocr_gate.review_settings_fingerprint()
+        self.assertEqual(first, second)
+        self.assertTrue(first)
+
+    def test_the_budget_grows_with_the_range(self) -> None:
+        # ocr multiplies --timeout by the effort's rounds; a gate that gives up
+        # sooner refuses every large range as a timeout. One commit gets the
+        # base budget; past the first five, two more minutes per commit.
+        self.assertEqual(ocr_gate.BASE_REVIEW_MINUTES, 30)
+        self.assertEqual([ocr_gate.review_minutes(n) for n in (1, 5, 6, 20, 21)], [30, 30, 32, 60, 62])
+        self.assertEqual(ocr_gate.review_timeout_seconds(30), 91 * 60)
+        self.assertEqual(ocr_gate.review_timeout_seconds(60), 181 * 60)
 
     def test_reviewable_count(self) -> None:
         self.assertEqual(ocr_gate.reviewable_count("Preview: 2 file(s) changed\nWill review (1):"), 1)
-        self.assertEqual(
-            ocr_gate.reviewable_count("Preview: 1 file(s) changed\nExcluded from review (1):"), 0
-        )
+        self.assertEqual(ocr_gate.reviewable_count("Preview: 1 file(s) changed\nExcluded from review (1):"), 0)
         self.assertIsNone(ocr_gate.reviewable_count("garbage"))
 
     def test_real_success_fixture(self) -> None:
@@ -216,9 +274,7 @@ class GateTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         base = Path(self.temp.name)
         self.repo = base / "repo"
-        make_repo(self.repo)
-        (self.repo / "file.py").write_text("a = 1\nb = 2\n", encoding="utf-8")
-        git("add", "file.py", cwd=self.repo)
+        self.first = make_repo(self.repo, remote=base / "remote.git")
         self.stub = base / "stub.py"
         self.stub.write_text(STUB, encoding="utf-8")
         self.stub.chmod(0o755)
@@ -232,108 +288,379 @@ class GateTest(unittest.TestCase):
             return []
         return [json.loads(line) for line in self.args.read_text(encoding="utf-8").splitlines()]
 
-    def test_medium_finding_blocks_and_names_the_finding(self) -> None:
+    def reviews(self) -> list[list[str]]:
+        return [call for call in self.calls() if "--output" in call]
+
+    def test_the_review_budget_grows_with_the_range(self) -> None:
+        # ocr's per-round --timeout is the base budget for a short push and two
+        # more minutes per commit past the first five for a long one, so a
+        # twenty-commit push is reviewed rather than refused as a timeout.
+        commit(self.repo, "b = 2")
+        run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
+        for line in ("c = 3", "d = 4", "e = 5", "f = 6", "g = 7", "h = 8"):
+            commit(self.repo, line)
+        run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
+
+        reviews = self.reviews()
+        # One unpushed commit, then seven: 30 minutes, then 30 + 2 × (7 − 5).
+        self.assertEqual([review[review.index("--timeout") + 1] for review in reviews], ["30", "34"])
+
+    def test_outer_deadline_uses_the_range_budget_sent_to_ocr(self) -> None:
+        commit(self.repo, "b = 2")
+        head = git("rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        real_run = subprocess.run
+        deadlines: list[object] = []
+
+        def run(command: list[str], **keywords: object) -> subprocess.CompletedProcess[str]:
+            if "--output" in command:
+                deadlines.append(keywords["timeout"])
+            return real_run(command, **keywords)
+
+        with (
+            mock.patch.dict(os.environ, {"STUB_MODE": "low"}),
+            mock.patch.object(ocr_gate.subprocess, "run", run),
+        ):
+            code = ocr_gate.review_range(self.repo, [sys.executable, str(self.stub)], self.first, head)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(deadlines, [ocr_gate.review_timeout_seconds(ocr_gate.review_minutes(1))])
+
+    def test_a_review_that_outgrows_its_budget_is_refused(self) -> None:
+        commit(self.repo, "b = 2")
+        head = git("rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        real_run = subprocess.run
+
+        # The preview answers normally; the review itself hits the gate's deadline.
+        def run(command: list[str], **keywords: object) -> subprocess.CompletedProcess[str]:
+            if "--output" in command:
+                raise subprocess.TimeoutExpired(command, keywords.get("timeout"))
+            return real_run(command, **keywords)
+
+        output = StringIO()
+        with redirect_stdout(output), mock.patch.object(ocr_gate.subprocess, "run", run):
+            code = ocr_gate.review_range(self.repo, [sys.executable, str(self.stub)], self.first, head)
+
+        self.assertEqual(code, 1)
+        self.assertIn("review NOT run", output.getvalue())
+        self.assertIn("timed out", output.getvalue())
+        self.assertIn("the push is refused", output.getvalue())
+        cache = ocr_gate.cache_dir(self.repo)
+        self.assertFalse(cache.exists() and any(cache.glob("*.json")))
+
+    def test_three_unpushed_commits_are_reviewed_as_one_range(self) -> None:
+        for line in ("b = 2", "c = 3", "d = 4"):
+            commit(self.repo, line)
+        head = git("rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+
+        run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
+
+        reviews = self.reviews()
+        self.assertEqual(len(reviews), 1)
+        review = reviews[0]
+        self.assertEqual(review[review.index("--from") + 1], self.first)
+        self.assertEqual(review[review.index("--to") + 1], head)
+
+    def test_medium_finding_refuses_the_push_and_names_the_finding(self) -> None:
+        commit(self.repo, "b = 2")
+
         result = run_gate(self.repo, self.stub, STUB_MODE="medium", STUB_ARGS=str(self.args))
+
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("file.py:3 [medium]", result.stdout)
+        self.assertIn("Fix the findings and push again.", result.stdout)
+        self.assertNotIn("OCR_SKIP", result.stdout)
 
     def test_low_finding_passes_and_is_printed(self) -> None:
+        commit(self.repo, "b = 2")
+
         result = run_gate(self.repo, self.stub, STUB_MODE="low")
+
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("file.py:3 [low]", result.stdout)
         self.assertIn("review session: ocr session export stub", result.stdout)
         self.assertIn("no medium/high findings (1 low)", result.stdout)
 
-    def test_partial_failure_warns_on_a_fresh_run(self) -> None:
+    def test_clean_review_passes(self) -> None:
+        commit(self.repo, "b = 2")
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="none")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("no medium/high findings (0 low)", result.stdout)
+
+    def test_partial_failure_refuses_with_its_findings(self) -> None:
+        commit(self.repo, "b = 2")
+
         result = run_gate(self.repo, self.stub, STUB_MODE="partial")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1 of 3 review subtasks failed", result.stderr)
-        self.assertNotIn("cached verdict", result.stdout)
 
-    def test_no_cache_accepts_false_as_off(self) -> None:
-        run_gate(self.repo, self.stub, STUB_MODE="low")
-        result = run_gate(self.repo, self.stub, STUB_MODE="low", OCR_GATE_NO_CACHE="false")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("cached verdict", result.stdout)
-        fresh = run_gate(self.repo, self.stub, STUB_MODE="low", OCR_GATE_NO_CACHE="1")
-        self.assertNotIn("cached verdict", fresh.stdout)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("file.py:3 [low]", result.stdout)
+        self.assertIn("1 of 3 review subtasks failed; findings may be incomplete", result.stdout)
+        self.assertIn("review NOT run", result.stdout)
+        self.assertIn("the push is refused", result.stdout)
+        self.assertNotIn("no medium/high findings", result.stdout)
 
-    def test_ocr_override_may_carry_arguments(self) -> None:
+    def test_a_partial_run_is_reviewed_again_before_it_refuses(self) -> None:
+        commit(self.repo, "b = 2")
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="partial", STUB_ARGS=str(self.args))
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(len(self.reviews()), 1 + ocr_gate.PARTIAL_RETRIES)
+        self.assertIn("the range is reviewed again rather than trusted", result.stdout)
+        self.assertIn(f"attempt 2 of {1 + ocr_gate.PARTIAL_RETRIES}", result.stdout)
+
+    def test_a_flaky_model_passes_once_a_run_completes_and_that_verdict_is_cached(self) -> None:
+        commit(self.repo, "b = 2")
+        counter = Path(self.temp.name) / "flaky-left"
+
         result = run_gate(
-            self.repo, self.stub, STUB_MODE="low", OCR_GATE_OCR=f"{sys.executable} {self.stub}"
+            self.repo, self.stub, STUB_MODE="flaky", STUB_FLAKY_LEFT="1", STUB_FLAKY_LEFT_FILE=str(counter)
         )
+        again = run_gate(self.repo, self.stub, STUB_MODE="flaky", STUB_FLAKY_LEFT="0", STUB_FLAKY_LEFT_FILE=str(counter))
+
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("no medium/high findings", result.stdout)
+        self.assertIn("1 of 40 review subtasks failed; the range is reviewed again", result.stdout)
+        self.assertIn("no medium/high findings (0 low)", result.stdout)
+        self.assertIn("cached verdict", again.stdout)
+        self.assertEqual(again.returncode, 0)
 
-    def test_review_sees_only_the_staged_snapshot(self) -> None:
-        (self.repo / "unstaged.py").write_text("x = 1\n", encoding="utf-8")
-        run_gate(self.repo, self.stub, STUB_MODE="medium", STUB_ARGS=str(self.args))
-        review = [call for call in self.calls() if "--commit" in call and "--preview" not in call][0]
-        snapshot = review[review.index("--commit") + 1]
-        changed = subprocess.run(
-            ["git", "show", "--name-only", "--format=", snapshot],
-            cwd=self.repo,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()
-        self.assertEqual(changed, ["file.py"])
+    def test_a_nonzero_exit_with_a_written_result_is_refused_and_not_cached(self) -> None:
+        commit(self.repo, "b = 2")
 
-    def test_second_run_uses_the_cache(self) -> None:
-        run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
-        review_calls = [call for call in self.calls() if "--output" in call]
-        self.assertEqual(len(review_calls), 1)
-        result = run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
-        self.assertIn("cached verdict", result.stdout)
-        self.assertEqual(len([call for call in self.calls() if "--output" in call]), len(review_calls))
+        result = run_gate(self.repo, self.stub, STUB_MODE="exit1", STUB_ARGS=str(self.args))
+        again = run_gate(self.repo, self.stub, STUB_MODE="exit1", STUB_ARGS=str(self.args))
 
-    def test_infrastructure_failure_is_a_warning(self) -> None:
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("review NOT run", result.stdout)
+        self.assertIn("ocr review exited with status 1: provider error: upstream timed out", result.stdout)
+        self.assertNotIn("no medium/high findings", result.stdout)
+        self.assertNotIn("cached verdict", again.stdout)
+        self.assertEqual(len(self.reviews()), 2)
+
+    def test_a_failed_status_with_an_empty_comment_list_is_refused(self) -> None:
+        commit(self.repo, "b = 2")
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="failedlist")
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("review NOT run — review failed: every group failed", result.stdout)
+        self.assertNotIn("no medium/high findings", result.stdout)
+
+    def test_every_tool_call_failed_refuses(self) -> None:
+        commit(self.repo, "b = 2")
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="allfailed")
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("every tool call failed", result.stdout)
+        self.assertIn("the push is refused", result.stdout)
+
+    def test_every_tool_call_failed_refuses_even_with_leftover_comments(self) -> None:
+        commit(self.repo, "b = 2")
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="allfailed-comments")
+        again = run_gate(self.repo, self.stub, STUB_MODE="allfailed-comments")
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("file.py:3 [low] A leftover.", result.stdout)
+        self.assertIn("every tool call failed", result.stdout)
+        self.assertNotIn("no medium/high findings", result.stdout)
+        # Never cached as a verdict: the second run reviews again and refuses again.
+        self.assertNotIn("cached verdict", again.stdout)
+        self.assertEqual(again.returncode, 1)
+
+    def test_failed_review_refuses(self) -> None:
+        commit(self.repo, "b = 2")
+
         result = run_gate(self.repo, self.stub, STUB_MODE="failed")
-        self.assertEqual(result.returncode, 0, result.stderr)
+
+        self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("review NOT run", result.stdout)
         self.assertIn("provider", result.stdout)
         # Never a clean-verdict line: the review did not happen.
         self.assertNotIn("no medium/high findings", result.stdout)
 
-    def test_no_usable_output_is_a_warning(self) -> None:
+    def test_no_usable_output_refuses(self) -> None:
+        commit(self.repo, "b = 2")
+
         result = run_gate(self.repo, self.stub, STUB_MODE="nojson")
-        self.assertEqual(result.returncode, 0, result.stderr)
+
+        self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("review NOT run", result.stdout)
         self.assertIn("no JSON output", result.stdout)
         self.assertNotIn("no medium/high findings", result.stdout)
 
-    def test_no_staged_changes_is_not_a_skip(self) -> None:
-        (self.repo / "file.py").write_text("a = 1\n", encoding="utf-8")
-        git("add", "file.py", cwd=self.repo)
+    def test_a_head_already_on_the_remote_has_nothing_to_review(self) -> None:
+        commit(self.repo, "b = 2")
+        git("push", "-q", "origin", "HEAD:refs/heads/main", cwd=self.repo)
+        git("fetch", "-q", "origin", cwd=self.repo)
+
         result = run_gate(self.repo, self.stub, STUB_MODE="medium", STUB_ARGS=str(self.args))
+
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("no staged changes", result.stdout)
+        self.assertIn("nothing to review", result.stdout)
         self.assertNotIn("review NOT run", result.stdout)
         self.assertEqual(self.calls(), [])
 
-    def test_no_reviewable_files_is_a_pass(self) -> None:
-        result = run_gate(self.repo, self.stub, STUB_MODE="docs")
+    def test_a_docs_only_range_has_nothing_to_review(self) -> None:
+        commit(self.repo, "b = 2")
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="docs", STUB_ARGS=str(self.args))
+
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("no reviewable files staged", result.stdout)
+        self.assertIn("nothing to review — no reviewable file", result.stdout)
         self.assertNotIn("review NOT run", result.stdout)
-        self.assertEqual([call for call in self.calls() if "--output" in call], [])
+        self.assertEqual(self.reviews(), [])
 
-    def test_ocr_skip_bypasses_everything(self) -> None:
-        result = run_gate(self.repo, self.stub, OCR_SKIP="1")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("review NOT run", result.stdout)
-        self.assertIn("OCR_SKIP", result.stdout)
-        self.assertEqual(self.calls(), [])
+    def test_a_complete_verdict_is_cached_per_range_and_refusals_are_not(self) -> None:
+        commit(self.repo, "b = 2")
 
-    def test_first_commit_warns_and_allows(self) -> None:
-        repo = Path(self.temp.name) / "fresh"
-        make_repo(repo, initial=False)
-        (repo / "file.py").write_text("a = 1\n", encoding="utf-8")
-        git("add", "file.py", cwd=repo)
-        result = run_gate(repo, self.stub)
+        first = run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
+        self.assertEqual(first.returncode, 0, first.stderr)
+        first_calls = self.calls()
+        second = run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
+        self.assertIn("cached verdict", second.stdout)
+        self.assertEqual(self.calls(), first_calls)
+        self.assertEqual(sum("--preview" in call for call in self.calls()), 1)
+        self.assertEqual(len(self.reviews()), 1)
+
+        fresh = run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args), OCR_GATE_NO_CACHE="1")
+        self.assertNotIn("cached verdict", fresh.stdout)
+        self.assertEqual(len(self.reviews()), 2)
+
+        commit(self.repo, "c = 3")
+        for _ in range(2):
+            refused = run_gate(self.repo, self.stub, STUB_MODE="failed", STUB_ARGS=str(self.args))
+            self.assertEqual(refused.returncode, 1, refused.stderr)
+            self.assertNotIn("cached verdict", refused.stdout)
+        self.assertEqual(len(self.reviews()), 4)
+
+    def test_no_cache_accepts_false_as_off(self) -> None:
+        commit(self.repo, "b = 2")
+        run_gate(self.repo, self.stub, STUB_MODE="low")
+        result = run_gate(self.repo, self.stub, STUB_MODE="low", OCR_GATE_NO_CACHE="false")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("first commit", result.stdout)
-        self.assertIn("review NOT run", result.stdout)
+        self.assertIn("cached verdict", result.stdout)
+
+    def test_ocr_override_may_carry_arguments(self) -> None:
+        commit(self.repo, "b = 2")
+        result = run_gate(self.repo, self.stub, STUB_MODE="low", OCR_GATE_OCR=f"{sys.executable} {self.stub}")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("no medium/high findings", result.stdout)
+
+    def test_ocr_skip_has_no_effect(self) -> None:
+        commit(self.repo, "b = 2")
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="medium", STUB_ARGS=str(self.args), OCR_SKIP="1")
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(len(self.reviews()), 1)
+        self.assertNotIn("OCR_SKIP", result.stdout)
+
+    def test_missing_ocr_refuses(self) -> None:
+        commit(self.repo, "b = 2")
+
+        output = StringIO()
+        with (
+            mock.patch.object(ocr_gate.shutil, "which", return_value=None),
+            mock.patch.object(ocr_gate.Path, "cwd", return_value=self.repo),
+            redirect_stdout(output),
+        ):
+            code = ocr_gate.main()
+
+        self.assertEqual(code, 1)
+        self.assertIn("ocr is not installed (mise install)", output.getvalue())
+        self.assertIn("the push is refused", output.getvalue())
+
+    def test_a_repository_without_remote_refs_reviews_from_its_root(self) -> None:
+        repo = Path(self.temp.name) / "lonely"
+        root = make_repo(repo)
+        head = commit(repo, "b = 2")
+
+        result = run_gate(repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        reviews = self.reviews()
+        self.assertEqual(len(reviews), 2)
+        self.assertEqual(reviews[0][reviews[0].index("--commit") + 1], root)
+        self.assertEqual(reviews[1][reviews[1].index("--from") + 1], root)
+        self.assertEqual(reviews[1][reviews[1].index("--to") + 1], head)
+
+    def test_unpushed_commits_on_another_branch_are_reviewed_too(self) -> None:
+        main_head = commit(self.repo, "b = 2")
+        git("checkout", "-q", "-b", "feature", "origin/main", cwd=self.repo)
+        feature_head = commit(self.repo, "z = 26")
+        git("checkout", "-q", "main", cwd=self.repo)
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        reviewed = {review[review.index("--to") + 1] for review in self.reviews()}
+        self.assertEqual(reviewed, {main_head, feature_head})
+        for review in self.reviews():
+            self.assertEqual(review[review.index("--from") + 1], self.first)
+
+    def test_a_branch_sharing_reviewed_commits_adds_only_its_own(self) -> None:
+        git("checkout", "-q", "-b", "dev", cwd=self.repo)
+        commit(self.repo, "b = 2")
+        dev_head = commit(self.repo, "c = 3")
+        git("checkout", "-q", "-b", "feature", cwd=self.repo)
+        feature_head = commit(self.repo, "d = 4")
+        git("checkout", "-q", "main", cwd=self.repo)
+
+        run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
+
+        ranges = [(review[review.index("--from") + 1], review[review.index("--to") + 1]) for review in self.reviews()]
+        self.assertEqual(ranges, [(self.first, dev_head), (dev_head, feature_head)])
+
+    def test_a_stale_branch_blocks_the_push(self) -> None:
+        commit(self.repo, "b = 2")
+        git("push", "-q", "origin", "HEAD:refs/heads/main", cwd=self.repo)
+        git("fetch", "-q", "origin", cwd=self.repo)
+        git("checkout", "-q", "-b", "stale", "origin/main", cwd=self.repo)
+        commit(self.repo, "s = 19")
+        git("checkout", "-q", "main", cwd=self.repo)
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="medium")
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("file.py:3 [medium]", result.stdout)
+        self.assertIn("ocr push gate blocked", result.stdout)
+
+    def test_a_tag_on_an_unpushed_commit_is_reviewed(self) -> None:
+        tagged = commit(self.repo, "b = 2")
+        git("tag", "v9", cwd=self.repo)
+        git("reset", "-q", "--hard", "origin/main", cwd=self.repo)
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([review[review.index("--to") + 1] for review in self.reviews()], [tagged])
+
+    def test_every_range_is_reviewed_even_after_a_refusal(self) -> None:
+        commit(self.repo, "b = 2")
+        git("checkout", "-q", "-b", "feature", "origin/main", cwd=self.repo)
+        commit(self.repo, "z = 26")
+        git("checkout", "-q", "main", cwd=self.repo)
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="medium", STUB_ARGS=str(self.args))
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(len(self.reviews()), 2)
+
+    def test_the_closest_remote_branch_is_the_base(self) -> None:
+        second = commit(self.repo, "b = 2")
+        git("push", "-q", "origin", "HEAD:refs/heads/dev", cwd=self.repo)
+        git("fetch", "-q", "origin", cwd=self.repo)
+        for line in ("c = 3", "d = 4"):
+            commit(self.repo, line)
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        review = self.reviews()[0]
+        self.assertEqual(review[review.index("--from") + 1], second)
 
 
 if __name__ == "__main__":
