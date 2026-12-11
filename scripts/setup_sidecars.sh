@@ -130,12 +130,29 @@ ggml_input="$(hash_file scripts/ggml_libs.sh)"
 helper_input="$(hash_file scripts/ci/diarize-helper.sh)"
 build_input="$(hash_file scripts/server_build.sh)"
 
+# Named fields: the cleanup below reads them by name, so inserting a field can
+# never silently shift what a slice of the marker means.
 serialize_provenance() {
     local sidecar_source="$1"
-    printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' \
+    printf 'source=%s;version=%s;tag=%s;tree=%s,%s,%s,%s;ffmpeg=%s;helper=%s,%s,%s;build=%s' \
         "$sidecar_source" "$version" "$tag" "$tree_revision" "$tree_diff" \
         "$tree_status" "$tree_untracked" "$ffmpeg_input" "$ggml_ci_input" \
         "$ggml_input" "$helper_input" "$build_input"
+}
+
+marker_field() {
+    local marker="$1" name="$2" field
+    local -a fields=()
+    IFS=';' read -r -a fields <<<"$marker"
+    for field in "${fields[@]}"; do
+        case "$field" in
+        "$name"=*)
+            printf '%s' "${field#*=}"
+            return 0
+            ;;
+        esac
+    done
+    return 1
 }
 
 provenance="$(serialize_provenance "$source")"
@@ -166,13 +183,13 @@ fi
 # re-download a byte-identical ffmpeg.
 if [ "$local_server" != "1" ] && [ -f "$marker" ] && [ "$(cat "$marker")" != "$provenance" ]; then
     old_marker="$(cat "$marker")"
-    old_fetch="$(cut -d'|' -f8 <<<"$old_marker")"
-    old_helper_inputs="$(cut -d'|' -f9,10,11 <<<"$old_marker")"
-    old_tree="$(cut -d'|' -f4,5,6,7 <<<"$old_marker")"
+    old_fetch="$(marker_field "$old_marker" ffmpeg || true)"
+    old_helper_inputs="$(marker_field "$old_marker" helper || true)"
+    old_tree="$(marker_field "$old_marker" tree || true)"
     [ "$old_fetch" = "$ffmpeg_input" ] || rm -f "$ffmpeg"
     if $tree_unmeasured ||
-        [ "$old_helper_inputs" != "$ggml_ci_input|$ggml_input|$helper_input" ] ||
-        [ "$old_tree" != "$tree_revision|$tree_diff|$tree_status|$tree_untracked" ]; then
+        [ "$old_helper_inputs" != "$ggml_ci_input,$ggml_input,$helper_input" ] ||
+        [ "$old_tree" != "$tree_revision,$tree_diff,$tree_status,$tree_untracked" ]; then
         rm -f "$helper"
     fi
 fi
