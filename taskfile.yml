@@ -260,8 +260,10 @@ tasks:
     desc: Server unit tests
     dir: server
     cmds:
-      - cargo test -p vibe-server
-      - cargo test -p titanet-rs
+      # Every crate that carries tests: the shared core holds the mel, segment,
+      # tokenizer and runtime cases the family crates used to own, so naming
+      # only vibe-server would leave them unrun.
+      - cargo test -p vibe-server -p asr-core -p gigaam-rs -p parakeet-rs -p nemotron-rs -p vad-rs -p titanet-rs -p nemotron-diarize-rs
 
   rust:fmt-check:
     desc: Format check over both Rust workspaces (desktop app, CLI and server)
