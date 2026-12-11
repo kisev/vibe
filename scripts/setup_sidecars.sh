@@ -45,7 +45,9 @@ fi
 # both the no-op check and the staging path: a no-op that accepts a helper the
 # staging path would have refused leaves a stage that is never completed.
 helper_deferrable=false
-if ! $is_linux && { $foreign_helper || [ -z "$host_triple" ]; }; then
+if [ -z "$host_triple" ] || { ! $is_linux && $foreign_helper; }; then
+    # Without a host triple nothing can be built here at all; a foreign target
+    # defers its host-native helper to a checkout on that target.
     helper_deferrable=true
 fi
 
@@ -89,8 +91,8 @@ fi
 # tag's tree, the only server this host can stage for it is the one the release
 # published: say that plainly and take it, instead of refusing the build the
 # Windows-from-WSL workflow depends on.
-if [ "$source" = "tree" ] && [ -n "$tag" ] && $foreign_helper; then
-    echo "server/ is not $tag's tree and $triple cannot be built on the $host_triple host; staging the $tag release asset instead" >&2
+if [ "$source" = "tree" ] && [ -n "$tag" ] && { $foreign_helper || [ -z "$host_triple" ]; }; then
+    echo "server/ is not $tag's tree and $triple cannot be built on this host; staging the $tag release asset instead" >&2
     source="release"
     reason="server/ is not $tag's tree; staging the released server for $triple"
 fi
@@ -143,6 +145,7 @@ serialize_provenance() {
 marker_field() {
     local marker="$1" name="$2" field
     local -a fields=()
+    [ -n "${marker//[[:space:]]/}" ] || return 1
     IFS=';' read -r -a fields <<<"$marker"
     for field in "${fields[@]}"; do
         case "$field" in
@@ -174,13 +177,11 @@ fi
 # changed inputs staged, instead of certifying old bytes with the new key.
 # ffmpeg's bytes depend on the fetch pin alone; the helper builds from
 # server/ (the tree, ggml and helper-script inputs); the server restages on
-# any mismatch anyway. The marker itself is kept: a mismatching marker never
-# grants the no-op, a successful run replaces it atomically, and an aborted
-# run leaves the field gates for its successor — deleting it up front would
-# leave a state where only the final validity checks speak. Local-server
-# runs never read or write the marker and already revalidate every sidecar
-# at the end, so they are exempt: a release-to-local toggle must not
-# re-download a byte-identical ffmpeg.
+# any mismatch anyway. A mismatching marker never grants the no-op, so it is
+# only deleted once this run is past every no-op and about to replace bytes.
+# Local-server runs never read or write the marker and already revalidate
+# every sidecar at the end, so they are exempt: a release-to-local toggle
+# must not re-download a byte-identical ffmpeg.
 if [ "$local_server" != "1" ] && [ -f "$marker" ] && [ "$(cat "$marker")" != "$provenance" ]; then
     old_marker="$(cat "$marker")"
     old_fetch="$(marker_field "$old_marker" ffmpeg || true)"

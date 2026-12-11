@@ -521,16 +521,20 @@ class SetupSidecarsTest(unittest.TestCase):
         )
         self.assertNotIn("build x86_64-pc-windows-msvc", self.event_lines())
 
-    def test_failed_host_probe_preserves_a_good_server_binary(self) -> None:
+    def test_a_host_that_cannot_be_probed_stages_the_release_instead_of_building(self) -> None:
+        # A rustc-less checkout (the WSL one that drives local_windows_build.sh)
+        # cannot build, so the released server is what it can stage.
         self.stage("vibe-server-x86_64-unknown-linux-gnu", b"known-good")
         result = self.run_setup(
             LINUX,
             env={"STUB_VERDICT": "tree: tag v1.1.0 is not fetched", "STUB_RUSTC_FAIL": "1"},
         )
 
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(self.content("vibe-server-x86_64-unknown-linux-gnu"), "known-good")
-        self.assertIn("cannot determine the host triple", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("cannot be built on this host; staging the v1.1.0 release asset", result.stderr)
+        self.assertIn("deferring vibe-diarize-native-x86_64-unknown-linux-gnu", result.stderr)
+        self.assertNotIn("build x86_64-unknown-linux-gnu", self.event_lines())
+        self.assertEqual(self.content("vibe-server-x86_64-unknown-linux-gnu"), "downloaded\n")
 
     def test_a_local_server_build_stages_ffmpeg_only_and_removes_the_stale_server(self) -> None:
         self.stage("vibe-server-x86_64-pc-windows-msvc.exe", b"stale")

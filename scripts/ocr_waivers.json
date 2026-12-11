@@ -45,7 +45,7 @@
     "path": "scripts/ci/check_release_assets.sh",
     "text": "The expected server version is derived from the application tag alone",
     "closed_by": "b68883a7",
-    "reason": "the server-v line is retired: the server is built and published with the app version (part C)",
+    "reason": "the separate server release line is retired; the server ships in the app release (part C)",
     "added": "2026-12-11"
   },
   {
@@ -99,14 +99,14 @@
   },
   {
     "path": "scripts/setup_sidecars.sh",
-    "text": "Resolving the tag from `desktop/src-tauri/tauri.conf.json` replaces the `.server-version` read",
+    "text": "Resolving the tag from `desktop/src-tauri/tauri.conf.json` replaces the",
     "closed_by": "b68883a7",
     "reason": "version_line.rs was rewritten; nothing names the retired server line (part C)",
     "added": "2026-12-11"
   },
   {
     "path": "scripts/setup_sidecars.sh",
-    "text": "This switches the server source from the documented `.server-version` pin (`server-v*`) to the app version tag",
+    "text": "This switches the server source from the documented pin to the app version tag",
     "closed_by": "b68883a7",
     "reason": "release.yml and dev-build.yml publish and verify the server assets in the app release; the 404 fallback is the release-run path (part C)",
     "added": "2026-12-11"
