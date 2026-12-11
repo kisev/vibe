@@ -327,5 +327,12 @@
     "closed_by": "9dbc43fd",
     "reason": "the comment now says it is not a sandbox",
     "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/setup_sidecars.sh",
+    "text": "Putting `[ -z \"$host_triple\" ]` first drops the `! $is_linux` guard for unprobeable hosts",
+    "closed_by": "364c4ec3",
+    "reason": "the comment, the dead refusal and the local-server message all follow the widened deferral now",
+    "added": "2026-12-11"
   }
 ]
