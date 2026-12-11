@@ -222,5 +222,110 @@
     "closed_by": "42b8acde",
     "reason": "waivers are loaded from the head of the range being reviewed",
     "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/setup_sidecars.sh",
+    "text": "Provenance is computed here from the *preliminary* source verdict",
+    "closed_by": "1c535491",
+    "reason": "a fallback that turns out unpublished now re-checks the marker before rebuilding",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/setup_sidecars.sh",
+    "text": "Provenance is derived from the preliminary verdict, but the `release` branch can still downgrade",
+    "closed_by": "1c535491",
+    "reason": "a fallback that turns out unpublished now re-checks the marker before rebuilding",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/setup_sidecars.sh",
+    "text": "This new hard refusal also breaks the default `scripts/local_windows_build.sh` path",
+    "closed_by": "1c535491",
+    "reason": "a foreign target stages the release's server instead of refusing",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/desktop-check.sh",
+    "text": "`cleanup` is wired to `EXIT` only",
+    "closed_by": "1c535491",
+    "reason": "SIGINT and SIGTERM run the cleanup too",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ocr_gate.py",
+    "text": "This line states that each commit is reviewed with a fixed 30-minute round, but the pre-review cap above still refuses",
+    "closed_by": "42b8acde",
+    "reason": "the stage cap is gone; every unpushed commit is reviewed",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ocr_gate.py",
+    "text": "The gate now has no aggregate time bound",
+    "closed_by": "42b8acde",
+    "reason": "the worst-case allowance is printed before OCR and reviews run three at a time; a total deadline was traded for that pool",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/setup_sidecars.sh",
+    "text": "This fallback only triggers when `host_triple` is known",
+    "closed_by": "9dbc43fd",
+    "reason": "a host that cannot be probed takes the release fallback and defers its helper",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/setup_sidecars.sh",
+    "text": "Two things about this placement:",
+    "closed_by": "9dbc43fd",
+    "reason": "the kept-marker rationale now describes deleting it before the bytes are replaced",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ocr_waivers.json",
+    "text": "Same invariant as the comment above, scope note: `nothing_names_the_server_line` scans every UTF-8-readable file",
+    "closed_by": "9dbc43fd",
+    "reason": "the waiver text no longer contains a retired name",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ocr_waivers.json",
+    "text": "Correction to the suggested replacement above: it changes the middle of the finding",
+    "closed_by": "9dbc43fd",
+    "reason": "the waiver text is now a prefix that avoids the retired names",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ocr_waivers.json",
+    "text": "The new waiver `text` values (this line and line 109, which also spells",
+    "closed_by": "9dbc43fd",
+    "reason": "no waiver text or reason contains a retired server-line name",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/setup_sidecars.sh",
+    "text": "`marker_field` splits into an array and then expands",
+    "closed_by": "9dbc43fd",
+    "reason": "an empty marker answers absent instead of failing under set -u",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/verify_server_asset.sh",
+    "text": "`env -i` wipes everything but `PATH`",
+    "closed_by": "9dbc43fd",
+    "reason": "the binary runs from the download directory without the step's tokens, and the comment no longer claims a sandbox",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/verify_server_asset.sh",
+    "text": "The strongest check fails open: when the sidecar is absent",
+    "closed_by": "9dbc43fd",
+    "reason": "the byte comparison stays conditional on a sidecar existing and the static checks still run first",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/verify_server_asset.sh",
+    "text": "The stated guarantee is stronger than what `cd \"$tmp\"` can enforce",
+    "closed_by": "9dbc43fd",
+    "reason": "the comment now says it is not a sandbox",
+    "added": "2026-12-11"
   }
 ]
