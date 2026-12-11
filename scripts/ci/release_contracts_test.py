@@ -23,6 +23,8 @@ TRIPLES = {
     "x86_64-pc-windows-msvc": "vibe-server-windows-amd64",
 }
 
+SHA = "deadbeef" * 5
+
 GH = r'''#!/usr/bin/env bash
 set -euo pipefail
 case "$2" in
@@ -122,7 +124,7 @@ class ReleaseContractsTest(unittest.TestCase):
         binary.write_text(
             "#!/usr/bin/env bash\n"
             "if [[ \"$1\" == --version ]]; then echo 'vibe-server 1.2.3'; else exit 2; fi\n"
-            "# commit deadbeef1234567890\n",
+            "# commit " + SHA + "\n",
             encoding="utf-8",
         )
         # GitHub release downloads don't preserve Unix executable bits.
@@ -133,7 +135,7 @@ class ReleaseContractsTest(unittest.TestCase):
             EXE="",
             TAG="v1.2.3",
             EXPECTED_VERSION="1.2.3",
-            GITHUB_SHA="deadbeef1234567890",
+            GITHUB_SHA=SHA,
         )
 
         result = self.run_script("verify_server_asset.sh", environment)
@@ -144,7 +146,7 @@ class ReleaseContractsTest(unittest.TestCase):
     def test_verify_rejects_bad_version_or_commit(self) -> None:
         binary = self.assets / "vibe-server-windows-amd64.exe"
         binary.write_text(
-            "#!/usr/bin/env bash\necho 'vibe-server 1.2.2'\n# commit deadbeef\n",
+            "#!/usr/bin/env bash\necho 'vibe-server 1.2.2'\n# commit " + SHA + "\n",
             encoding="utf-8",
         )
         binary.chmod(0o755)
@@ -154,7 +156,7 @@ class ReleaseContractsTest(unittest.TestCase):
             EXE=".exe",
             TAG="v1.2.3",
             EXPECTED_VERSION="1.2.3",
-            GITHUB_SHA="deadbeef",
+            GITHUB_SHA=SHA,
         )
 
         result = self.run_script("verify_server_asset.sh", environment)
@@ -175,7 +177,7 @@ class ReleaseContractsTest(unittest.TestCase):
             EXE="",
             TAG="v1.2.3",
             EXPECTED_VERSION="1.2.3",
-            GITHUB_SHA="deadbeef",
+            GITHUB_SHA=SHA,
         )
 
         result = self.run_script("verify_server_asset.sh", environment)
@@ -183,10 +185,98 @@ class ReleaseContractsTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("does not contain GITHUB_SHA", result.stderr)
 
+    def test_verify_refuses_an_abbreviated_commit(self) -> None:
+        binary = self.assets / "vibe-server-linux-amd64"
+        binary.write_text("#!/usr/bin/env bash\necho 'vibe-server 1.2.3'\n", encoding="utf-8")
+        binary.chmod(0o755)
+        environment = dict(
+            self.env,
+            TRIPLE="x86_64-unknown-linux-gnu",
+            EXE="",
+            TAG="v1.2.3",
+            EXPECTED_VERSION="1.2.3",
+            GITHUB_SHA="deadbeef",
+        )
+
+        result = self.run_script("verify_server_asset.sh", environment)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("must be a full 40-hex commit id", result.stderr)
+
+    def test_verify_does_not_execute_an_asset_that_fails_the_commit_check(self) -> None:
+        marker = self.root / "executed"
+        binary = self.assets / "vibe-server-linux-amd64"
+        binary.write_text(
+            f"#!/usr/bin/env bash\ntouch {marker}\necho 'vibe-server 1.2.3'\n",
+            encoding="utf-8",
+        )
+        binary.chmod(0o755)
+        environment = dict(
+            self.env,
+            TRIPLE="x86_64-unknown-linux-gnu",
+            EXE="",
+            TAG="v1.2.3",
+            EXPECTED_VERSION="1.2.3",
+            GITHUB_SHA=SHA,
+        )
+
+        result = self.run_script("verify_server_asset.sh", environment)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not contain GITHUB_SHA", result.stderr)
+        self.assertFalse(marker.exists())
+
+    def test_verify_runs_the_asset_without_credentials(self) -> None:
+        binary = self.assets / "vibe-server-linux-amd64"
+        binary.write_text(
+            "#!/usr/bin/env bash\n"
+            'if [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]; then echo "token visible" >&2; exit 3; fi\n'
+            "echo 'vibe-server 1.2.3'\n"
+            f"# commit {SHA}\n",
+            encoding="utf-8",
+        )
+        binary.chmod(0o755)
+        environment = dict(
+            self.env,
+            TRIPLE="x86_64-unknown-linux-gnu",
+            EXE="",
+            TAG="v1.2.3",
+            EXPECTED_VERSION="1.2.3",
+            GITHUB_SHA=SHA,
+        )
+
+        result = self.run_script("verify_server_asset.sh", environment)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_verify_refuses_an_asset_that_is_not_this_job_s_sidecar(self) -> None:
+        binary = self.assets / "vibe-server-linux-amd64"
+        binary.write_text(
+            f"#!/usr/bin/env bash\necho 'vibe-server 1.2.3'\n# commit {SHA}\n",
+            encoding="utf-8",
+        )
+        binary.chmod(0o755)
+        sidecar = self.root / "desktop/src-tauri/binaries/vibe-server-x86_64-unknown-linux-gnu"
+        sidecar.parent.mkdir(parents=True)
+        sidecar.write_text("different bytes\n", encoding="utf-8")
+        environment = dict(
+            self.env,
+            TRIPLE="x86_64-unknown-linux-gnu",
+            EXE="",
+            TAG="v1.2.3",
+            EXPECTED_VERSION="1.2.3",
+            GITHUB_SHA=SHA,
+        )
+
+        result = self.run_script("verify_server_asset.sh", environment)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("differs from the sidecar this job built", result.stderr)
+
     def test_verify_refuses_without_a_commit_to_check(self) -> None:
         binary = self.assets / "vibe-server-linux-amd64"
         binary.write_text(
-            "#!/usr/bin/env bash\necho 'vibe-server 1.2.3'\n# commit deadbeef\n",
+            "#!/usr/bin/env bash\necho 'vibe-server 1.2.3'\n# commit " + SHA + "\n",
             encoding="utf-8",
         )
         binary.chmod(0o755)
@@ -458,7 +548,7 @@ class ReleaseContractsTest(unittest.TestCase):
         binary.write_text(
             "#!/usr/bin/env bash\n"
             "echo 'vibe-server 1.2.3'\n"
-            "# commit deadbeef\n",
+            f"# commit {SHA}\n",
             encoding="utf-8",
         )
         binary.chmod(0o755)
@@ -467,7 +557,7 @@ class ReleaseContractsTest(unittest.TestCase):
             TRIPLE="x86_64-unknown-linux-gnu",
             EXE="",
             EXPECTED_VERSION="1.2.3",
-            GITHUB_SHA="deadbeef",
+            GITHUB_SHA=SHA,
         )
 
         result = self.run_script("check-server.sh", environment)
@@ -491,7 +581,7 @@ class ReleaseContractsTest(unittest.TestCase):
             self.env,
             TRIPLE="x86_64-unknown-linux-gnu",
             EXE="",
-            GITHUB_SHA="deadbeef",
+            GITHUB_SHA=SHA,
         )
         environment.pop("EXPECTED_VERSION", None)
 
