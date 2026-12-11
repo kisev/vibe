@@ -385,14 +385,14 @@ In a workspace that defines lints, every member SHALL declare a `[lints]` table.
 - **WHEN** an upstream-owned crate is intentionally excluded from the fork's strict clippy target
 - **THEN** its manifest has an empty `[lints]` table, the opt-out is listed in the lint test, and upstream-sync guidance says to preserve that fork delta
 
-### Requirement: Every commit gets one fixed review round, and a push is bounded
+### Requirement: Every commit gets one fixed review round
 
-The time budget of one review round SHALL be thirty minutes per commit, whatever the range holds, because a commit is what a review covers. A push that leaves more than twenty commits without a cached verdict, counted across every range it carries, SHALL be refused before OCR with actionable split guidance: cached commits cost nothing, so the bound is on the work the push buys, and the remedy is to push a first stage explicitly and the rest afterwards. A review that does not complete within its budget SHALL refuse the push as a timeout.
+The time budget of one review round SHALL be thirty minutes per commit, whatever the range holds, because a commit is what a review covers. A review that does not complete within its budget SHALL refuse the push as a timeout. The gate SHALL review every commit that lacks a verdict, however long the unpushed history is: a size refusal cannot be satisfied by pushing part of a ref, which the gate reviews as a whole.
 
 #### Scenario: A long unpushed range
 
 - **WHEN** a range holds twenty commits
-- **THEN** each commit's review is budgeted thirty minutes, the report names the worst-case allowance for the range, and only the commits without a verdict count against the stage cap
+- **THEN** each commit's review is budgeted thirty minutes and the report names the worst-case allowance for the range
 
 #### Scenario: A short range
 
@@ -404,7 +404,7 @@ The time budget of one review round SHALL be thirty minutes per commit, whatever
 - **WHEN** a commit's review does not complete within its budget
 - **THEN** the push is refused with `review NOT run` naming the timeout
 
-#### Scenario: A push exceeds the stage cap
+#### Scenario: A long unpushed history
 
-- **WHEN** a push leaves more than twenty commits that have no cached verdict, over all its ranges
-- **THEN** the push is refused before OCR and the output instructs the contributor to push a first stage of at most twenty commits explicitly and the rest afterwards
+- **WHEN** a push leaves more than twenty commits without a cached verdict
+- **THEN** every one of them is reviewed, three at a time, because pushing part of a ref would not reduce what the gate reviews

@@ -40,9 +40,6 @@ EFFORT = "high"
 # One review round is budgeted per commit, because a commit is what a review
 # covers: thirty minutes was measured on the smallest real commit.
 BASE_REVIEW_MINUTES = 30
-# A push is bounded by commits, not by a round budget no round uses. With three
-# reviews at a time, twenty commits still cost a developer several hours.
-MAX_STAGE_COMMITS = 20
 GIT_COMMAND_TIMEOUT_SECONDS = 30
 GIT_TIMEOUT_EXIT = 124
 GIT_LAUNCH_ERROR_EXIT = 127
@@ -749,10 +746,10 @@ class Waivers:
     def __init__(
         self,
         entries: list[dict],
-        covers: Callable[[str, str], bool] | None = None,
+        covers: Callable[[str, str], bool],
     ) -> None:
         self.entries = entries
-        self.covers = covers or (lambda _sha, _closed_by: True)
+        self.covers = covers
 
     def match(self, comment: dict, sha: str) -> dict | None:
         """The waiver for this finding, if it was closed for this commit.
@@ -813,7 +810,13 @@ def load_waivers(root: Path, revision: str = "HEAD", today: date | None = None) 
     """
     present = run_git("cat-file", "-e", f"{revision}:{WAIVERS_FILE}", cwd=root)
     if present.returncode != 0:
-        return Waivers([])
+        # Absent from that revision is "no waivers"; a git failure is not, and
+        # treating it as one would silently stop every waiver.
+        if "does not exist" in present.stderr or "exists on disk, but not in" in present.stderr:
+            return Waivers([], waiver_covers(root))
+        raise Refused(
+            f"could not read {WAIVERS_FILE} at {revision}: {present.stderr.strip()}"
+        )
     shown = run_git("show", f"{revision}:{WAIVERS_FILE}", cwd=root)
     if shown.returncode != 0:
         raise Refused(f"could not read {WAIVERS_FILE} at {revision}: {shown.stderr.strip()}")
@@ -844,6 +847,12 @@ def load_waivers(root: Path, revision: str = "HEAD", today: date | None = None) 
         _waiver_date(entry, "added", index)
         if "expires" in entry and _waiver_date(entry, "expires", index) < today:
             continue
+        resolved = run_git("cat-file", "-e", f"{entry['closed_by']}^{{commit}}", cwd=root)
+        if resolved.returncode != 0:
+            raise Refused(
+                f"{WAIVERS_FILE} entry {index}: closed_by '{entry['closed_by']}' is not "
+                "a commit in this repository"
+            )
         entries.append(entry)
     return Waivers(entries, waiver_covers(root))
 
@@ -1077,12 +1086,6 @@ def _main() -> int:
     if command is None:
         return refuse("ocr is not installed (mise install)")
 
-    try:
-        waivers = load_waivers(root)
-    except Refused as error:
-        return refuse(str(error))
-    if waivers.entries:
-        print(f"ocr push gate: {len(waivers.entries)} waiver(s) from {WAIVERS_FILE}")
 
     worst_case_seconds = sum(
         (review_timeout_seconds(BASE_REVIEW_MINUTES) + PREVIEW_TIMEOUT_SECONDS)
@@ -1114,7 +1117,6 @@ def _main() -> int:
     worst = 0
     reviewed_count = 0
     review_seconds = 0.0
-    uncovered_total = 0
     for target, commits, _minutes in planned:
         label = range_label(target.base, target.head)
         try:
@@ -1122,6 +1124,13 @@ def _main() -> int:
         except Refused as error:
             worst = max(worst, refuse(str(error)))
             continue
+        try:
+            waivers = load_waivers(root, target.head)
+        except Refused as error:
+            worst = max(worst, refuse(str(error)))
+            continue
+        if waivers.entries:
+            print(f"ocr push gate: {len(waivers.entries)} waiver(s) from {WAIVERS_FILE}")
         cached_hits: list[tuple[str, dict]] = []
         uncovered: list[tuple[str, str]] = []
         merges: list[str] = []
@@ -1163,22 +1172,7 @@ def _main() -> int:
             f"{len(cached_hits)} cached verdict(s), {len(uncovered)} to review, "
             f"{len(merges)} merge commit(s) skipped"
         )
-        # Cached commits cost nothing, so the bound is on the work this push
-        # buys, not on how long its history happens to be: twenty reviews at
-        # three at a time is already several hours of hook time. The count is
-        # across every range, because one push reviews all of them.
-        uncovered_total += len(uncovered)
-        if uncovered_total > MAX_STAGE_COMMITS:
-            worst = max(
-                worst,
-                refuse(
-                    f"this push leaves {uncovered_total} commit(s) to review; one push "
-                    f"reviews at most {MAX_STAGE_COMMITS}. Push a first stage of at most "
-                    f"{MAX_STAGE_COMMITS} commits explicitly (git push origin "
-                    "<sha>:<branch>) and the rest in the next push"
-                ),
-            )
-            continue
+
         # Suppression: a finding only blocks while no later commit in this
         # range changes the place it points at, measured on the old side of
         # the cumulative diff from the finding's commit to the range head —

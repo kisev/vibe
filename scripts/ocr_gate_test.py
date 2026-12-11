@@ -260,13 +260,12 @@ class ParsingTest(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertTrue(first)
 
-    def test_the_round_budget_is_per_commit_and_the_push_is_capped(self) -> None:
+    def test_the_round_budget_is_per_commit(self) -> None:
         # ocr multiplies --timeout by the effort's rounds; a gate that gives up
         # sooner refuses a review that would have completed. Each commit gets
-        # the same base round, and the push itself is bounded by commit count.
+        # the same base round, whatever the range holds.
         self.assertEqual(ocr_gate.BASE_REVIEW_MINUTES, 30)
         self.assertEqual(ocr_gate.review_timeout_seconds(ocr_gate.BASE_REVIEW_MINUTES), 91 * 60)
-        self.assertGreater(ocr_gate.MAX_STAGE_COMMITS, 1)
 
     def test_reviewable_count(self) -> None:
         self.assertEqual(ocr_gate.reviewable_count("Preview: 2 file(s) changed\nWill review (1):"), 1)
