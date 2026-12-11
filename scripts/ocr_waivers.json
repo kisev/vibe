@@ -187,5 +187,40 @@
     "closed_by": "328f8231",
     "reason": "the refusal now names the branches a resolution can be put on",
     "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ocr_gate.py",
+    "text": "Deciding \"the file is absent\" from English text in git's stderr is locale-dependent",
+    "closed_by": "439d0fcd",
+    "reason": "the presence probe uses ls-tree, which answers in exit codes",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ocr_gate.py",
+    "text": "Correcting the snippet above: that fix must also replace the probe",
+    "closed_by": "439d0fcd",
+    "reason": "the probe is ls-tree, not a cat-file stdout test",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ocr_gate.py",
+    "text": "Validating `closed_by` against the local object database refuses whenever the closing commit is simply *not fetched*",
+    "closed_by": "439d0fcd",
+    "reason": "the eager validation is gone; an unanswerable ancestry leaves the finding blocking with a note",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ocr_gate.py",
+    "text": "`closed_by` is never validated to resolve when the waiver is loaded",
+    "closed_by": "439d0fcd",
+    "reason": "an unresolvable closing commit makes the waiver not apply and prints why, so nothing is waived by a guess",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ocr_gate.py",
+    "text": "The waiver list is a single snapshot of `HEAD`",
+    "closed_by": "42b8acde",
+    "reason": "waivers are loaded from the head of the range being reviewed",
+    "added": "2026-12-11"
   }
 ]
