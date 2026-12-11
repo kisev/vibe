@@ -221,8 +221,9 @@ pub fn set_default_threads(threads: usize) {
     DEFAULT_THREADS.store(threads, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// The thread count a CPU backend is created with: an explicit setting, else
-/// the `ASR_CORE_THREADS` variable, else four fifths of the CPUs.
+/// The thread count a CPU backend is created with: the `ASR_CORE_THREADS`
+/// variable first, because an operator sets it for the whole host, then the
+/// count `set_default_threads` stored, else four fifths of the CPUs.
 pub fn default_threads() -> usize {
     if let Some(threads) = std::env::var("ASR_CORE_THREADS")
         .ok()

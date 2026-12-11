@@ -272,7 +272,7 @@ impl Model {
         // SAFETY: the model's contexts outlive the graph built here, and every
         // tensor is created in that graph's context from the model's catalog.
         unsafe {
-            let runtime = asr_core::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
+            let runtime = asr_core::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend()))?;
             let mut graph = Graph::new()?;
             let input = sys::ggml_new_tensor_4d(
                 graph.ctx,
@@ -303,7 +303,7 @@ impl Model {
         // SAFETY: the model's contexts outlive the graph built here, and every
         // tensor is created in that graph's context from the model's catalog.
         unsafe {
-            let runtime = asr_core::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
+            let runtime = asr_core::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend()))?;
             let mut graph = Graph::new()?;
             let input = sys::ggml_new_tensor_4d(
                 graph.ctx,
@@ -344,7 +344,7 @@ impl Model {
             let name = CString::new(name).ok()?;
             // SAFETY: the device context is live while the model owns it and
             // `name` is a valid C string.
-            let tensor = unsafe { sys::ggml_get_tensor(device.ctx, name.as_ptr()) };
+            let tensor = unsafe { sys::ggml_get_tensor(device.ctx(), name.as_ptr()) };
             return (!tensor.is_null()).then_some(tensor);
         }
         self.cpu_tensor(name)

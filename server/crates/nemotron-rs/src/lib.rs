@@ -38,4 +38,21 @@ mod tests {
     fn shares_the_ggml_runtime() {
         let _ = super::backend_device_count();
     }
+
+    /// The two settings that exist only for this family: the RNN-T exports
+    /// count the extra centered frame and skip per-feature normalization. The
+    /// test that guarded them left with `src/mel.rs`, and a lost flag would
+    /// shift every timestamp by a frame while every transcript still looked
+    /// right.
+    #[test]
+    fn mel_config_is_the_rnt_geometry() {
+        let config = super::mel_config();
+        assert!(config.extra_frame, "the RNN-T exports count the centered frame");
+        assert!(!config.per_feature_normalize, "per-feature normalization belongs to TDT");
+        assert_eq!(config.family, "nemotron");
+        let frontend = super::MelFrontend::new(config).expect("frontend");
+        let features = frontend.compute(&vec![0.0; 16_000]).expect("features");
+        assert_eq!((features.num_mels, features.num_frames), (128, 101));
+        assert!(features.data.iter().all(|value| value.is_finite()));
+    }
 }

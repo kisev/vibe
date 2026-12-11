@@ -158,7 +158,7 @@ impl Model {
         // tensor is created in that graph's context from the model's catalog,
         // and each input slice fills its tensor exactly.
         unsafe {
-            let runtime = accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
+            let runtime = accelerated_runtime(self.device.as_ref().map(|device| device.backend()))?;
             let mut graph = Graph::new()?;
             let input = sys::ggml_new_tensor_4d(
                 graph.ctx,
@@ -184,7 +184,7 @@ impl Model {
     /// that holds them.
     pub(crate) fn tensor(&self, name: &str) -> Option<Tensor> {
         match &self.device {
-            Some(device) => lookup_tensor(device.ctx, name),
+            Some(device) => lookup_tensor(device.ctx(), name),
             None => self.cpu_tensor(name),
         }
     }

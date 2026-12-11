@@ -48,7 +48,13 @@ impl EmbeddingGraph {
         unsafe {
             runtime.execute(&mut self.graph, &[(self.id, &[token as f32])])?;
             let mut result = vec![0.0f32; hidden];
-            sys::ggml_backend_tensor_get(self.output, result.as_mut_ptr().cast(), 0, result.len() * 4);
+            let width = tensor_width(self.output);
+            assert_eq!(
+                width,
+                result.len(),
+                "the embedding buffer must match the graph's output width"
+            );
+            sys::ggml_backend_tensor_get(self.output, result.as_mut_ptr().cast(), 0, width * std::mem::size_of::<f32>());
             Ok(result)
         }
     }
@@ -156,6 +162,17 @@ impl StepGraph {
     }
 }
 
+/// The element count of one graph tensor: the size a caller's buffer must
+/// match. Reading it from the tensor keeps the byte count of every transfer
+/// tied to what the graph actually allocated, not to metadata that can drift.
+///
+/// # Safety
+///
+/// `tensor` must be a live tensor of a built graph.
+unsafe fn tensor_width(tensor: Tensor) -> usize {
+    sys::ggml_nelements(tensor) as usize
+}
+
 /// The predictor graphs of one loaded model: lookup and step, shared by every
 /// greedy policy.
 pub struct Predictor {
@@ -225,7 +242,14 @@ impl Predictor {
         // and every buffer matches its tensor's width.
         unsafe {
             runtime.execute(&mut self.step.graph, &inputs)?;
-            sys::ggml_backend_tensor_get(self.step.logits, logits.as_mut_ptr().cast(), 0, logits.len() * 4);
+            let width = tensor_width(self.step.logits);
+            assert_eq!(width, logits.len(), "the logits buffer must match the joint's output width");
+            sys::ggml_backend_tensor_get(
+                self.step.logits,
+                logits.as_mut_ptr().cast(),
+                0,
+                width * std::mem::size_of::<f32>(),
+            );
         }
         Ok(())
     }
@@ -237,8 +261,22 @@ impl Predictor {
         // buffers match their width.
         unsafe {
             for layer in 0..self.layers {
-                sys::ggml_backend_tensor_get(self.step.next_h[layer], h[layer].as_mut_ptr().cast(), 0, self.hidden * 4);
-                sys::ggml_backend_tensor_get(self.step.next_c[layer], c[layer].as_mut_ptr().cast(), 0, self.hidden * 4);
+                let width = tensor_width(self.step.next_h[layer]);
+                assert_eq!(width, h[layer].len(), "the hidden-state buffer must match the graph's width");
+                sys::ggml_backend_tensor_get(
+                    self.step.next_h[layer],
+                    h[layer].as_mut_ptr().cast(),
+                    0,
+                    width * std::mem::size_of::<f32>(),
+                );
+                let width = tensor_width(self.step.next_c[layer]);
+                assert_eq!(width, c[layer].len(), "the cell-state buffer must match the graph's width");
+                sys::ggml_backend_tensor_get(
+                    self.step.next_c[layer],
+                    c[layer].as_mut_ptr().cast(),
+                    0,
+                    width * std::mem::size_of::<f32>(),
+                );
             }
         }
     }

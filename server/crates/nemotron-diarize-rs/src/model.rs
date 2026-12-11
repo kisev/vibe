@@ -170,7 +170,7 @@ impl Model {
                 .device
                 .as_ref()
                 // SAFETY: `d` comes from `self.device`, which owns the backend.
-                .map(|d| unsafe { backend_name(d.backend) })
+                .map(|d| unsafe { backend_name(d.backend()) })
                 .unwrap_or_else(|| "cpu".into()),
             read_ms,
             total_ms = started.elapsed().as_secs_f64() * 1e3,
@@ -180,12 +180,12 @@ impl Model {
     }
 
     pub fn device_backend(&self) -> Option<sys::ggml_backend_t> {
-        self.device.as_ref().map(|device| device.backend)
+        self.device.as_ref().map(|device| device.backend())
     }
 
     unsafe fn tensor(&self, name: &str) -> Result<Tensor> {
         let c_name = CString::new(name).map_err(|_| Error::MissingTensor(name.to_owned()))?;
-        let ctx = self.device.as_ref().map(|device| device.ctx).unwrap_or(self.host);
+        let ctx = self.device.as_ref().map(|device| device.ctx()).unwrap_or(self.host);
         let tensor = sys::ggml_get_tensor(ctx, c_name.as_ptr());
         if tensor.is_null() {
             Err(Error::MissingTensor(name.to_owned()))

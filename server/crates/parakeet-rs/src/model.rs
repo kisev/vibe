@@ -216,7 +216,7 @@ impl Model {
         // SAFETY: the model's contexts outlive the graph built here, and every
         // tensor is created in that graph's context from the model's catalog.
         unsafe {
-            let runtime = asr_core::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
+            let runtime = asr_core::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend()))?;
             let mut graph = Graph::new()?;
             let input = sys::ggml_new_tensor_4d(
                 graph.ctx,
@@ -241,7 +241,7 @@ impl Model {
         // SAFETY: the model's contexts outlive the graph built here, and every
         // tensor is created in that graph's context from the model's catalog.
         unsafe {
-            let runtime = asr_core::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend))?;
+            let runtime = asr_core::runtime::accelerated_runtime(self.device.as_ref().map(|device| device.backend()))?;
             let mut graph = Graph::new()?;
             let input = sys::ggml_new_tensor_4d(
                 graph.ctx,
@@ -275,7 +275,7 @@ impl Model {
 
     pub(crate) fn tensor(&self, name: &str) -> Option<*mut sys::ggml_tensor> {
         if let Some(device) = &self.device {
-            return lookup_tensor(device.ctx, name);
+            return lookup_tensor(device.ctx(), name);
         }
         self.cpu_tensor(name)
     }

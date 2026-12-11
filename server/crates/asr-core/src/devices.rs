@@ -5,9 +5,10 @@ use std::ptr;
 use crate::{sys, Error, Result};
 
 /// How a model is loaded: which GPU holds the weights, or the CPU, and how
-/// many threads the CPU backend uses. Defaults honour the legacy per-crate
-/// `*_CPU` and `*_THREADS` variables the host still forwards; an explicit
-/// value wins.
+/// many threads the CPU backend uses. A default still honours the legacy
+/// per-crate `*_CPU` variable the host forwards; the per-family `*_THREADS`
+/// names went away with the per-crate runtimes, so threads come from an
+/// explicit count or `ASR_CORE_THREADS`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LoadOptions {
     /// The n-th entry of [`gpu_devices`]: discrete GPUs first, then integrated
@@ -46,6 +47,9 @@ pub fn gpu_devices() -> Vec<sys::ggml_backend_dev_t> {
     unsafe {
         for index in 0..sys::ggml_backend_dev_count() {
             let device = sys::ggml_backend_dev_get(index);
+            if device.is_null() {
+                continue;
+            }
             match sys::ggml_backend_dev_type(device) {
                 sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU => discrete.push(device),
                 sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU => integrated.push(device),
@@ -68,9 +72,23 @@ fn pick_gpu_device(index: Option<usize>) -> Option<sys::ggml_backend_dev_t> {
 /// A model's weights duplicated on a GPU backend: the context holding the
 /// copies, the buffer they live in, and the backend itself.
 pub struct DeviceWeights {
-    pub ctx: *mut sys::ggml_context,
-    pub buffer: sys::ggml_backend_buffer_t,
-    pub backend: sys::ggml_backend_t,
+    // Ownership stays here: `Drop` frees all three, so a caller that could take one out would
+    // free it twice. The backend is the one handle callers legitimately need.
+    ctx: *mut sys::ggml_context,
+    buffer: sys::ggml_backend_buffer_t,
+    backend: sys::ggml_backend_t,
+}
+
+impl DeviceWeights {
+    /// The backend the weights live on, for the runtime that executes graphs against them.
+    pub fn backend(&self) -> sys::ggml_backend_t {
+        self.backend
+    }
+
+    /// The context holding the device copies of the model's tensors, for lookup by name.
+    pub fn ctx(&self) -> *mut sys::ggml_context {
+        self.ctx
+    }
 }
 
 impl DeviceWeights {
@@ -110,11 +128,18 @@ impl DeviceWeights {
         if options.force_cpu || force_cpu_env.is_some_and(|name| std::env::var_os(name).is_some()) {
             return Ok(None);
         }
-        let Some(device) = pick_gpu_device(options.gpu_device) else {
-            return Ok(None);
+        let device = match pick_gpu_device(options.gpu_device) {
+            Some(device) => device,
+            // "None takes the first one there is" is allowed to find nothing; an index the
+            // caller named is not, and must not turn into a silent CPU run.
+            None if options.gpu_device.is_some() => return Err(Error::Ggml("requested GPU device")),
+            None => return Ok(None),
         };
         let backend = sys::ggml_backend_dev_init(device, ptr::null());
         if backend.is_null() {
+            if options.gpu_device.is_some() {
+                return Err(Error::Ggml("requested GPU backend"));
+            }
             return Ok(None);
         }
         let count = source.len();

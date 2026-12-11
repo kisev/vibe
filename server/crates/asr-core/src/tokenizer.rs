@@ -28,6 +28,8 @@ impl Tokenizer {
             blank_id: gguf::optional_u32(ctx, "tokenizer.ggml.blank_token_id")
                 .or_else(|| gguf::optional_u32(ctx, "parakeet.blank_id"))
                 .ok_or(Error::MissingMetadata("tokenizer.ggml.blank_token_id"))?,
+            // A model without the key is one of the exports that predates it; id 0 is the
+            // unknown piece they all carry, so decoding drops the same pieces there.
             unknown_id: gguf::optional_u32(ctx, "tokenizer.ggml.unknown_token_id").unwrap_or(0),
         })
     }
