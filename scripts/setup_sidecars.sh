@@ -344,7 +344,7 @@ fi
 if [ "$local_server" = "1" ]; then
     if $is_linux; then
         if $deferred_helper; then
-            echo "the diarization helper for $triple is deferred to a $triple checkout (the server is built by the caller)"
+            echo "the diarization helper for $triple cannot be built here (no host triple); build it on a $triple host (the server is built by the caller)"
         else
             echo "staged vibe-diarize-native-$triple$exe (the server is built by the caller)"
         fi

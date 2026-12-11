@@ -136,6 +136,7 @@ class ReleaseContractsTest(unittest.TestCase):
             TAG="v1.2.3",
             EXPECTED_VERSION="1.2.3",
             GITHUB_SHA=SHA,
+            GITHUB_WORKSPACE=str(self.root),
         )
 
         result = self.run_script("verify_server_asset.sh", environment)
@@ -230,7 +231,11 @@ class ReleaseContractsTest(unittest.TestCase):
         binary = self.assets / "vibe-server-linux-amd64"
         binary.write_text(
             "#!/usr/bin/env bash\n"
-            'if [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]; then echo "token visible" >&2; exit 3; fi\n'
+            # Not only the tokens: the step's other variables (the checkout path
+            # among them) must be gone too, which `env -u` would leave in place.
+            'if [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}${GITHUB_WORKSPACE:-}" ]; then\n'
+            '    echo "environment visible" >&2; exit 3\n'
+            "fi\n"
             "echo 'vibe-server 1.2.3'\n"
             f"# commit {SHA}\n",
             encoding="utf-8",
