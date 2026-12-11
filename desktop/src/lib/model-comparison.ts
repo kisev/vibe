@@ -8,7 +8,7 @@ import * as fs from '@tauri-apps/plugin-fs'
 import { m } from '~/paraglide/messages.js'
 import { renderExport } from '~/lib/auto-export'
 import { vadFilenameFor } from '~/lib/catalog'
-import { requiresVad, resolveModelLanguage, type ModelMetadata } from '~/lib/model'
+import { isModelFileUsable, requiresVad, resolveModelLanguage, type ModelMetadata } from '~/lib/model'
 import { projectExportFilename } from '~/lib/project-name'
 import { transcriptsFolder } from '~/lib/transcripts-store'
 import type { Segment } from '~/lib/transcript'
@@ -160,12 +160,14 @@ async function comparisonModelMetadata(modelPath: string): Promise<ModelMetadata
  * The bundled VAD model for an engine that cannot plan its speech ranges without one. It is
  * not a comparison option: every model that requires it gets the same file, so outputs still
  * differ only by the model. An engine that does not advertise the requirement gets no
- * `vad_model`.
+ * `vad_model`, and neither does a run whose selected VAD file is missing: the queue and the
+ * hotkey already omit an unusable detector rather than name a path that cannot open.
  */
 async function bundledVadModel(vadModelId: string | null | undefined): Promise<string | null> {
 	try {
 		const modelsFolder = await invoke<string>('get_models_folder')
-		return `${modelsFolder}/${vadFilenameFor(vadModelId)}`
+		const path = `${modelsFolder}/${vadFilenameFor(vadModelId)}`
+		return (await isModelFileUsable(path).catch(() => false)) ? path : null
 	} catch {
 		return null
 	}

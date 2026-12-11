@@ -23,6 +23,11 @@ vi.mock('@tauri-apps/api/path', () => ({ join: vi.fn() }))
 vi.mock('@tauri-apps/plugin-fs', () => ({ mkdir: vi.fn(), writeTextFile: vi.fn() }))
 vi.mock('~/lib/transcripts-store', () => ({ transcriptsFolder: vi.fn() }))
 vi.mock('~/lib/auto-export', () => ({ renderExport: vi.fn() }))
+// A comparison run names the VAD only when its file is usable, like the queue does.
+vi.mock('~/lib/model', async (importOriginal) => ({
+	...(await importOriginal<typeof import('~/lib/model')>()),
+	isModelFileUsable: vi.fn(async () => true),
+}))
 
 const input = { path: '/rec/clip.wav', name: 'clip.wav' }
 const models: ComparisonModel[] = [
@@ -245,6 +250,19 @@ describe('tauriComparisonIo transcribe options', () => {
 
 		expect(invokeMock).toHaveBeenCalledWith('transcribe', {
 			options: { path: '/rec/clip.wav', lang: 'ru', vad_model: 'C:/models/nemotron-3-diarization-Q8_0.gguf' },
+		})
+	})
+
+	it('leaves a missing VAD file out instead of naming a path that cannot open', async () => {
+		invokeMock.mockImplementation(vadRequiringEngine)
+		const model = await import('~/lib/model')
+		vi.mocked(model.isModelFileUsable).mockResolvedValueOnce(false)
+
+		await io().transcribe('/models/gigaam.gguf', '/rec/clip.wav', 'ru')
+
+		// The option is omitted, exactly as the queue omits an unusable detector.
+		expect(invokeMock).toHaveBeenCalledWith('transcribe', {
+			options: { path: '/rec/clip.wav', lang: 'ru' },
 		})
 	})
 

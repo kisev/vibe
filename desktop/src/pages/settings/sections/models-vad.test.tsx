@@ -144,6 +144,19 @@ describe('voice activity section', () => {
 		}
 	})
 
+	it('cannot delete the file the diarization role still resolves to', async () => {
+		// The default VAD is the diarization model's own file. With Silero selected here, the
+		// Nemotron row would otherwise offer a delete that silently takes diarization with it.
+		mocks.preference.vadModelId = 'vibe-silero-vad-6.2.0'
+		mocks.isUsable.mockResolvedValue(true)
+		renderSection()
+
+		await screen.findByText(nemotron)
+		// Silero is active and Nemotron is the diarization file: no row here offers a delete.
+		// A disabled action shows its reason ("Active") instead of the delete label.
+		expect(screen.queryAllByRole('button', { name: m.catalogDeleteModel() })).toHaveLength(0)
+	})
+
 	it('reveals an installed model in the models folder', async () => {
 		mocks.isUsable.mockImplementation(async (path: string) => path.endsWith(nemotronFile))
 		const user = userEvent.setup()

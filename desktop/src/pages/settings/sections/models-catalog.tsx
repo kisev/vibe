@@ -154,6 +154,7 @@ function CompactModelRow({
 	onDownload,
 	onDelete,
 	onReveal,
+	isPathProtected,
 }: {
 	model: CatalogModel
 	installed: Map<string, NamedPath>
@@ -166,6 +167,7 @@ function CompactModelRow({
 	onDownload: (model: CatalogModel, file: CatalogFileEntry) => void
 	onDelete: (paths: string[]) => void
 	onReveal: (entry: NamedPath) => void
+	isPathProtected?: (path: string) => boolean
 }) {
 	const [quant, setQuant] = useState(defaultQuant(model))
 	const [expanded, setExpanded] = useState(false)
@@ -185,7 +187,7 @@ function CompactModelRow({
 	const installedPaths = Object.values(model.files)
 		.map((candidate) => installed.get(candidate.filename)?.path)
 		.filter((path): path is string => path !== undefined)
-	const deletablePaths = installedPaths.filter((path) => path !== activePath)
+	const deletablePaths = installedPaths.filter((path) => path !== activePath && !(isPathProtected?.(path) ?? false))
 	const note = model.description || (model.role === 'diarize' ? m.catalogDiarizeNote() : '')
 	const fileLabel = `${shownQuant}${file ? ` · ${sizeMb(file.size)} MB` : ''}`
 	// The entry's honest metadata: base language codes, capped like the docs page caps them.
@@ -404,6 +406,11 @@ export interface ModelsCatalogSectionProps {
 	onDownload: (model: CatalogModel, file: CatalogFileEntry) => void
 	onDelete: (paths: string[]) => void
 	onReveal: (entry: NamedPath) => void
+	/**
+	 * A file another role still resolves to, which this section must not delete. The default VAD
+	 * is the diarization model's own file, so deleting it here would take diarization with it.
+	 */
+	isPathProtected?: (path: string) => boolean
 }
 
 /**
@@ -429,6 +436,7 @@ export function ModelsCatalogSection({
 	onDownload,
 	onDelete,
 	onReveal,
+	isPathProtected,
 }: ModelsCatalogSectionProps) {
 	const [query, setQuery] = useState('')
 	const [streaming, setStreaming] = useState(false)
@@ -529,6 +537,7 @@ export function ModelsCatalogSection({
 						onDownload={onDownload}
 						onDelete={onDelete}
 						onReveal={onReveal}
+						isPathProtected={isPathProtected}
 					/>
 				)
 			})}

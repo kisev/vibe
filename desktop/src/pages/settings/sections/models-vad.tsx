@@ -6,7 +6,7 @@ import { useMemo } from 'react'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import { openPath } from '~/lib/app'
-import { vadCatalog, vadFileFor, fileUrl, type CatalogFileEntry, type CatalogModel } from '~/lib/catalog'
+import { diarizationFileFor, vadCatalog, vadFileFor, fileUrl, type CatalogFileEntry, type CatalogModel } from '~/lib/catalog'
 import { deleteModelFile, downloadModel } from '~/lib/model'
 import { errorMessage } from '~/lib/errors'
 import { usePreferenceProvider } from '~/providers/preference'
@@ -19,6 +19,12 @@ export function ModelsVadSection() {
 	const models = useMemo(() => vadCatalog(), [])
 	const { installed, checked, refresh } = useCatalogFiles(models)
 	const { activeId, activePath } = useActiveEntry(models, preference.vadModelId, vadFileFor, installed)
+	// The default VAD is the same file the diarization role resolves to, so this section must not
+	// delete it: the diarization transcripts would silently lose their model with the VAD's.
+	const diarizationFilename = useMemo(
+		() => diarizationFileFor(preference.diarizationModelId)?.file.filename ?? null,
+		[preference.diarizationModelId],
+	)
 
 	async function download(model: CatalogModel, file: CatalogFileEntry) {
 		try {
@@ -58,6 +64,7 @@ export function ModelsVadSection() {
 			onDownload={(model, file) => void download(model, file)}
 			onDelete={(paths) => void remove(paths)}
 			onReveal={(entry) => void openPath({ name: entry.name, path: entry.path })}
+			isPathProtected={(path) => diarizationFilename !== null && path.endsWith(diarizationFilename)}
 		/>
 	)
 }
