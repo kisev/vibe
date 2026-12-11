@@ -10,8 +10,8 @@ use crate::{sys, Error, Result};
 /// value wins.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LoadOptions {
-    /// The n-th GPU of the registry's GPU list, counting from zero. `None`
-    /// takes the first one there is; with `force_cpu`, none at all.
+    /// The n-th entry of [`gpu_devices`]: discrete GPUs first, then integrated
+    /// ones. `None` takes the first one there is; with `force_cpu`, none at all.
     pub gpu_device: Option<usize>,
     pub force_cpu: bool,
     /// CPU threads for every CPU backend; 0 keeps the default.
@@ -28,26 +28,33 @@ impl LoadOptions {
     }
 }
 
-/// The GPUs the backend registry exposes, in the order the host lists them:
-/// discrete GPUs first, then integrated ones (GGML files unified-memory
-/// devices such as NVIDIA GB10 under IGPU although they drive the GPU backend).
+/// The GPUs the backend registry exposes, discrete ones first and integrated
+/// ones after, each group in registry order (GGML files unified-memory devices
+/// such as NVIDIA GB10 under IGPU although they drive the GPU backend). The
+/// order is the index space `LoadOptions::gpu_device` counts, so taking the
+/// first entry means taking a discrete GPU whenever the host has one.
 pub fn gpu_devices() -> Vec<sys::ggml_backend_dev_t> {
-    // SAFETY: the registry is process-global; `load_all` is idempotent once
-    // the backends are registered, and the device handles it yields live for
-    // the process.
+    // Called on every model load and by the host's device dialog, so the
+    // registry is populated by the crate's once-guarded loader instead of a
+    // backend load per call.
+    crate::runtime::load_backends_once();
+    let mut discrete = Vec::new();
+    let mut integrated = Vec::new();
+    // SAFETY: the once-guarded loader above is the crate's single,
+    // synchronized registry population; enumeration only reads it afterwards,
+    // and the device handles it yields live for the process.
     unsafe {
-        sys::ggml_backend_load_all();
-        let mut devices = Vec::new();
         for index in 0..sys::ggml_backend_dev_count() {
             let device = sys::ggml_backend_dev_get(index);
             match sys::ggml_backend_dev_type(device) {
-                sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU
-                | sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU => devices.push(device),
+                sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU => discrete.push(device),
+                sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU => integrated.push(device),
                 _ => {}
             }
         }
-        devices
     }
+    discrete.extend(integrated);
+    discrete
 }
 
 fn pick_gpu_device(index: Option<usize>) -> Option<sys::ggml_backend_dev_t> {

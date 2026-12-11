@@ -381,7 +381,6 @@ impl Engine {
         } else {
             LoadOptions::default()
         };
-        let strict_cpu = options.no_gpu;
         let load = |load_options: LoadOptions| -> anyhow::Result<Box<dyn FamilyModel>> {
             match caps.engine.as_str() {
                 "parakeet" => parakeet_rs::Model::load_with(path, load_options.family())
@@ -395,12 +394,15 @@ impl Engine {
         };
         // A GPU that cannot take the model must not take the request down
         // with it: the weights fall back to the CPU, with a warning, unless
-        // the caller asked for the CPU outright.
+        // the caller asked for the CPU outright. The warning names what was
+        // attempted instead of asserting a GPU fault, because a corrupt file
+        // or a missing tensor fails the CPU load the same way.
+        let requested_cpu = load_options.force_cpu;
         let family = match load(load_options) {
             Ok(family) => family,
-            Err(error) if strict_cpu => return Err(error),
+            Err(error) if requested_cpu => return Err(error),
             Err(error) => {
-                tracing::warn!("GPU load failed, falling back to the CPU: {error:#}");
+                tracing::warn!("loading the model with the requested device failed, retrying on the CPU: {error:#}");
                 load(LoadOptions::cpu())?
             }
         };
@@ -871,7 +873,9 @@ fn titanet_metadata_from_header(bytes: &[u8]) -> Option<TitanetMetadata> {
                 cursor = end;
                 continue;
             }
-            b"titanet.embedding_dim" | b"titanet.sample_rate" if matches!(value_type, 4..=6) => {
+            // u32 only: the value is read as four bytes, so an f32 or a
+            // negative i32 would be reported as a corrupt number.
+            b"titanet.embedding_dim" | b"titanet.sample_rate" if value_type == 4 => {
                 let value = u32_at(bytes, cursor)?;
                 cursor = cursor.checked_add(4)?;
                 if key == b"titanet.embedding_dim" {

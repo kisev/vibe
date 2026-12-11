@@ -73,6 +73,10 @@ impl Silero {
             }
             let h_state = sys::ggml_new_tensor_1d(state_ctx, sys::ggml_type_GGML_TYPE_F32, hidden);
             let c_state = sys::ggml_new_tensor_1d(state_ctx, sys::ggml_type_GGML_TYPE_F32, hidden);
+            if h_state.is_null() || c_state.is_null() {
+                sys::ggml_free(state_ctx);
+                return None;
+            }
             let state_buffer = sys::ggml_backend_alloc_ctx_tensors(state_ctx, runtime.backend());
             if state_buffer.is_null() {
                 sys::ggml_free(state_ctx);

@@ -207,7 +207,11 @@ fn create_context(records: &[TensorRecord<'_>]) -> Option<*mut sys::ggml_context
 
 /// # Safety
 ///
-/// `ctx` must be a live context with room for every record's tensor.
+/// `ctx` must be a live context created with `no_alloc == false`, so that each
+/// tensor this function creates owns a writable buffer of `record.data.len()`
+/// bytes that stays valid while the tensor is used. A `no_alloc` context
+/// yields tensors whose `data` is null, and the copy below would write through
+/// a null pointer.
 unsafe fn upload_tensors<'a>(ctx: *mut sys::ggml_context, records: &'a [TensorRecord<'_>]) -> Option<HashMap<&'a str, Tensor>> {
     let mut tensors = HashMap::new();
     for record in records {

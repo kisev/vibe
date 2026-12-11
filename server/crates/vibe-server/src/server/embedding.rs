@@ -91,7 +91,18 @@ fn run(model_path: &str, samples: &[f32], turns: &[diarization::Segment], excerp
             if end <= start {
                 continue;
             }
-            vectors.push(embedder.embed_samples(&samples[start..end])?);
+            // One unembeddable window (a clipped tail leaves too few mel
+            // frames) must not discard the speakers already embedded, and the
+            // excerpt of a speaker with no embedding would contradict its
+            // missing entry in `embeddings`.
+            let vector = match embedder.embed_samples(&samples[start..end]) {
+                Ok(vector) => vector,
+                Err(error) => {
+                    tracing::warn!(speaker, "skipping an unembeddable window: {error:#}");
+                    continue;
+                }
+            };
+            vectors.push(vector);
             // The first window is the longest run: it is the excerpt.
             if let std::collections::btree_map::Entry::Vacant(entry) = audio.excerpts.entry(speaker) {
                 let path = excerpt_dir.join(format!("excerpt-{speaker}.wav"));
@@ -100,6 +111,9 @@ fn run(model_path: &str, samples: &[f32], turns: &[diarization::Segment], excerp
             }
         }
         let Some(mut embedding) = average(&vectors) else {
+            if audio.excerpts.remove(&speaker).is_some() {
+                tracing::warn!(speaker, "no usable embedding for a speaker; dropping its excerpt");
+            }
             continue;
         };
         let norm = embedding.iter().map(|value| value * value).sum::<f32>().sqrt();

@@ -310,7 +310,7 @@ impl Drop for Graph {
 
 /// Loads statically linked backends once per process (a no-op where the
 /// registry is already populated by the linker).
-fn load_backends_once() {
+pub(crate) fn load_backends_once() {
     static LOAD: Once = Once::new();
     // SAFETY: the registry is process-global and the `Once` makes this the
     // single, synchronized call that populates it.

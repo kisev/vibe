@@ -99,7 +99,12 @@ pub(super) async fn transcribe(
     // for minutes (and a hung diarization would block forever), so none
     // of it may occupy an async worker: the streaming path already hands its
     // inference to `spawn_blocking`, and the plain path does the same for the
-    // whole request.
+    // whole request. The retired sidecar's 30-minute helper timeout has no
+    // in-process equivalent: a GGML call wedged in a driver fault cannot be
+    // cancelled, so it keeps this blocking thread and the model lease until the
+    // server restarts. That trade is deliberate — killing the call would mean
+    // an allocator or backend left half-mutated — and it is the price of
+    // dropping the process boundary that used to absorb such a fault.
     if stream {
         let vad_for_plan = vad_model_path.clone();
         let (model, samples, diar_segments, plan, speaker_audio) = tokio::task::spawn_blocking(move || {
