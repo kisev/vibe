@@ -490,6 +490,19 @@ class GateTest(unittest.TestCase):
         self.assertIn("waived (see scripts/ocr_waivers.json)", result.stdout)
         self.assertIn(f"closed by {closing[:8]}: the test closes it here", result.stdout)
 
+    def test_a_waiver_whose_closing_commit_is_not_here_does_not_apply(self) -> None:
+        # A shallow clone has no object for an old closing commit; the waiver
+        # must then leave the finding blocking instead of waiving by a guess.
+        finding = commit(self.repo, "b = 2")
+        self.write_waiver(closed_by="0" * 40)
+
+        result = run_gate(
+            self.repo, self.stub, STUB_MODE="medium", STUB_ONLY_SHA=finding
+        )
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("does not apply here", result.stdout)
+
     def test_a_waiver_does_not_cover_a_later_commit_with_the_same_finding(self) -> None:
         closing = commit(self.repo, "b = 2")
         self.write_waiver(closed_by=closing)

@@ -791,11 +791,19 @@ def waiver_covers(root: Path) -> Callable[[str, str], bool]:
         if key not in decided:
             result = run_git("merge-base", "--is-ancestor", sha, closed_by, cwd=root)
             if result.returncode not in (0, 1):
-                raise Refused(
-                    f"git could not compare {sha[:8]} with the waiver's closing "
-                    f"commit {closed_by[:8]}: {result.stderr.strip()}"
+                # A shallow clone, or a closed_by that is not fetched, cannot
+                # answer. The waiver then does not cover the finding: the push
+                # is refused on it rather than waived by a guess.
+                emit(
+                    [
+                        f"ocr push gate: could not compare {sha[:8]} with the "
+                        f"waiver's closing commit {closed_by[:8]}; the waiver does "
+                        "not apply here"
+                    ]
                 )
-            decided[key] = result.returncode == 0
+                decided[key] = False
+            else:
+                decided[key] = result.returncode == 0
         return decided[key]
 
     return covers
@@ -808,15 +816,16 @@ def load_waivers(root: Path, revision: str = "HEAD", today: date | None = None) 
     an uncommitted edit must not waive a finding, because nothing in the pushed
     history would record it — the same reason there is no skip switch.
     """
-    present = run_git("cat-file", "-e", f"{revision}:{WAIVERS_FILE}", cwd=root)
-    if present.returncode != 0:
-        # Absent from that revision is "no waivers"; a git failure is not, and
-        # treating it as one would silently stop every waiver.
-        if "does not exist" in present.stderr or "exists on disk, but not in" in present.stderr:
-            return Waivers([], waiver_covers(root))
+    # `ls-tree` answers in exit codes alone: empty output is "not in that
+    # revision", a non-zero status is a git failure. Matching git's English in
+    # `cat-file`'s stderr would break under a translated locale.
+    listed = run_git("ls-tree", "--name-only", revision, "--", WAIVERS_FILE, cwd=root)
+    if listed.returncode != 0:
         raise Refused(
-            f"could not read {WAIVERS_FILE} at {revision}: {present.stderr.strip()}"
+            f"could not list {WAIVERS_FILE} at {revision}: {listed.stderr.strip()}"
         )
+    if not listed.stdout.strip():
+        return Waivers([], waiver_covers(root))
     shown = run_git("show", f"{revision}:{WAIVERS_FILE}", cwd=root)
     if shown.returncode != 0:
         raise Refused(f"could not read {WAIVERS_FILE} at {revision}: {shown.stderr.strip()}")
@@ -847,12 +856,6 @@ def load_waivers(root: Path, revision: str = "HEAD", today: date | None = None) 
         _waiver_date(entry, "added", index)
         if "expires" in entry and _waiver_date(entry, "expires", index) < today:
             continue
-        resolved = run_git("cat-file", "-e", f"{entry['closed_by']}^{{commit}}", cwd=root)
-        if resolved.returncode != 0:
-            raise Refused(
-                f"{WAIVERS_FILE} entry {index}: closed_by '{entry['closed_by']}' is not "
-                "a commit in this repository"
-            )
         entries.append(entry)
     return Waivers(entries, waiver_covers(root))
 
