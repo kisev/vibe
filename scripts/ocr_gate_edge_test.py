@@ -248,6 +248,48 @@ class GateEdgeTest(unittest.TestCase):
         self.assertEqual(result, 0, output)
         self.assertIn("suppressed by a later commit that changes this place", output)
 
+    def test_a_fix_suppresses_the_finding_under_every_diff_config(self) -> None:
+        # The parse is pinned: colours, prefixes and inter-hunk context are
+        # options of the invocation, not of the user's git config, so a
+        # developer with any of them set still sees the fix suppress.
+        make_repo(self.repo, remote=True)
+        lines = [f"line {index} = {index}" for index in range(1, 41)]
+        first = commit(self.repo, "file.py", "\n".join(lines[:2] + ["line 3 = early"] + lines[3:]) + "\n")
+        commit(self.repo, "file.py", "\n".join(lines[:2] + ["line 3 = fixed"] + lines[3:]) + "\n")
+        for setting in (
+            ("color.ui", "always"),
+            ("diff.noprefix", "true"),
+            ("diff.mnemonicPrefix", "true"),
+            ("diff.interHunkContext", "5"),
+        ):
+            with self.subTest(setting=setting):
+                git(self.repo, "config", *setting)
+                try:
+                    result, output = self.run_main(
+                        self.repo, {"STUB_MODE": "medium", "STUB_FINDING_SHA": first}
+                    )
+                finally:
+                    git(self.repo, "config", "--unset", setting[0])
+                self.assertEqual(result, 0, output)
+                self.assertIn("suppressed by a later commit that changes this place", output)
+
+    def test_a_removed_line_that_looks_like_a_header_does_not_steal_coverage(self) -> None:
+        # A removed line whose text is "-- a/fake.py" renders as "--- a/fake.py",
+        # a file header; only counting each hunk's body keeps it out of the parse.
+        make_repo(self.repo, remote=True)
+        lines = [f"line {index} = {index}" for index in range(1, 41)]
+        first_content = lines[:2] + ["-- a/fake.py"] + lines[3:]
+        first = commit(self.repo, "file.py", "\n".join(first_content) + "\n")
+        commit(self.repo, "file.py", "\n".join(lines[:2] + ["line 3 = fixed"] + lines[3:]) + "\n")
+
+        result, output = self.run_main(
+            self.repo, {"STUB_MODE": "medium", "STUB_FINDING_SHA": first}
+        )
+
+        self.assertEqual(result, 0, output)
+        self.assertIn("suppressed by a later commit that changes this place", output)
+        self.assertNotIn("fake.py", output)
+
     def test_a_change_three_lines_below_the_finding_does_not_suppress(self) -> None:
         # Context windows would swallow the finding; --unified=0 keeps the
         # hunk to exactly the changed lines.

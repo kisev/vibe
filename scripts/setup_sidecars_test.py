@@ -89,6 +89,7 @@ printf '%s\n' "${STUB_VERDICT:-release}"
 
 GIT = r'''#!/bin/bash
 set -euo pipefail
+[ "${STUB_GIT_FAIL:-0}" = "1" ] && exit 1
 case "$*" in
 "rev-parse --verify HEAD:server")
     printf '%s\n' "${STUB_TREE_REVISION:-tree-a}"
@@ -447,10 +448,51 @@ class SetupSidecarsTest(unittest.TestCase):
         self.assertEqual(self.content("vibe-server-aarch64-apple-darwin"), "tree-built\n")
         self.assertEqual(self.content("ffmpeg-aarch64-apple-darwin"), "ffmpeg sidecar\n")
 
-    def test_a_foreign_tree_fallback_is_refused_before_cross_compilation(self) -> None:
+    def test_an_unpublished_release_does_not_rebuild_the_tree_server_every_run(self) -> None:
+        environment = {
+            "STUB_VERDICT": "release",
+            "STUB_RELEASE_VIEW": "missing",
+        }
+        first = self.run_setup(LINUX, env=environment)
+        second = self.run_setup(LINUX, env=environment)
+
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertIn("already in place", second.stdout)
+        self.assertEqual(self.event_lines().count("build x86_64-unknown-linux-gnu"), 1)
+
+    def test_a_checkout_without_git_metadata_is_never_certified_as_a_no_op(self) -> None:
+        # Without git metadata the tree fields are placeholders, so a marker
+        # would keep describing a tree it cannot measure.
+        first = self.run_setup(LINUX, env={"STUB_VERDICT": "tree: no metadata", "STUB_GIT_FAIL": "1"})
+        second = self.run_setup(LINUX, env={"STUB_VERDICT": "tree: no metadata", "STUB_GIT_FAIL": "1"})
+
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertNotIn("already in place", second.stdout)
+        self.assertEqual(self.event_lines().count("build x86_64-unknown-linux-gnu"), 2)
+
+    def test_a_foreign_tree_fallback_stages_the_release_for_that_target(self) -> None:
+        # Windows from WSL cannot build the server, so the released asset is the
+        # only server this host can stage; the run says which one it took.
         result = self.run_setup(
             WINDOWS,
             env={"STUB_VERDICT": "tree: tag v1.1.0 is not fetched", "STUB_TRIPLE": LINUX},
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("staging the v1.1.0 release asset instead", result.stderr)
+        self.assertNotIn("build x86_64-pc-windows-msvc", self.event_lines())
+        self.assertEqual(self.content("vibe-server-x86_64-pc-windows-msvc.exe"), "downloaded\n")
+
+    def test_a_foreign_tree_fallback_without_a_release_is_refused(self) -> None:
+        result = self.run_setup(
+            WINDOWS,
+            env={
+                "STUB_VERDICT": "tree: tag v1.1.0 is not fetched",
+                "STUB_TRIPLE": LINUX,
+                "STUB_RELEASE_VIEW": "missing",
+            },
         )
 
         self.assertEqual(result.returncode, 1)

@@ -594,39 +594,90 @@ def changed_files(root: Path, sha: str) -> set[str]:
     return set(listed.stdout.split())
 
 
+def parse_hunk_header(header: str) -> tuple[int, int, int] | None:
+    """The old start, old count and new count of a hunk header, or None."""
+    parts = header.split("@@")
+    if len(parts) < 3:
+        return None
+    left, _, right = parts[1].strip().partition(" ")
+
+    def counts(value: str) -> tuple[int, int] | None:
+        number, _, length = value.lstrip("-+").partition(",")
+        try:
+            return int(number), int(length or "1")
+        except ValueError:
+            return None
+
+    old = counts(left)
+    new = counts(right)
+    if old is None or new is None:
+        return None
+    return old[0], old[1], new[1]
+
+
 def range_coverage(root: Path, base: str, head: str) -> dict[str, list[tuple[int, int]]]:
     """Old-side changed-line ranges of the cumulative diff base..head, per file.
 
     The finding's line numbers live in the reviewed commit's tree, so the
     only comparable coordinates are the OLD side of what changed after it.
-    `--unified=0` keeps hunks to exactly the changed lines — no context
-    window, and no dependence on the user's diff.context config. A whole-file
-    deletion covers every line, so findings in a deleted file suppress.
+    `--unified=0` keeps hunks to exactly the changed lines, and every option
+    here is pinned so the user's git config cannot change the parse: colours,
+    external diff drivers, `diff.noprefix`/`diff.mnemonicPrefix`, quoted
+    paths and `diff.interHunkContext` (which would merge untouched lines into
+    a hunk and silently suppress a neighbour's finding). A whole-file deletion
+    covers every line, so findings in a deleted file suppress.
     """
-    diff = run_git("diff", "--unified=0", base, head, cwd=root)
+    diff = run_git(
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "--unified=0",
+        "--no-color",
+        "--no-ext-diff",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "--inter-hunk-context=0",
+        base,
+        head,
+        cwd=root,
+    )
     if diff.returncode != 0:
         raise Refused(f"git could not diff {base[:8]}..{head[:8]}: {diff.stderr.strip()}")
+
     coverage: dict[str, list[tuple[int, int]]] = {}
+    lines = diff.stdout.splitlines()
     path: str | None = None
-    for line in diff.stdout.splitlines():
-        if line.startswith("--- a/"):
-            path = line[6:]
-        elif line.startswith("@@") and path is not None:
-            # "@@ -start,count +start,count @@ ..." — the old side is the
-            # reviewed commit's coordinate system. A zero count is a pure
-            # insertion: it changes no old line, so it suppresses nothing.
-            parts = line.split("@@")
-            old = parts[1].split("+", 1)[0].strip().lstrip("-") if len(parts) > 2 else ""
-            start, _, count = old.partition(",")
-            try:
-                start_i = int(start)
-                count_i = int(count) if count else 1
-            except ValueError as error:
-                raise Refused(
-                    f"git returned an unparseable hunk header in {base[:8]}..{head[:8]}"
-                ) from error
-            if count_i > 0:
-                coverage.setdefault(path, []).append((start_i, start_i + count_i - 1))
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
+        if line.startswith("diff --git ") or line.startswith("diff --cc "):
+            path = None
+            continue
+        if line.startswith("--- ") and path is None:
+            # The old-side header of this file section. `--- /dev/null` (a new
+            # file) names no old side, so its hunks cover no old line.
+            name = line[4:]
+            path = name[2:] if name.startswith("a/") else None
+            continue
+        if not line.startswith("@@") or path is None:
+            continue
+        parsed = parse_hunk_header(line)
+        if parsed is None:
+            raise Refused(f"git returned an unparseable hunk header in {base[:8]}..{head[:8]}")
+        start_i, old_count, new_count = parsed
+        if old_count > 0:
+            coverage.setdefault(path, []).append((start_i, start_i + old_count - 1))
+        # A hunk's body is exactly its counted lines; skipping them by count
+        # keeps a removed line that begins with "--- a/" from being read as the
+        # next file's header. "\ No newline" notes are skipped too.
+        remaining = old_count + new_count
+        while index < len(lines) and remaining > 0:
+            body = lines[index]
+            index += 1
+            if body.startswith("\\"):
+                continue
+            remaining -= 1
     return coverage
 
 

@@ -14,6 +14,11 @@ cleanup() {
     rm -f "$placeholders"
 }
 trap cleanup EXIT
+# A cancelled CI job or a Ctrl-C ends bash by signal, which EXIT alone does not
+# run: without these, the placeholders would stay and later runs would treat
+# them as already staged.
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 
 bash "$(dirname "${BASH_SOURCE[0]}")/placeholder-sidecars.sh" "$placeholders"
 mkdir -p desktop/dist

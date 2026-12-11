@@ -41,6 +41,13 @@ foreign_helper=false
 if [ -n "$host_triple" ] && [ "$triple" != "$host_triple" ]; then
     foreign_helper=true
 fi
+# One predicate decides whether this host can skip the helper build, used by
+# both the no-op check and the staging path: a no-op that accepts a helper the
+# staging path would have refused leaves a stage that is never completed.
+helper_deferrable=false
+if ! $is_linux && { $foreign_helper || [ -z "$host_triple" ]; }; then
+    helper_deferrable=true
+fi
 
 # The release publishes the server under a short platform name, not the
 # triple; server_asset_name.sh is the single source for that mapping.
@@ -76,6 +83,16 @@ if [ "$local_server" != "1" ]; then
     else
         reason="could not resolve the app version; building from server/"
     fi
+fi
+
+# A foreign target cannot be built from this host. When server/ is not this
+# tag's tree, the only server this host can stage for it is the one the release
+# published: say that plainly and take it, instead of refusing the build the
+# Windows-from-WSL workflow depends on.
+if [ "$source" = "tree" ] && [ -n "$tag" ] && $foreign_helper; then
+    echo "server/ is not $tag's tree and $triple cannot be built on the $host_triple host; staging the $tag release asset instead" >&2
+    source="release"
+    reason="server/ is not $tag's tree; staging the released server for $triple"
 fi
 
 # Bind release no-ops to the app version and source tree. For tree builds, the
@@ -127,6 +144,15 @@ valid_binary() {
     [ -s "$1" ] && [ -x "$1" ]
 }
 
+# Without git metadata the tree fields collapse to placeholders, so server/
+# edits are invisible to the key: such a checkout is never certified as a
+# no-op, because the marker would keep describing a tree it cannot measure.
+tree_unmeasured=false
+if [ "$tree_revision" = "unknown" ] || [ "$tree_diff" = "unavailable" ] ||
+    [ "$tree_status" = "unavailable" ] || [ "$tree_untracked" = "unavailable" ]; then
+    tree_unmeasured=true
+fi
+
 # A marker that no longer matches means an input changed: drop only what the
 # changed inputs staged, instead of certifying old bytes with the new key.
 # ffmpeg's bytes depend on the fetch pin alone; the helper builds from
@@ -144,14 +170,6 @@ if [ "$local_server" != "1" ] && [ -f "$marker" ] && [ "$(cat "$marker")" != "$p
     old_helper_inputs="$(cut -d'|' -f9,10,11 <<<"$old_marker")"
     old_tree="$(cut -d'|' -f4,5,6,7 <<<"$old_marker")"
     [ "$old_fetch" = "$ffmpeg_input" ] || rm -f "$ffmpeg"
-    # Without git metadata the tree fields collapse to placeholders, so
-    # server/ edits are invisible to the key: treat the tree as unmeasured
-    # and restage the helper rather than certify bytes it may not match.
-    tree_unmeasured=false
-    if [ "$tree_revision" = "unknown" ] || [ "$tree_diff" = "unavailable" ] ||
-        [ "$tree_status" = "unavailable" ] || [ "$tree_untracked" = "unavailable" ]; then
-        tree_unmeasured=true
-    fi
     if $tree_unmeasured ||
         [ "$old_helper_inputs" != "$ggml_ci_input|$ggml_input|$helper_input" ] ||
         [ "$old_tree" != "$tree_revision|$tree_diff|$tree_status|$tree_untracked" ]; then
@@ -162,8 +180,9 @@ fi
 if [ "$local_server" != "1" ] &&
     [ -f "$marker" ] &&
     [ "$(cat "$marker")" = "$provenance" ] &&
+    ! $tree_unmeasured &&
     valid_binary "$server" &&
-    { valid_binary "$helper" || $foreign_helper; } &&
+    { valid_binary "$helper" || $helper_deferrable; } &&
     { $is_linux || valid_binary "$ffmpeg"; }; then
     echo "sidecars for $triple are already in place ($provenance)"
     exit 0
@@ -210,6 +229,19 @@ if [ "$source" = "release" ]; then
     fi
 fi
 
+# A release that turned out unpublished leaves the tree as the source. If the
+# marker already certifies this tree, this run has nothing left to do; without
+# this check every invocation would take the 404 path and rebuild the server.
+if [ "$source" = "tree" ] && [ "$local_server" != "1" ] &&
+    [ -f "$marker" ] && [ "$(cat "$marker")" = "$provenance" ] &&
+    ! $tree_unmeasured &&
+    valid_binary "$server" &&
+    { valid_binary "$helper" || $helper_deferrable; } &&
+    { $is_linux || valid_binary "$ffmpeg"; }; then
+    echo "sidecars for $triple are already in place ($provenance)"
+    exit 0
+fi
+
 if [ "$local_server" = "1" ]; then
     rm -f "$server" "$marker"
 elif [ "$source" = "tree" ]; then
@@ -239,7 +271,7 @@ deferred_helper=false
 # A helper build is host-native: defer it when the target is foreign or the
 # host cannot even be determined (a rustc-less WSL checkout driving
 # scripts/local_windows_build.sh). Linux keeps building, as it always did.
-if ! valid_binary "$helper" && ! $is_linux && { $foreign_helper || [ -z "$host_triple" ]; }; then
+if ! valid_binary "$helper" && $helper_deferrable; then
     deferred_helper=true
     echo "deferring vibe-diarize-native-$triple$exe: helper builds are host-native; run setup in a $triple checkout (for example scripts/local_windows_build.sh)" >&2
 fi
