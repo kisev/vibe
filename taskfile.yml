@@ -345,9 +345,9 @@ tasks:
     cmds:
       # Dormant upstream crates stay outside this fork-owned target; their empty
       # lint tables only satisfy Cargo inheritance and are preserved at sync.
-      # ggml-rs-sys is included explicitly because its inherited lints otherwise
-      # do not make it a primary package for clippy.
-      - bash ../scripts/ci/clippy.sh -p vibe-server -p parakeet-rs -p nemotron-rs -p vad-rs -p nemotron-diarize-rs -p titanet-rs -p ggml-rs-sys --all-targets -- -D warnings
+      # Every member that inherits the workspace lints belongs here, because an
+      # inherited lint only reaches a package clippy names as primary.
+      - bash ../scripts/ci/clippy.sh -p vibe-server -p asr-core -p gigaam-rs -p nemotron-diarize-rs -p titanet-rs -p ggml-rs-sys --all-targets -- -D warnings
 
   scripts:test:
     desc: Unit tests for the standalone Python scripts

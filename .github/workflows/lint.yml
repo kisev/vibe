@@ -130,7 +130,12 @@ jobs:
     # real Windows runner, so an unresolved import is a red Lint run, never a
     # burned dev tag (dev.64 taught us: ggml-cpu needs advapi32).
     server-link-check:
-        timeout-minutes: 20
+        # Sized for the whole server graph on a cold Windows cache: the engine
+        # links aws-lc-sys (cmake), the axum/reqwest stack, utoipa-swagger-ui
+        # and a bindgen pass. The old 20 minutes fit the small sidecar crate
+        # this job used to link and would fail for timing rather than for a
+        # real unresolved import.
+        timeout-minutes: 45
         runs-on: windows-latest
         env:
             # Setup mise installs only `task`; this job does not need the

@@ -20,8 +20,12 @@ case "$triple" in
 esac
 
 # The pinned ggml libraries live in a GitHub release (the same fetch the CI
-# cells run); `task libs:fetch` is idempotent and skips what is already there.
-TRIPLE="$triple" bash "$ROOT/scripts/ci/ggml-libs.sh"
+# cells run). The fetch wipes and re-downloads server/libs/lib and needs gh, so
+# it only runs when the libraries are not staged yet; a cross-target build still
+# replaces them, because the directory is shared by every triple.
+if [ -z "$(ls -A "$ROOT/server/libs/lib" 2>/dev/null)" ]; then
+    TRIPLE="$triple" bash "$ROOT/scripts/ci/ggml-libs.sh"
+fi
 
 cargo build --manifest-path server/Cargo.toml -p vibe-server --release --target "$triple"
 
