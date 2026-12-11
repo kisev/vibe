@@ -1139,8 +1139,9 @@ def _main() -> int:
                         worst,
                         refuse(
                             f"commit {sha[:8]} is a merge that changes the merged "
-                            "tree; nothing reviews a conflict resolution — push it "
-                            "as its own commit"
+                            "tree; nothing reviews a conflict resolution. Put the "
+                            "resolution on the branch you merge and merge again, or "
+                            "redo the merge without editing it"
                         ),
                     )
                 else:

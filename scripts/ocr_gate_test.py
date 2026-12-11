@@ -386,6 +386,28 @@ class GateTest(unittest.TestCase):
             ocr_gate.commit_patch_id(self.repo, second),
         )
 
+    def test_a_commit_shifted_to_another_offset_keeps_its_patch_id(self) -> None:
+        # --verbatim keeps whitespace in the hash, but the id still ignores line
+        # offsets: a commit moved onto a base that shifts the file keeps its
+        # verdict, which is what caching a rebased branch relies on.
+        lines = [f"line {index}" for index in range(1, 31)]
+        commit(self.repo, "\n".join(lines) + "\n")
+        changed = lines[:9] + ["line 10 changed"] + lines[10:]
+        commit(self.repo, "\n".join(changed) + "\n")
+        moved = git("rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+
+        git("checkout", "-q", "-b", "other", "HEAD~2", cwd=self.repo)
+        shifted = ["new line A", "new line B"] + lines
+        commit(self.repo, "\n".join(shifted) + "\n")
+        git("cherry-pick", moved, cwd=self.repo)
+        replayed = git("rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+
+        self.assertNotEqual(moved, replayed)
+        self.assertEqual(
+            ocr_gate.commit_patch_id(self.repo, moved),
+            ocr_gate.commit_patch_id(self.repo, replayed),
+        )
+
     def test_a_all_cached_run_still_reports_each_verdict(self) -> None:
         commit(self.repo, "b = 2")
         run_gate(self.repo, self.stub, STUB_MODE="low")
