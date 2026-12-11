@@ -1166,6 +1166,10 @@ fn gate_trace(speech: &[bool], frame_samples: usize, options: vad_rs::Options) -
     }
 
     let mut ranges = Vec::new();
+    // Ranges are made sequential: padding both sides of a cut would otherwise overlap the
+    // next range across a pause shorter than two pads, and the resumed speech at the seam
+    // would be transcribed twice. Consumers clip the tail to the audio they hold.
+    let mut previous_end = 0usize;
     for (start, end) in runs {
         if (end - start) * frame_samples < min_speech {
             continue;
@@ -1178,7 +1182,10 @@ fn gate_trace(speech: &[bool], frame_samples: usize, options: vad_rs::Options) -
                 .iter()
                 .rposition(|&is_speech| !is_speech)
                 .map_or(start + cap, |offset| start + offset);
-            ranges.push(((start * frame_samples).saturating_sub(pad), cut * frame_samples + pad));
+            let chunk_start = (start * frame_samples).saturating_sub(pad).max(previous_end);
+            let chunk_end = cut * frame_samples + pad;
+            ranges.push((chunk_start, chunk_end));
+            previous_end = chunk_end;
             let next = speech[cut..end]
                 .iter()
                 .position(|&is_speech| is_speech)
@@ -1189,8 +1196,10 @@ fn gate_trace(speech: &[bool], frame_samples: usize, options: vad_rs::Options) -
             start = next;
         }
         if end > start {
-            // Padded in samples, clamped to the start of the recording.
-            ranges.push(((start * frame_samples).saturating_sub(pad), end * frame_samples + pad));
+            let chunk_start = (start * frame_samples).saturating_sub(pad).max(previous_end);
+            let chunk_end = end * frame_samples + pad;
+            ranges.push((chunk_start, chunk_end));
+            previous_end = chunk_end;
         }
     }
     ranges
