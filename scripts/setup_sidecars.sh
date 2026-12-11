@@ -305,10 +305,6 @@ if ! valid_binary "$helper" && $helper_deferrable; then
 fi
 
 if ! $deferred_helper && ! valid_binary "$helper"; then
-    if [ -z "$host_triple" ]; then
-        echo "cannot determine the host triple; refusing to build helper for $triple" >&2
-        exit 1
-    fi
     echo "building vibe-diarize-native-$triple$exe"
     TRIPLE="$triple" EXE="$exe" bash "$ROOT/scripts/ci/ggml-libs.sh"
     TRIPLE="$triple" EXE="$exe" bash "$ROOT/scripts/ci/diarize-helper.sh"
@@ -346,10 +342,14 @@ if [ "$local_server" != "1" ]; then
 fi
 
 if [ "$local_server" = "1" ]; then
-    if $deferred_helper; then
+    if $is_linux; then
+        if $deferred_helper; then
+            echo "the diarization helper for $triple is deferred to a $triple checkout (the server is built by the caller)"
+        else
+            echo "staged vibe-diarize-native-$triple$exe (the server is built by the caller)"
+        fi
+    elif $deferred_helper; then
         echo "staged ffmpeg-$triple$exe (the server and diarization helper are built by the caller)"
-    elif $is_linux; then
-        echo "staged vibe-diarize-native-$triple$exe (the server is built by the caller)"
     else
         echo "staged ffmpeg-$triple$exe and vibe-diarize-native-$triple$exe (the server is built by the caller)"
     fi
