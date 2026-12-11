@@ -448,15 +448,14 @@ class GateTest(unittest.TestCase):
             {review[review.index("--commit") + 1] for review in reviews}, set(shas)
         )
 
-    def test_uncovered_commits_are_reviewed_three_at_a_time(self) -> None:
-        for line in ("b = 2", "c = 3", "d = 4", "e = 5"):
-            commit(self.repo, line)
+    def test_uncovered_commits_are_reviewed_at_the_parallel_limit(self) -> None:
+        shas = [commit(self.repo, f"value_{index} = {index}") for index in range(7)]
 
         result = run_gate(self.repo, self.stub, STUB_MODE="low", STUB_ARGS=str(self.args))
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("4 commit(s), 3 in parallel", result.stdout)
-        self.assertEqual(len(self.reviews()), 4)
+        self.assertIn("7 commit(s), 6 in parallel", result.stdout)
+        self.assertEqual(len(self.reviews()), len(shas))
 
     def write_waiver(self, commit_it: bool = True, **overrides: str) -> str:
         entry = {

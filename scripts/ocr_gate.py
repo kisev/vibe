@@ -49,12 +49,13 @@ PREVIEW_TIMEOUT_SECONDS = 120
 MAX_REVIEW_BASES = 64
 MAX_REVIEW_RANGES = 8
 EFFORT_ROUNDS: dict[str, int] = {"low": 1, "medium": 2, "high": 3}
-# Commits of one range are reviewed independently, so a few OCR sessions run at
-# once: three keeps a long chain from costing its length in wall-clock hours and
-# still leaves the provider room to answer. Each session gets its own temporary
+# Commits of one range are reviewed independently, so several OCR sessions run
+# at once: six keeps a long chain from costing its length in wall-clock hours on
+# one machine and still leaves the provider room to answer; a host that cannot
+# carry six sessions takes five instead. Each session gets its own temporary
 # directory and its own review, so a commit that must be reviewed again occupies
 # one worker and never holds the others back.
-REVIEW_PARALLEL = 3
+REVIEW_PARALLEL = 6
 # Waivers name a finding a later commit closed somewhere else — another file, a
 # test, a workflow. The text is a normalised prefix so a reworded tail of the
 # finding still matches; a short prefix would waive findings it never meant.

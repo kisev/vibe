@@ -324,7 +324,7 @@ After `task verify`, the pre-push hook SHALL review every commit on local branch
 #### Scenario: Several commits need a review
 
 - **WHEN** more than one commit of the push has no cached verdict
-- **THEN** three reviews run at once, each in its own temporary directory and OCR session, the report names how many run in parallel and how many came from cache, and a commit that must be reviewed again holds no other review back
+- **THEN** six reviews run at once, each in its own temporary directory and OCR session, the report names how many run in parallel and how many came from cache, and a commit that must be reviewed again holds no other review back
 
 #### Scenario: A finding with no established place
 
@@ -407,4 +407,4 @@ The time budget of one review round SHALL be thirty minutes per commit, whatever
 #### Scenario: A long unpushed history
 
 - **WHEN** a push leaves more than twenty commits without a cached verdict
-- **THEN** every one of them is reviewed, three at a time, because pushing part of a ref would not reduce what the gate reviews
+- **THEN** every one of them is reviewed, six at a time, because pushing part of a ref would not reduce what the gate reviews
