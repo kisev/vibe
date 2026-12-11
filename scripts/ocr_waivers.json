@@ -334,5 +334,12 @@
     "closed_by": "364c4ec3",
     "reason": "the comment, the dead refusal and the local-server message all follow the widened deferral now",
     "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/verify_server_asset.sh",
+    "text": "This restores the stronger guarantee (nothing but `PATH`), but nothing in `scripts/ci/release_contracts_test.py` observes it",
+    "closed_by": "145e105c",
+    "reason": "the asset suite fails when any step variable, GITHUB_WORKSPACE included, reaches the binary",
+    "added": "2026-12-11"
   }
 ]
