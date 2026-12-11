@@ -2,26 +2,26 @@
 
 ## MODIFIED Requirements
 
-### Requirement: The review budget grows with the range
+### Requirement: Every commit gets one fixed review round, and a push is bounded
 
-The time budget of one review round SHALL be thirty minutes for ranges up to five commits and two more minutes per commit past the first five, capped at sixty minutes. A range over the cap SHALL be refused before OCR with actionable split guidance. A review that does not complete within its budget SHALL refuse the push as a timeout.
+The time budget of one review round SHALL be thirty minutes per commit, whatever the range holds, because a commit is what a review covers. A range holding more than twenty commits SHALL be refused before OCR with actionable split guidance. A review that does not complete within its budget SHALL refuse the push as a timeout.
 
 #### Scenario: A long unpushed range
 
 - **WHEN** a range holds twenty commits
-- **THEN** each review round is budgeted sixty minutes, and the range is reviewed within that budget
+- **THEN** each commit's review is budgeted thirty minutes, and the report names the worst-case allowance for the range
 
 #### Scenario: A short range
 
 - **WHEN** a range holds up to five commits
-- **THEN** each review round is budgeted thirty minutes
+- **THEN** each commit's review is budgeted thirty minutes
 
 #### Scenario: A review that outgrows its budget
 
-- **WHEN** the review does not complete within the budget calculated for its range
+- **WHEN** a commit's review does not complete within its budget
 - **THEN** the push is refused with `review NOT run` naming the timeout
 
-#### Scenario: A range exceeds the per-round cap
+#### Scenario: A range exceeds the stage cap
 
 - **WHEN** a range holds more than twenty commits
 - **THEN** the push is refused before OCR and the output instructs the contributor to split the push into smaller stages

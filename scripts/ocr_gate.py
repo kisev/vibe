@@ -36,10 +36,12 @@ from pathlib import Path
 from typing import NamedTuple
 
 EFFORT = "high"
-# The smallest range took 23m04s with the configured high-effort model; round
-# up to 30 minutes per OCR round, then add two minutes per commit past five.
+# One review round is budgeted per commit, because a commit is what a review
+# covers: thirty minutes was measured on the smallest real commit.
 BASE_REVIEW_MINUTES = 30
-MAX_REVIEW_MINUTES = 60
+# A push is bounded by commits, not by a round budget no round uses. With three
+# reviews at a time, twenty commits still cost a developer several hours.
+MAX_STAGE_COMMITS = 20
 GIT_COMMAND_TIMEOUT_SECONDS = 30
 GIT_TIMEOUT_EXIT = 124
 GIT_LAUNCH_ERROR_EXIT = 127
@@ -60,11 +62,6 @@ REVIEW_PARALLEL = 3
 # finding still matches; a short prefix would waive findings it never meant.
 WAIVERS_FILE = "scripts/ocr_waivers.json"
 WAIVER_TEXT_MIN = 24
-
-
-def review_minutes(commits: int) -> int:
-    """ocr's per-round budget for a range of `commits` commits."""
-    return BASE_REVIEW_MINUTES + 2 * max(commits - 5, 0)
 
 
 def review_timeout_seconds(minutes: int) -> int:
@@ -540,18 +537,35 @@ def is_merge_commit(root: Path, sha: str) -> bool:
     return second.returncode == 0
 
 
+def merge_introduces_content(root: Path, sha: str) -> bool:
+    """Whether a merge's own combined diff is non-empty.
+
+    A plain merge of two already-reviewed parents shows nothing here; a merge
+    that resolved a conflict or edited while merging shows the hunks that belong
+    to neither parent, which is the only part a per-commit review would miss.
+    """
+    combined = run_git("diff-tree", "-p", "--cc", "--no-commit-id", "--no-color", sha, cwd=root)
+    if combined.returncode != 0:
+        raise Refused(f"git could not read the merge {sha[:8]}: {combined.stderr.strip()}")
+    return bool(combined.stdout.strip())
+
+
 def commit_patch_id(root: Path, sha: str) -> str | None:
     """The stable patch-id of a commit's own diff; None for merges and empty diffs.
 
     The patch-id survives rebase, amend and neighbour changes, so it identifies
-    what was reviewed rather than where the commit sits in history.
+    what was reviewed rather than where the commit sits in history. `--verbatim`
+    keeps whitespace in the hash: without it, a re-indented block — which Python
+    reads as a different block — and a string changed from "a b" to "ab" would
+    reuse the verdict of the diff they no longer are. `--stable` cannot be
+    combined with it; verified that a cherry-pick onto another base keeps the id.
     """
     diff = run_git("diff-tree", "-p", "--no-color", sha, cwd=root)
     if diff.returncode != 0 or not diff.stdout.strip():
         return None
     try:
         result = subprocess.run(
-            ["git", "patch-id", "--stable"],
+            ["git", "patch-id", "--verbatim"],
             input=diff.stdout,
             cwd=root,
             capture_output=True,
@@ -941,21 +955,24 @@ def _main() -> int:
     except Refused as error:
         return refuse(str(error))
     planned = [
-        (target, commits, review_minutes(commits))
+        (target, commits, BASE_REVIEW_MINUTES)
         for target, commits in plan
     ]
-    over_budget = [
-        (target, commits, minutes)
-        for target, commits, minutes in planned
-        if minutes > MAX_REVIEW_MINUTES
+    # Every commit is reviewed on its own, so a push is bounded by how many
+    # commits it carries, not by a per-round budget that no round uses. The cap
+    # is the wall clock one hook may ask of a developer: with three reviews at a
+    # time, twenty commits are still several hours.
+    oversized = [
+        (target, commits)
+        for target, commits, _minutes in planned
+        if commits > MAX_STAGE_COMMITS
     ]
-    if over_budget:
-        target, commits, minutes = over_budget[0]
+    if oversized:
+        target, commits = oversized[0]
         return refuse(
-            f"{range_label(target.base, target.head)} has {commits} commits and needs "
-            f"{minutes} minutes per OCR round; the maximum is {MAX_REVIEW_MINUTES}. "
-            f"Split the push into stages of at most "
-            f"{(MAX_REVIEW_MINUTES - BASE_REVIEW_MINUTES) // 2 + 5} commits"
+            f"{range_label(target.base, target.head)} has {commits} commits; one push "
+            f"reviews at most {MAX_STAGE_COMMITS}. Split the push into stages of at "
+            f"most {MAX_STAGE_COMMITS} commits"
         )
 
     command = ocr_command()
@@ -1011,7 +1028,25 @@ def _main() -> int:
         merges: list[str] = []
         for sha in shas:
             if is_merge_commit(root, sha):
-                merges.append(sha)
+                # A plain merge adds no content of its own; one that changes the
+                # merged tree (a hand-resolved conflict, an evil merge) holds a
+                # diff neither parent's commit contains, and nothing reviewed it.
+                try:
+                    resolves = merge_introduces_content(root, sha)
+                except Refused as error:
+                    worst = max(worst, refuse(f"{error}"))
+                    resolves = True
+                if resolves:
+                    worst = max(
+                        worst,
+                        refuse(
+                            f"commit {sha[:8]} is a merge that changes the merged "
+                            "tree; nothing reviews a conflict resolution — push it "
+                            "as its own commit"
+                        ),
+                    )
+                else:
+                    merges.append(sha)
                 continue
             identifier = commit_patch_id(root, sha) or f"commit:{sha}"
             payload = (
@@ -1065,8 +1100,9 @@ def _main() -> int:
             if blocking:
                 blocking = filter_suppressed(blocking, suppressors[sha])
             blocking, waived = apply_waivers(blocking, waivers)
-            if not blocking and not low and not waived:
-                continue
+            # Every cached commit still reports its verdict: a run whose commits
+            # are all cached must end on "no medium/high findings", not on
+            # nothing, or a clean cached push reads like a review that never ran.
             worst = max(
                 worst,
                 report(

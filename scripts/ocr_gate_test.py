@@ -258,14 +258,13 @@ class ParsingTest(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertTrue(first)
 
-    def test_the_budget_grows_with_the_range(self) -> None:
+    def test_the_round_budget_is_per_commit_and_the_push_is_capped(self) -> None:
         # ocr multiplies --timeout by the effort's rounds; a gate that gives up
-        # sooner refuses every large range as a timeout. One commit gets the
-        # base budget; past the first five, two more minutes per commit.
+        # sooner refuses a review that would have completed. Each commit gets
+        # the same base round, and the push itself is bounded by commit count.
         self.assertEqual(ocr_gate.BASE_REVIEW_MINUTES, 30)
-        self.assertEqual([ocr_gate.review_minutes(n) for n in (1, 5, 6, 20, 21)], [30, 30, 32, 60, 62])
-        self.assertEqual(ocr_gate.review_timeout_seconds(30), 91 * 60)
-        self.assertEqual(ocr_gate.review_timeout_seconds(60), 181 * 60)
+        self.assertEqual(ocr_gate.review_timeout_seconds(ocr_gate.BASE_REVIEW_MINUTES), 91 * 60)
+        self.assertGreater(ocr_gate.MAX_STAGE_COMMITS, 1)
 
     def test_reviewable_count(self) -> None:
         self.assertEqual(ocr_gate.reviewable_count("Preview: 2 file(s) changed\nWill review (1):"), 1)
@@ -370,6 +369,47 @@ class GateTest(unittest.TestCase):
         self.assertIn("the push is refused", output.getvalue())
         cache = ocr_gate.cache_dir(self.repo)
         self.assertFalse(cache.exists() and any(cache.glob("*.json")))
+
+    def test_a_whitespace_only_change_is_a_different_patch(self) -> None:
+        first = commit(self.repo, "x = 1")
+        (self.repo / "file.py").write_text("x  =  1\n", encoding="utf-8")
+        git("add", "file.py", cwd=self.repo)
+        git("commit", "-qm", "respace", cwd=self.repo)
+        second = git("rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+
+        # Without --verbatim the two diffs share a patch-id and the second
+        # commit would reuse the first one's verdict.
+        self.assertNotEqual(
+            ocr_gate.commit_patch_id(self.repo, first),
+            ocr_gate.commit_patch_id(self.repo, second),
+        )
+
+    def test_a_all_cached_run_still_reports_each_verdict(self) -> None:
+        commit(self.repo, "b = 2")
+        run_gate(self.repo, self.stub, STUB_MODE="low")
+
+        again = run_gate(self.repo, self.stub, STUB_MODE="low")
+
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn("1 cached verdict(s), 0 to review", again.stdout)
+        self.assertIn("verdict for commit", again.stdout)
+        self.assertIn("no medium/high findings", again.stdout)
+
+    def test_a_merge_that_changes_the_merged_tree_refuses_the_push(self) -> None:
+        commit(self.repo, "b = 2")
+        git("checkout", "-q", "-b", "side", cwd=self.repo)
+        commit(self.repo, "c = 3")
+        git("checkout", "-q", "main", cwd=self.repo)
+        commit(self.repo, "d = 4")
+        subprocess.run(["git", "merge", "side"], cwd=self.repo, capture_output=True, text=True)
+        (self.repo / "file.py").write_text("resolved = 5\n", encoding="utf-8")
+        git("add", "file.py", cwd=self.repo)
+        git("commit", "-qm", "merge side", cwd=self.repo)
+
+        result = run_gate(self.repo, self.stub, STUB_MODE="low")
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("merge that changes the merged tree", result.stdout)
 
     def test_three_unpushed_commits_are_reviewed_individually(self) -> None:
         shas = []

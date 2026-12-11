@@ -450,16 +450,16 @@ class GateEdgeTest(unittest.TestCase):
         ), self.assertRaisesRegex(ocr_gate.Refused, "unrelated root commits"):
             ocr_gate.root_fallback_ranges(self.repo, "f" * 40)
 
-    def test_range_over_budget_cap_refuses_before_preview(self) -> None:
+    def test_range_over_the_stage_cap_refuses_before_preview(self) -> None:
         base, _ = make_repo(self.repo, remote=True)
         head = base
-        for index in range(21):
+        for index in range(ocr_gate.MAX_STAGE_COMMITS + 1):
             head = commit(self.repo, f"file-{index}.py", f"value = {index}\n")
 
         result, output = self.run_main(self.repo)
 
         self.assertEqual(result, 1, output)
-        self.assertIn("maximum is 60", output)
+        self.assertIn("one push reviews at most", output)
         self.assertIn("Split the push into stages", output)
         self.assertFalse(self.args.exists())
 
