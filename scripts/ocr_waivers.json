@@ -131,5 +131,61 @@
     "closed_by": "df4efe64",
     "reason": "the suites resolve bash with shutil.which and skip with a reason when it is absent",
     "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ocr_gate.py",
+    "text": "The new parser keys on the literal `a/` prefix, but that prefix is user-configurable",
+    "closed_by": "1c535491",
+    "reason": "the diff invocation pins --src-prefix and --dst-prefix, so the prefix is not the user's",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/setup_sidecars.sh",
+    "text": "Keeping the marker makes it possible for it to outlive the bytes it certifies",
+    "closed_by": "cdeeb39",
+    "reason": "the marker is removed before a release download or a tree stage replaces the bytes",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/verify_server_asset.sh",
+    "text": "A fixed-string `grep` only proves the 40-hex SHA appears somewhere in the file",
+    "closed_by": "347518c8",
+    "reason": "the published bytes are compared with the sidecar this job built",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/verify_server_asset.sh",
+    "text": "The ordering guaranteed here (provenance check first, execution second) is the security property",
+    "closed_by": "347518c8",
+    "reason": "a test fails when an asset whose commit is missing would have been executed",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/verify_server_asset.sh",
+    "text": "`${GITHUB_SHA:?...}` only rejects an *empty* value",
+    "closed_by": "347518c8",
+    "reason": "a full 40-hex commit id is required",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ocr_gate.py",
+    "text": "Each worker runs `review_commit`, which prints a multi-line verdict",
+    "closed_by": "9d852438",
+    "reason": "verdict blocks are written whole under a lock",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ocr_gate.py",
+    "text": "Replacing `--stable` with `--verbatim` also gives up base independence",
+    "closed_by": "328f8231",
+    "reason": "a test pins that a commit moved onto a shifted base keeps its patch-id",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ocr_gate.py",
+    "text": "The suggested remedy has no exit path: a conflict resolution can only be recorded *in* the merge commit",
+    "closed_by": "328f8231",
+    "reason": "the refusal now names the branches a resolution can be put on",
+    "added": "2026-12-11"
   }
 ]
