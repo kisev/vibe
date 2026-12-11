@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -260,6 +261,21 @@ def reviewable_count(preview_text: str) -> int | None:
     return None
 
 
+OUTPUT_LOCK = threading.Lock()
+
+
+def emit(lines: list[str]) -> None:
+    """Print one whole block at once.
+
+    A review verdict is several lines, and parallel reviews write to the same
+    stdout: printing line by line lets another commit's findings land inside
+    this verdict. One write under a lock keeps each verdict readable.
+    """
+    with OUTPUT_LOCK:
+        sys.stdout.write("".join(f"{line}\n" for line in lines))
+        sys.stdout.flush()
+
+
 def report(
     blocking: list[dict],
     low: list[dict],
@@ -267,37 +283,38 @@ def report(
     range_name: str | None = None,
     waived: int = 0,
 ) -> int:
+    lines: list[str] = []
     if range_name:
-        print(f"ocr push gate: verdict for {range_name}")
-    for comment in blocking:
-        print(describe(comment))
+        lines.append(f"ocr push gate: verdict for {range_name}")
+    lines.extend(describe(comment) for comment in blocking)
     if waived:
-        print(f"ocr push gate: {waived} waived (see {WAIVERS_FILE}).")
+        lines.append(f"ocr push gate: {waived} waived (see {WAIVERS_FILE}).")
     if blocking:
         # The blocking set is not just medium/high: a critical finding refuses
         # the push too, and the verdict line must not hide which severity did it.
-        print(
+        lines.append(
             f"ocr push gate blocked: {len(blocking)} blocking finding(s) "
             "(medium, high or critical)."
         )
         if low:
             if session_id:
-                print(
+                lines.append(
                     f"{len(low)} low finding(s) not shown; run `ocr session export {session_id}` for the full list."
                 )
             else:
-                print(f"{len(low)} low finding(s) not shown.")
+                lines.append(f"{len(low)} low finding(s) not shown.")
         if session_id:
-            print(f"review session: ocr session export {session_id}")
-        print("Fix the findings and push again.")
+            lines.append(f"review session: ocr session export {session_id}")
+        lines.append("Fix the findings and push again.")
+        emit(lines)
         return 1
     # The spec says low findings are printed and allowed through, so a clean
     # verdict still names each one instead of only counting it.
-    for comment in low:
-        print(describe(comment))
+    lines.extend(describe(comment) for comment in low)
     if low and session_id:
-        print(f"review session: ocr session export {session_id}")
-    print(f"ocr push gate: no medium/high findings ({len(low)} low).")
+        lines.append(f"review session: ocr session export {session_id}")
+    lines.append(f"ocr push gate: no medium/high findings ({len(low)} low).")
+    emit(lines)
     return 0
 
 
@@ -704,8 +721,13 @@ def filter_suppressed(blocking: list[dict], suppressor: Suppressor) -> list[dict
         if covered is None:
             kept.append(comment)
         else:
-            print(f"ocr push gate: {describe(comment)}")
-            print(f"ocr push gate: suppressed by a later commit that changes this place ({covered[:8]})")
+            emit(
+                [
+                    f"ocr push gate: {describe(comment)}",
+                    f"ocr push gate: suppressed by a later commit that changes "
+                    f"this place ({covered[:8]})",
+                ]
+            )
     return kept
 
 
@@ -724,10 +746,21 @@ class Waivers:
     refuses instead of quietly waiving nothing.
     """
 
-    def __init__(self, entries: list[dict]) -> None:
+    def __init__(
+        self,
+        entries: list[dict],
+        covers: Callable[[str, str], bool] | None = None,
+    ) -> None:
         self.entries = entries
+        self.covers = covers or (lambda _sha, _closed_by: True)
 
-    def match(self, comment: dict) -> dict | None:
+    def match(self, comment: dict, sha: str) -> dict | None:
+        """The waiver for this finding, if it was closed for this commit.
+
+        A waiver names the commit that closed its finding, so it covers the
+        findings of that commit and of the commits before it — never a later
+        commit that happens to report the same words again.
+        """
         path = comment.get("path")
         text = waiver_text(comment.get("content"))
         if not path or not text:
@@ -736,7 +769,9 @@ class Waivers:
             if entry["path"] != path:
                 continue
             prefix = waiver_text(entry["text"])
-            if len(prefix) >= WAIVER_TEXT_MIN and text.startswith(prefix):
+            if len(prefix) < WAIVER_TEXT_MIN or not text.startswith(prefix):
+                continue
+            if self.covers(sha, entry["closed_by"]):
                 return entry
         return None
 
@@ -750,15 +785,39 @@ def _waiver_date(entry: dict, field: str, index: int) -> date:
         ) from error
 
 
-def load_waivers(root: Path, today: date | None = None) -> Waivers:
-    """Read the committed waivers, dropping the ones that have expired."""
-    path = root / WAIVERS_FILE
-    try:
-        raw = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
+def waiver_covers(root: Path) -> Callable[[str, str], bool]:
+    """Whether a finding's commit is at or before the commit that closed it."""
+    decided: dict[tuple[str, str], bool] = {}
+
+    def covers(sha: str, closed_by: str) -> bool:
+        key = (sha, closed_by)
+        if key not in decided:
+            result = run_git("merge-base", "--is-ancestor", sha, closed_by, cwd=root)
+            if result.returncode not in (0, 1):
+                raise Refused(
+                    f"git could not compare {sha[:8]} with the waiver's closing "
+                    f"commit {closed_by[:8]}: {result.stderr.strip()}"
+                )
+            decided[key] = result.returncode == 0
+        return decided[key]
+
+    return covers
+
+
+def load_waivers(root: Path, revision: str = "HEAD", today: date | None = None) -> Waivers:
+    """Read the committed waivers, dropping the ones that have expired.
+
+    The list is read from the history being pushed, not from the working tree:
+    an uncommitted edit must not waive a finding, because nothing in the pushed
+    history would record it — the same reason there is no skip switch.
+    """
+    present = run_git("cat-file", "-e", f"{revision}:{WAIVERS_FILE}", cwd=root)
+    if present.returncode != 0:
         return Waivers([])
-    except OSError as error:
-        raise Refused(f"could not read {WAIVERS_FILE}: {error}") from error
+    shown = run_git("show", f"{revision}:{WAIVERS_FILE}", cwd=root)
+    if shown.returncode != 0:
+        raise Refused(f"could not read {WAIVERS_FILE} at {revision}: {shown.stderr.strip()}")
+    raw = shown.stdout
     try:
         data = json.loads(raw)
     except ValueError as error:
@@ -786,25 +845,29 @@ def load_waivers(root: Path, today: date | None = None) -> Waivers:
         if "expires" in entry and _waiver_date(entry, "expires", index) < today:
             continue
         entries.append(entry)
-    return Waivers(entries)
+    return Waivers(entries, waiver_covers(root))
 
 
-def apply_waivers(blocking: list[dict], waivers: Waivers | None) -> tuple[list[dict], int]:
+def apply_waivers(
+    blocking: list[dict], waivers: Waivers | None, sha: str
+) -> tuple[list[dict], int]:
     """Drop the findings a waiver names, printing each with the commit that closed it."""
     if waivers is None:
         return blocking, 0
     kept: list[dict] = []
     waived = 0
     for comment in blocking:
-        entry = waivers.match(comment)
+        entry = waivers.match(comment, sha)
         if entry is None:
             kept.append(comment)
             continue
         waived += 1
-        print(f"ocr push gate: {describe(comment)}")
-        print(
-            f"ocr push gate: waived by {WAIVERS_FILE} — closed by "
-            f"{str(entry['closed_by'])[:8]}: {entry['reason']}"
+        emit(
+            [
+                f"ocr push gate: {describe(comment)}",
+                f"ocr push gate: waived by {WAIVERS_FILE} — closed by "
+                f"{str(entry['closed_by'])[:8]}: {entry['reason']}",
+            ]
         )
     return kept, waived
 
@@ -834,7 +897,7 @@ def review_commit(
             blocking, low = classify(cached["comments"])
             if suppressor is not None:
                 blocking = filter_suppressed(blocking, suppressor)
-            blocking, waived = apply_waivers(blocking, waivers)
+            blocking, waived = apply_waivers(blocking, waivers, sha)
             print(f"ocr push gate: cached verdict for {label}")
             return report(blocking, low, cached.get("session_id"), label, waived=waived)
 
@@ -950,7 +1013,7 @@ def review_commit(
         blocking, low = classify(comments)
         if suppressor is not None:
             blocking = filter_suppressed(blocking, suppressor)
-        blocking, waived = apply_waivers(blocking, waivers)
+        blocking, waived = apply_waivers(blocking, waivers, sha)
         return report(blocking, low, session_id, label, waived=waived)
     return refuse(f"{label}: the review did not complete")
 
@@ -1147,7 +1210,7 @@ def _main() -> int:
             blocking, low = classify(payload["comments"])
             if blocking:
                 blocking = filter_suppressed(blocking, suppressors[sha])
-            blocking, waived = apply_waivers(blocking, waivers)
+            blocking, waived = apply_waivers(blocking, waivers, sha)
             # Every cached commit still reports its verdict: a run whose commits
             # are all cached must end on "no medium/high findings", not on
             # nothing, or a clean cached push reads like a review that never ran.

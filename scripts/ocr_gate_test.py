@@ -42,6 +42,8 @@ if "--preview" in args:
         print("  [M]  file.py              +1    -0")
     sys.exit(0)
 mode = os.environ.get("STUB_MODE", "medium")
+if os.environ.get("STUB_ONLY_SHA") and args[args.index("--commit") + 1] != os.environ["STUB_ONLY_SHA"]:
+    mode = "none"
 output = args[args.index("--output") + 1]
 if mode == "failed":
     payload = {"status": "failed", "comments": None, "message": "provider down", "session_id": "stub"}
@@ -435,11 +437,11 @@ class GateTest(unittest.TestCase):
         self.assertIn("4 commit(s), 3 in parallel", result.stdout)
         self.assertEqual(len(self.reviews()), 4)
 
-    def write_waiver(self, **overrides: str) -> None:
+    def write_waiver(self, commit_it: bool = True, **overrides: str) -> str:
         entry = {
             "path": "file.py",
             "text": "A deliberately reported finding.",
-            "closed_by": "deadbeef",
+            "closed_by": "HEAD",
             "reason": "the test closes it here",
             "added": "2026-01-01",
         }
@@ -449,34 +451,68 @@ class GateTest(unittest.TestCase):
         (scripts / "ocr_waivers.json").write_text(
             json.dumps([entry]), encoding="utf-8"
         )
+        if not commit_it:
+            return ""
+        git("add", "scripts/ocr_waivers.json", cwd=self.repo)
+        git("commit", "-qm", "waivers", cwd=self.repo)
+        return git("rev-parse", "HEAD", cwd=self.repo).stdout.strip()
 
     def test_a_waiver_closes_a_finding_a_later_commit_fixed_elsewhere(self) -> None:
-        commit(self.repo, "b = 2")
-        self.write_waiver()
+        closing = commit(self.repo, "b = 2")
+        self.write_waiver(closed_by=closing)
 
-        result = run_gate(self.repo, self.stub, STUB_MODE="medium")
+        result = run_gate(
+            self.repo, self.stub, STUB_MODE="medium", STUB_ONLY_SHA=closing
+        )
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("1 waived", result.stdout)
-        self.assertIn("closed by deadbeef: the test closes it here", result.stdout)
+        self.assertIn("waived (see scripts/ocr_waivers.json)", result.stdout)
+        self.assertIn(f"closed by {closing[:8]}: the test closes it here", result.stdout)
+
+    def test_a_waiver_does_not_cover_a_later_commit_with_the_same_finding(self) -> None:
+        closing = commit(self.repo, "b = 2")
+        self.write_waiver(closed_by=closing)
+        later = commit(self.repo, "c = 3")
+
+        result = run_gate(
+            self.repo, self.stub, STUB_MODE="medium", STUB_ONLY_SHA=later
+        )
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("blocked", result.stdout)
+
+    def test_an_uncommitted_waiver_does_not_waive(self) -> None:
+        finding = commit(self.repo, "b = 2")
+        self.write_waiver(commit_it=False)
+
+        result = run_gate(
+            self.repo, self.stub, STUB_MODE="medium", STUB_ONLY_SHA=finding
+        )
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertNotIn("waived", result.stdout)
 
     def test_a_waiver_for_another_path_or_wording_still_blocks(self) -> None:
-        commit(self.repo, "b = 2")
+        finding = commit(self.repo, "b = 2")
         for overrides in (
             {"path": "other.py"},
             {"text": "A completely different finding that never appeared."},
         ):
             with self.subTest(overrides=overrides):
-                self.write_waiver(**overrides)
-                result = run_gate(self.repo, self.stub, STUB_MODE="medium")
+                self.write_waiver(closed_by=finding, **overrides)
+                result = run_gate(
+                    self.repo, self.stub, STUB_MODE="medium", STUB_ONLY_SHA=finding
+                )
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertNotIn("waived", result.stdout)
 
     def test_an_expired_waiver_still_blocks(self) -> None:
-        commit(self.repo, "b = 2")
-        self.write_waiver(expires="2000-01-01")
+        finding = commit(self.repo, "b = 2")
+        self.write_waiver(closed_by=finding, expires="2000-01-01")
 
-        result = run_gate(self.repo, self.stub, STUB_MODE="medium")
+        result = run_gate(
+            self.repo, self.stub, STUB_MODE="medium", STUB_ONLY_SHA=finding
+        )
 
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertNotIn("waived", result.stdout)
@@ -491,6 +527,8 @@ class GateTest(unittest.TestCase):
         ):
             with self.subTest(body=body):
                 (scripts / "ocr_waivers.json").write_text(body, encoding="utf-8")
+                git("add", "scripts/ocr_waivers.json", cwd=self.repo)
+                git("commit", "-qm", "bad waivers", cwd=self.repo)
                 result = run_gate(self.repo, self.stub, STUB_MODE="medium")
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn(expected, result.stdout)
