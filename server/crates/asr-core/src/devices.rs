@@ -125,7 +125,10 @@ impl DeviceWeights {
         options: LoadOptions,
         force_cpu_env: Option<&str>,
     ) -> Result<Option<Self>> {
-        if options.force_cpu || force_cpu_env.is_some_and(|name| std::env::var_os(name).is_some()) {
+        // The per-crate `*_CPU` variable is a default for callers that name no device; an
+        // explicit index is a decision and outranks it, as `LoadOptions` documents.
+        let env_forces_cpu = options.gpu_device.is_none() && force_cpu_env.is_some_and(|name| std::env::var_os(name).is_some());
+        if options.force_cpu || env_forces_cpu {
             return Ok(None);
         }
         let device = match pick_gpu_device(options.gpu_device) {
