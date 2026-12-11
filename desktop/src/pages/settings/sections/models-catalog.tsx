@@ -97,6 +97,19 @@ export interface CatalogFilesState {
  * installed-model list the settings view already loads, so this only runs for
  * the roles whose files are auxiliary.
  */
+/**
+ * Fired in this window when a support model's file changes hands between roles — the default VAD
+ * is the diarization model's own file, so a download or a delete in one section changes what the
+ * others see installed. The name predates the VAD role and is kept so existing listeners and the
+ * window event tests keep working.
+ */
+export const SUPPORT_MODEL_CHANGED_EVENT = 'vibe:diarize-model-changed'
+
+/** Tell every section that mirrors a support model's files to revalidate. */
+export function announceSupportModelChanged() {
+	window.dispatchEvent(new Event(SUPPORT_MODEL_CHANGED_EVENT))
+}
+
 export function useCatalogFiles(models: CatalogModel[]): CatalogFilesState {
 	const [state, setState] = useState<Omit<CatalogFilesState, 'refresh'>>({
 		installed: new Map(),
@@ -129,12 +142,18 @@ export function useCatalogFiles(models: CatalogModel[]): CatalogFilesState {
 		void refresh()
 		const onFocus = () => void refresh()
 		window.addEventListener('focus', onFocus)
+		// A support role shares files with its peers — the default VAD is the diarization
+		// model's own file — so a delete or a download in one section has to re-check the
+		// others, or they keep showing a file that is gone (or missing one that landed).
+		const onChanged = () => void refresh()
+		window.addEventListener(SUPPORT_MODEL_CHANGED_EVENT, onChanged)
 		const unsubscribe = subscribeDownloads(() => {
 			// Only the last in-flight download finishing can mean a file has landed.
 			if (downloadSnapshot().count === 0) void refresh()
 		})
 		return () => {
 			window.removeEventListener('focus', onFocus)
+			window.removeEventListener(SUPPORT_MODEL_CHANGED_EVENT, onChanged)
 			unsubscribe()
 		}
 	}, [refresh, fileKey])

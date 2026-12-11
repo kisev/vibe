@@ -22,7 +22,7 @@ import { deleteModelFile, downloadModel, isModelFileUsable } from '~/lib/model'
 import { errorMessage } from '~/lib/errors'
 import type { NamedPath } from '~/lib/types'
 import { usePreferenceProvider } from '~/providers/preference'
-import { ModelsCatalogSection, useCatalogFiles } from './models-catalog'
+import { ModelsCatalogSection, announceSupportModelChanged, SUPPORT_MODEL_CHANGED_EVENT, useCatalogFiles } from './models-catalog'
 
 export interface DiarizationModel {
 	/** Absolute path of the file in the configured models folder, or null when the check failed. */
@@ -33,11 +33,9 @@ export interface DiarizationModel {
 	refresh: () => Promise<void>
 }
 
-/** Fired in this window after a diarization model lands, so every section that mirrors it revalidates. */
-const DIARIZE_MODEL_CHANGED_EVENT = 'vibe:diarize-model-changed'
-
+/** Kept for the callers that name the role; the event itself is the catalog's. */
 export function announceDiarizeModelChanged() {
-	window.dispatchEvent(new Event(DIARIZE_MODEL_CHANGED_EVENT))
+	announceSupportModelChanged()
 }
 
 /**
@@ -88,14 +86,14 @@ export function useDiarizationModel(): DiarizationModel {
 		void refresh()
 		// The file can be downloaded by another section, or copied in while the app was in the background.
 		const onChanged = () => void refresh()
-		window.addEventListener(DIARIZE_MODEL_CHANGED_EVENT, onChanged)
+		window.addEventListener(SUPPORT_MODEL_CHANGED_EVENT, onChanged)
 		window.addEventListener('focus', onChanged)
 		const unsubscribe = subscribeDownloads(() => {
 			// Only the last in-flight download finishing can mean the model has landed.
 			if (downloadSnapshot().count === 0) void refresh()
 		})
 		return () => {
-			window.removeEventListener(DIARIZE_MODEL_CHANGED_EVENT, onChanged)
+			window.removeEventListener(SUPPORT_MODEL_CHANGED_EVENT, onChanged)
 			window.removeEventListener('focus', onChanged)
 			unsubscribe()
 		}
