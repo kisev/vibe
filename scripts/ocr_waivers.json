@@ -341,5 +341,12 @@
     "closed_by": "145e105c",
     "reason": "the asset suite fails when any step variable, GITHUB_WORKSPACE included, reaches the binary",
     "added": "2026-12-11"
+  },
+  {
+    "path": "server/Cargo.toml",
+    "text": "Removing the pin leaves several references to it behind",
+    "closed_by": "b1ff658c",
+    "reason": "deferred, not closed: .github/workflows/transcribe-spike.yml is outside this chain and stays untouched, so its whisper transcription is exactly as this change left it; the workflow runs on main pushes and pull requests, not on this branch's push",
+    "added": "2026-12-11"
   }
 ]
