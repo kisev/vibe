@@ -159,7 +159,12 @@ LINUX = "x86_64-unknown-linux-gnu"
 MAC = "aarch64-apple-darwin"
 WINDOWS = "x86_64-pc-windows-msvc"
 
+# The suites drive bash scripts; resolve the interpreter instead of
+# assuming /bin/bash, which a native Windows shell has no reason to provide.
+BASH = shutil.which("bash")
 
+
+@unittest.skipUnless(BASH, "the contract suites drive bash scripts")
 class SetupSidecarsTest(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -227,7 +232,7 @@ class SetupSidecarsTest(unittest.TestCase):
         if env:
             environment.update(env)
         return subprocess.run(
-            ["/bin/bash", str(self.root / "scripts/setup_sidecars.sh"), *args],
+            [BASH, str(self.root / "scripts/setup_sidecars.sh"), *args],
             cwd=self.root,
             env=environment,
             capture_output=True,
@@ -578,7 +583,7 @@ class SetupSidecarsTest(unittest.TestCase):
         environment["PATH"] = f"{bare}{os.pathsep}{os.environ['PATH']}"
         environment["VIBE_LOCAL_SERVER"] = "1"
         result = subprocess.run(
-            ["/bin/bash", str(self.root / "scripts/setup_sidecars.sh"), MAC],
+            [BASH, str(self.root / "scripts/setup_sidecars.sh"), MAC],
             cwd=self.root,
             env=environment,
             capture_output=True,
@@ -629,7 +634,7 @@ class SetupSidecarsTest(unittest.TestCase):
         environment = dict(os.environ)
         environment["PATH"] = f"{self.path}{os.pathsep}{environment['PATH']}"
         result = subprocess.run(
-            ["/bin/bash", str(ci / "desktop-check.sh")],
+            [BASH, str(ci / "desktop-check.sh")],
             cwd=self.root,
             env=environment,
             capture_output=True,
@@ -644,7 +649,7 @@ class SetupSidecarsTest(unittest.TestCase):
 
         environment["STUB_CARGO_STATUS"] = "1"
         result = subprocess.run(
-            ["/bin/bash", str(ci / "desktop-check.sh")],
+            [BASH, str(ci / "desktop-check.sh")],
             cwd=self.root,
             env=environment,
             capture_output=True,
@@ -659,7 +664,7 @@ class SetupSidecarsTest(unittest.TestCase):
         ci.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / "scripts/ci/placeholder-sidecars.sh", ci / "placeholder-sidecars.sh")
         result = subprocess.run(
-            ["/bin/bash", str(ci / "placeholder-sidecars.sh")],
+            [BASH, str(ci / "placeholder-sidecars.sh")],
             cwd=self.root,
             env={**os.environ, "PATH": f"{self.path}{os.pathsep}{os.environ['PATH']}"},
             capture_output=True,

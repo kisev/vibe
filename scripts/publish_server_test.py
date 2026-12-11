@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -53,7 +54,12 @@ CELLS = {
     "x86_64-pc-windows-msvc": (".exe", "vibe-server-windows-amd64.exe", "vibe-server-windows-amd64-with-ffmpeg.zip"),
 }
 
+# The suites drive bash scripts; resolve the interpreter instead of
+# assuming /bin/bash, which a native Windows shell has no reason to provide.
+BASH = shutil.which("bash")
 
+
+@unittest.skipUnless(BASH, "the contract suites drive bash scripts")
 class PublishServerTest(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -103,7 +109,7 @@ class PublishServerTest(unittest.TestCase):
         if archive:
             environment["SERVER_ARCHIVE"] = "1"
         return subprocess.run(
-            ["/bin/bash", str(SCRIPT)],
+            [BASH, str(SCRIPT)],
             cwd=self.root,
             env=environment,
             capture_output=True,
@@ -178,7 +184,7 @@ class PublishServerTest(unittest.TestCase):
             }
         )
         result = subprocess.run(
-            ["/bin/bash", str(SCRIPT)],
+            [BASH, str(SCRIPT)],
             cwd=self.root,
             env=environment,
             capture_output=True,

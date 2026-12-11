@@ -37,7 +37,12 @@ def clean_environment() -> dict[str, str]:
         environment.pop(variable, None)
     return environment
 
+# The suites drive bash scripts; resolve the interpreter instead of
+# assuming /bin/bash, which a native Windows shell has no reason to provide.
+BASH = shutil.which("bash")
 
+
+@unittest.skipUnless(BASH, "the contract suites drive bash scripts")
 class ServerSourceTest(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -74,7 +79,7 @@ class ServerSourceTest(unittest.TestCase):
         if env:
             environment.update(env)
         completed = subprocess.run(
-            ["/bin/bash", str(SCRIPT), tag],
+            [BASH, str(SCRIPT), tag],
             cwd=cwd or self.repo,
             env=environment,
             capture_output=True,
@@ -137,7 +142,7 @@ class ServerSourceTest(unittest.TestCase):
                 )
                 shim.chmod(0o755)
                 result = subprocess.run(
-                    ["/bin/bash", str(SCRIPT), "v1.1.0"],
+                    [BASH, str(SCRIPT), "v1.1.0"],
                     cwd=self.repo,
                     env={**clean_environment(), "PATH": f"{fake_bin}:/usr/bin:/bin"},
                     capture_output=True,
@@ -163,7 +168,7 @@ class ServerSourceTest(unittest.TestCase):
         )
         shim.chmod(0o755)
         result = subprocess.run(
-            ["/bin/bash", str(SCRIPT), "v1.1.0"],
+            [BASH, str(SCRIPT), "v1.1.0"],
             cwd=self.repo,
             env={**clean_environment(), "PATH": f"{fake_bin}:/usr/bin:/bin"},
             capture_output=True,

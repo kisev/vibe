@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import re
 import subprocess
 import tempfile
@@ -91,7 +92,12 @@ STUBS = {
 COUNTER_RELEASE = r"D:\vibe-alt"
 UNC_CHECKOUT = r"\\wsl.localhost\Ubuntu\home\tester\vibe"
 
+# The suite drives bash scripts; resolve the interpreter instead of
+# assuming /bin/bash, which a native Windows shell has no reason to provide.
+BASH = shutil.which("bash")
 
+
+@unittest.skipUnless(BASH, "the suite drives bash scripts")
 class LocalWindowsBuildTest(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -121,7 +127,7 @@ class LocalWindowsBuildTest(unittest.TestCase):
         if env:
             environment.update(env)
         return subprocess.run(
-            ["/bin/bash", str(SCRIPT), *args],
+            [BASH, str(SCRIPT), *args],
             cwd=REPO,
             env=environment,
             capture_output=True,

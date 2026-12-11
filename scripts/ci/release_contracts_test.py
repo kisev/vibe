@@ -53,7 +53,12 @@ download)
 esac
 '''
 
+# The suites drive bash scripts; resolve the interpreter instead of
+# assuming /bin/bash, which a native Windows shell has no reason to provide.
+BASH = shutil.which("bash")
 
+
+@unittest.skipUnless(BASH, "the contract suites drive bash scripts")
 class ReleaseContractsTest(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -90,7 +95,7 @@ class ReleaseContractsTest(unittest.TestCase):
         env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["/bin/bash", str(self.root / "scripts/ci" / script)],
+            [BASH, str(self.root / "scripts/ci" / script)],
             cwd=self.root,
             env=env or self.env,
             capture_output=True,
@@ -102,7 +107,7 @@ class ReleaseContractsTest(unittest.TestCase):
         for triple, name in TRIPLES.items():
             with self.subTest(triple=triple):
                 result = subprocess.run(
-                    ["/bin/bash", str(self.root / "scripts/ci/server_asset_name.sh"), triple],
+                    [BASH, str(self.root / "scripts/ci/server_asset_name.sh"), triple],
                     cwd=self.root,
                     capture_output=True,
                     text=True,
