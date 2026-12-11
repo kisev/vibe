@@ -387,7 +387,7 @@ In a workspace that defines lints, every member SHALL declare a `[lints]` table.
 
 ### Requirement: Every commit gets one fixed review round, and a push is bounded
 
-The time budget of one review round SHALL be thirty minutes per commit, whatever the range holds, because a commit is what a review covers. A push that leaves more than twenty commits without a cached verdict SHALL be refused before OCR with actionable split guidance: cached commits cost nothing, so the bound is on the work the push buys. A review that does not complete within its budget SHALL refuse the push as a timeout.
+The time budget of one review round SHALL be thirty minutes per commit, whatever the range holds, because a commit is what a review covers. A push that leaves more than twenty commits without a cached verdict, counted across every range it carries, SHALL be refused before OCR with actionable split guidance: cached commits cost nothing, so the bound is on the work the push buys, and the remedy is to push a first stage explicitly and the rest afterwards. A review that does not complete within its budget SHALL refuse the push as a timeout.
 
 #### Scenario: A long unpushed range
 
@@ -406,5 +406,5 @@ The time budget of one review round SHALL be thirty minutes per commit, whatever
 
 #### Scenario: A push exceeds the stage cap
 
-- **WHEN** a push leaves more than twenty commits that have no cached verdict
-- **THEN** the push is refused before OCR and the output instructs the contributor to push the reviewed commits first, then the rest
+- **WHEN** a push leaves more than twenty commits that have no cached verdict, over all its ranges
+- **THEN** the push is refused before OCR and the output instructs the contributor to push a first stage of at most twenty commits explicitly and the rest afterwards

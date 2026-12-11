@@ -501,7 +501,7 @@ class GateEdgeTest(unittest.TestCase):
         result, output = self.run_main(self.repo)
 
         self.assertEqual(result, 1, output)
-        self.assertIn("still need a review", output)
+        self.assertIn("to review", output)
         self.assertIn("one push reviews at most", output)
         self.assertFalse(self.args.exists())
 
@@ -521,7 +521,7 @@ class GateEdgeTest(unittest.TestCase):
 
         result, output = self.run_main(self.repo, {"OCR_GATE_NO_CACHE": "0"})
 
-        self.assertNotIn("still need a review", output)
+        self.assertNotIn("one push reviews at most", output)
         self.assertEqual(len([call for call in self.calls() if "--output" in call]), 1)
 
     def test_amending_one_commit_re_reviews_only_it(self) -> None:

@@ -1114,6 +1114,7 @@ def _main() -> int:
     worst = 0
     reviewed_count = 0
     review_seconds = 0.0
+    uncovered_total = 0
     for target, commits, _minutes in planned:
         label = range_label(target.base, target.head)
         try:
@@ -1164,14 +1165,17 @@ def _main() -> int:
         )
         # Cached commits cost nothing, so the bound is on the work this push
         # buys, not on how long its history happens to be: twenty reviews at
-        # three at a time is already several hours of hook time.
-        if len(uncovered) > MAX_STAGE_COMMITS:
+        # three at a time is already several hours of hook time. The count is
+        # across every range, because one push reviews all of them.
+        uncovered_total += len(uncovered)
+        if uncovered_total > MAX_STAGE_COMMITS:
             worst = max(
                 worst,
                 refuse(
-                    f"{label}: {len(uncovered)} commit(s) still need a review; one push "
-                    f"reviews at most {MAX_STAGE_COMMITS}. Push the ones already "
-                    "reviewed first, then the rest"
+                    f"this push leaves {uncovered_total} commit(s) to review; one push "
+                    f"reviews at most {MAX_STAGE_COMMITS}. Push a first stage of at most "
+                    f"{MAX_STAGE_COMMITS} commits explicitly (git push origin "
+                    "<sha>:<branch>) and the rest in the next push"
                 ),
             )
             continue
