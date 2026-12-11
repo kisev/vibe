@@ -82,5 +82,54 @@
     "closed_by": "b68883a7",
     "reason": "dev-build.yml and release.yml export EXPECTED_VERSION for ci:check-server (part C)",
     "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/ffmpeg-deps.sh",
+    "text": "Nothing invokes this new script: there is no task in `taskfile.yml`",
+    "closed_by": "b68883a7",
+    "reason": "lint.yml runs task ci:ffmpeg-deps, which calls this script (part C)",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/ci/ffmpeg-deps.sh",
+    "text": "This new script has no caller: there is no `task` target",
+    "closed_by": "b68883a7",
+    "reason": "lint.yml runs task ci:ffmpeg-deps, which calls this script (part C)",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/setup_sidecars.sh",
+    "text": "Resolving the tag from `desktop/src-tauri/tauri.conf.json` replaces the `.server-version` read",
+    "closed_by": "b68883a7",
+    "reason": "version_line.rs was rewritten; nothing names the retired server line (part C)",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "scripts/setup_sidecars.sh",
+    "text": "This switches the server source from the documented `.server-version` pin (`server-v*`) to the app version tag",
+    "closed_by": "b68883a7",
+    "reason": "release.yml and dev-build.yml publish and verify the server assets in the app release; the 404 fallback is the release-run path (part C)",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "server/Cargo.toml",
+    "text": "The comment states that `scripts/cargo_lints_test.py` enforces the per-member lints declaration",
+    "closed_by": "b68883a7",
+    "reason": "task scripts:test runs cargo_lints_test.py (part C)",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "server/crates/ggml-rs-sys/Cargo.toml",
+    "text": "The workspace lint set is entirely `clippy` lints",
+    "closed_by": "b68883a7",
+    "reason": "server:lint names -p ggml-rs-sys, so its lints are enforced (part C)",
+    "added": "2026-12-11"
+  },
+  {
+    "path": "taskfile.yml",
+    "text": "These newly registered suites hardcode the absolute interpreter path",
+    "closed_by": "df4efe64",
+    "reason": "the suites resolve bash with shutil.which and skip with a reason when it is absent",
+    "added": "2026-12-11"
   }
 ]

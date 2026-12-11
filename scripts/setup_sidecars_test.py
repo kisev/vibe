@@ -115,6 +115,7 @@ esac
 SERVER_BUILD = r'''#!/bin/bash
 set -euo pipefail
 printf 'build %s\n' "$1" >>"${STUB_EVENTS:?}"
+[ "${STUB_BUILD_FAIL:-0}" = "0" ] || exit 1
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 exe=""
 case "$1" in
@@ -447,6 +448,24 @@ class SetupSidecarsTest(unittest.TestCase):
         self.assertEqual(self.event_lines(), ["version-read", "source v1.1.0 tree: tag v1.1.0 is not fetched", "build aarch64-apple-darwin", "ggml-libs aarch64-apple-darwin", "diarize aarch64-apple-darwin", "ffmpeg aarch64-apple-darwin"])
         self.assertEqual(self.content("vibe-server-aarch64-apple-darwin"), "tree-built\n")
         self.assertEqual(self.content("ffmpeg-aarch64-apple-darwin"), "ffmpeg sidecar\n")
+
+    def test_an_aborted_restage_leaves_no_marker_certifying_the_bytes(self) -> None:
+        first = self.run_setup(LINUX, env={"STUB_VERDICT": "tree: local changes"})
+        self.assertEqual(first.returncode, 0, first.stderr)
+        marker = self.binaries() / f".vibe-sidecars-{LINUX}.provenance"
+        self.assertTrue(marker.exists())
+
+        failed = self.run_setup(
+            LINUX,
+            env={
+                "STUB_VERDICT": "tree: local changes",
+                "STUB_TREE_REVISION": "tree-b",
+                "STUB_BUILD_FAIL": "1",
+            },
+        )
+
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertFalse(marker.exists())
 
     def test_an_unpublished_release_does_not_rebuild_the_tree_server_every_run(self) -> None:
         environment = {

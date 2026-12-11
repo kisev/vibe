@@ -214,6 +214,9 @@ if [ "$source" = "release" ]; then
         reason="$tag has no $asset"
         provenance="$(serialize_provenance "$source")"
     else
+        # The marker certifies the bytes on disk; drop it before they are
+        # replaced so an aborted stage cannot leave a certificate behind.
+        rm -f "$marker"
         if ! gh release download "$tag" --repo kisev/vibe --pattern "$asset" --dir "$work" --clobber 2>"$work/gh-download-error"; then
             echo "could not download $asset from $tag; check network access and GitHub authentication, then retry" >&2
             cat "$work/gh-download-error" >&2
@@ -240,6 +243,12 @@ if [ "$source" = "tree" ] && [ "$local_server" != "1" ] &&
     { $is_linux || valid_binary "$ffmpeg"; }; then
     echo "sidecars for $triple are already in place ($provenance)"
     exit 0
+fi
+
+# Past every no-op, this run stages: the marker must not outlive the bytes it
+# certified while they are being replaced.
+if [ "$local_server" != "1" ]; then
+    rm -f "$marker"
 fi
 
 if [ "$local_server" = "1" ]; then
