@@ -492,7 +492,7 @@ class GateEdgeTest(unittest.TestCase):
         ), self.assertRaisesRegex(ocr_gate.Refused, "unrelated root commits"):
             ocr_gate.root_fallback_ranges(self.repo, "f" * 40)
 
-    def test_range_over_the_stage_cap_refuses_before_preview(self) -> None:
+    def test_a_push_with_too_many_unreviewed_commits_is_refused_before_preview(self) -> None:
         base, _ = make_repo(self.repo, remote=True)
         head = base
         for index in range(ocr_gate.MAX_STAGE_COMMITS + 1):
@@ -501,9 +501,28 @@ class GateEdgeTest(unittest.TestCase):
         result, output = self.run_main(self.repo)
 
         self.assertEqual(result, 1, output)
+        self.assertIn("still need a review", output)
         self.assertIn("one push reviews at most", output)
-        self.assertIn("Split the push into stages", output)
         self.assertFalse(self.args.exists())
+
+    def test_cached_commits_do_not_count_against_the_stage_cap(self) -> None:
+        make_repo(self.repo, remote=True)
+        shas = [
+            commit(self.repo, f"file-{index}.py", f"value = {index}\n")
+            for index in range(ocr_gate.MAX_STAGE_COMMITS + 1)
+        ]
+        command = [sys.executable, str(self.stub)]
+        with mock.patch.dict(os.environ, {"STUB_MODE": "low", "OCR_GATE_NO_CACHE": "0"}):
+            for sha in shas[:-1]:
+                identifier = ocr_gate.commit_patch_id(self.repo, sha)
+                self.assertEqual(
+                    ocr_gate.review_commit(self.repo, command, sha, identifier), 0
+                )
+
+        result, output = self.run_main(self.repo, {"OCR_GATE_NO_CACHE": "0"})
+
+        self.assertNotIn("still need a review", output)
+        self.assertEqual(len([call for call in self.calls() if "--output" in call]), 1)
 
     def test_amending_one_commit_re_reviews_only_it(self) -> None:
         make_repo(self.repo, remote=True)

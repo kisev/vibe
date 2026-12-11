@@ -387,12 +387,12 @@ In a workspace that defines lints, every member SHALL declare a `[lints]` table.
 
 ### Requirement: Every commit gets one fixed review round, and a push is bounded
 
-The time budget of one review round SHALL be thirty minutes per commit, whatever the range holds, because a commit is what a review covers. A range holding more than twenty commits SHALL be refused before OCR with actionable split guidance. A review that does not complete within its budget SHALL refuse the push as a timeout.
+The time budget of one review round SHALL be thirty minutes per commit, whatever the range holds, because a commit is what a review covers. A push that leaves more than twenty commits without a cached verdict SHALL be refused before OCR with actionable split guidance: cached commits cost nothing, so the bound is on the work the push buys. A review that does not complete within its budget SHALL refuse the push as a timeout.
 
 #### Scenario: A long unpushed range
 
 - **WHEN** a range holds twenty commits
-- **THEN** each commit's review is budgeted thirty minutes, and the report names the worst-case allowance for the range
+- **THEN** each commit's review is budgeted thirty minutes, the report names the worst-case allowance for the range, and only the commits without a verdict count against the stage cap
 
 #### Scenario: A short range
 
@@ -404,7 +404,7 @@ The time budget of one review round SHALL be thirty minutes per commit, whatever
 - **WHEN** a commit's review does not complete within its budget
 - **THEN** the push is refused with `review NOT run` naming the timeout
 
-#### Scenario: A range exceeds the stage cap
+#### Scenario: A push exceeds the stage cap
 
-- **WHEN** a range holds more than twenty commits
-- **THEN** the push is refused before OCR and the output instructs the contributor to split the push into smaller stages
+- **WHEN** a push leaves more than twenty commits that have no cached verdict
+- **THEN** the push is refused before OCR and the output instructs the contributor to push the reviewed commits first, then the rest

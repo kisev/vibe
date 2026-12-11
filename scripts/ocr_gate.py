@@ -1009,22 +1009,6 @@ def _main() -> int:
         (target, commits, BASE_REVIEW_MINUTES)
         for target, commits in plan
     ]
-    # Every commit is reviewed on its own, so a push is bounded by how many
-    # commits it carries, not by a per-round budget that no round uses. The cap
-    # is the wall clock one hook may ask of a developer: with three reviews at a
-    # time, twenty commits are still several hours.
-    oversized = [
-        (target, commits)
-        for target, commits, _minutes in planned
-        if commits > MAX_STAGE_COMMITS
-    ]
-    if oversized:
-        target, commits = oversized[0]
-        return refuse(
-            f"{range_label(target.base, target.head)} has {commits} commits; one push "
-            f"reviews at most {MAX_STAGE_COMMITS}. Split the push into stages of at "
-            f"most {MAX_STAGE_COMMITS} commits"
-        )
 
     command = ocr_command()
     if command is None:
@@ -1114,6 +1098,19 @@ def _main() -> int:
             f"{len(cached_hits)} cached verdict(s), {len(uncovered)} to review, "
             f"{len(merges)} merge commit(s) skipped"
         )
+        # Cached commits cost nothing, so the bound is on the work this push
+        # buys, not on how long its history happens to be: twenty reviews at
+        # three at a time is already several hours of hook time.
+        if len(uncovered) > MAX_STAGE_COMMITS:
+            worst = max(
+                worst,
+                refuse(
+                    f"{label}: {len(uncovered)} commit(s) still need a review; one push "
+                    f"reviews at most {MAX_STAGE_COMMITS}. Push the ones already "
+                    "reviewed first, then the rest"
+                ),
+            )
+            continue
         # Suppression: a finding only blocks while no later commit in this
         # range changes the place it points at, measured on the old side of
         # the cumulative diff from the finding's commit to the range head —
