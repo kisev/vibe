@@ -106,7 +106,7 @@
   },
   {
     "path": "scripts/setup_sidecars.sh",
-    "text": "This switches the server source from the documented pin to the app version tag",
+    "text": "This switches the server source from the documented",
     "closed_by": "b68883a7",
     "reason": "release.yml and dev-build.yml publish and verify the server assets in the app release; the 404 fallback is the release-run path (part C)",
     "added": "2026-12-11"

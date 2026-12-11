@@ -295,9 +295,10 @@ fi
 # alongside its pinned GGML libraries; EXE is part of the staged helper name on
 # Windows.
 deferred_helper=false
-# A helper build is host-native: defer it when the target is foreign or the
-# host cannot even be determined (a rustc-less WSL checkout driving
-# scripts/local_windows_build.sh). Linux keeps building, as it always did.
+# A helper build is host-native: defer it when the target is foreign or the host
+# cannot be determined at all (a rustc-less WSL checkout driving
+# scripts/local_windows_build.sh), where nothing can be built. A probed Linux
+# host keeps building, as it always did.
 if ! valid_binary "$helper" && $helper_deferrable; then
     deferred_helper=true
     echo "deferring vibe-diarize-native-$triple$exe: helper builds are host-native; run setup in a $triple checkout (for example scripts/local_windows_build.sh)" >&2

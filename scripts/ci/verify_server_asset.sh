@@ -2,10 +2,10 @@
 # Download and verify the published raw server asset for one target.
 # The commit check is static and runs before the asset is executed: whatever
 # the binary says about itself is not evidence about itself. The binary is then
-# run from the download directory, not the checkout, and without the tokens this
-# step owns. That keeps a plain mistake from reaching a credential; it is not a
-# sandbox, which is why the static checks come first and the bytes are compared
-# with the sidecar this job built.
+# run from the download directory with nothing but PATH in its environment, so
+# neither this step's tokens nor the checkout the workflow token was persisted
+# in are reachable by a plain mistake. That is not a sandbox — hence the static
+# checks first and the byte comparison with the sidecar this job built.
 set -euo pipefail
 
 triple="${TRIPLE:?TRIPLE is required}"
@@ -49,7 +49,7 @@ if ! grep -aqF -- "$sha" "$binary"; then
     exit 1
 fi
 
-actual="$(cd "$tmp" && env -u GH_TOKEN -u GITHUB_TOKEN "$binary" --version)"
+actual="$(cd "$tmp" && env -i PATH="$PATH" "$binary" --version)"
 expected="vibe-server $expected_version"
 if [ "$actual" != "$expected" ]; then
     echo "published server version mismatch: expected '$expected', got '$actual'" >&2
