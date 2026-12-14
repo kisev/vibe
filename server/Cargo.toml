@@ -19,7 +19,7 @@ resolver = "2"
 [workspace.dependencies]
 # Exact pin: engine upgrades are deliberate events (parity re-run), never a
 # cargo update side effect. Members add only their platform feature set.
-transcribe-cpp = { version = "=0.4.1", default-features = false }
+transcribe-cpp = { version = "=0.6.0", default-features = false }
 
 [workspace.package]
 edition = "2021"
