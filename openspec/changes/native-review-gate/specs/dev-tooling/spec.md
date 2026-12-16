@@ -1,0 +1,100 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: The review gate runs before a push
+
+After `task verify`, the pre-push hook SHALL review the current branch's unpushed range with one native OCR range review (`ocr review --from <start> --to HEAD`), never one review per commit. The range start SHALL be the closest remote-tracking base unless the branch has a recorded reviewed tip that is an ancestor of `HEAD` and a descendant of that base, in which case the start SHALL be that tip. A completed verdict SHALL be recorded per branch in the shared git directory (`<git-common-dir>/ocr-gate/state.json`), so the same range is not reviewed twice, linked worktrees share the record, a new fix commit reviews only the range after the recorded tip, and rewritten history is reviewed from the remote base again. The recorded verdict SHALL NOT be invalidated by a provider or model change. Reviewed commits are immutable: findings are closed with new commits on top, never by amending or rebasing. There SHALL be no waiver file, no later-commit suppression, and no per-commit patch-id cache. A blocking finding refuses the push and is stored with the verdict; a repeated push of the same blocked head refuses from the record without a second review. With no unpushed commits the gate SHALL pass before OCR.
+
+#### Scenario: Two unpushed commits
+
+- **WHEN** `HEAD` holds two commits no remote ref contains
+- **THEN** OCR is invoked once with the remote base as `--from` and `HEAD` as `--to`, with no `--commit` argument
+
+#### Scenario: Retried push of a reviewed range
+
+- **WHEN** the same head with a recorded clean verdict is pushed again
+- **THEN** the gate reports the cached clean verdict and does not invoke OCR
+
+#### Scenario: Fix commit after a blocked verdict
+
+- **WHEN** a blocked verdict is followed by a new fix commit on top
+- **THEN** the next review runs only from the previous reviewed tip to the new head
+
+#### Scenario: Blocked head pushed again without a fix
+
+- **WHEN** a head with a recorded blocking verdict is pushed again
+- **THEN** the gate refuses from the record with the blocking findings printed and does not invoke OCR
+
+#### Scenario: Rewritten history
+
+- **WHEN** the recorded reviewed tip is not an ancestor of `HEAD`
+- **THEN** the gate reviews the full range from the remote base
+
+#### Scenario: Linked worktree
+
+- **WHEN** the gate runs from a linked worktree
+- **THEN** the verdict is recorded in the shared git directory, not under the worktree's private directory
+
+#### Scenario: Nothing to review
+
+- **WHEN** every local commit is already on a remote branch
+- **THEN** the gate passes with `nothing to review` before requiring OCR
+
+#### Scenario: Only low findings
+
+- **WHEN** the review reports only `low` findings
+- **THEN** each is printed, the push proceeds, and the verdict line says how many were low
+
+#### Scenario: A blocking finding
+
+- **WHEN** the review reports a `medium`, `high` or `critical` finding
+- **THEN** the push is refused, the finding's path, line, severity and message are printed, and no new fix can be waived by a waiver file
+
+### Requirement: A review that did not run blocks the push
+
+Any failure to complete the review SHALL refuse the push — OCR missing, provider unreachable, timeout, non-zero exit, failed status, no comment list, every tool call failed, or a partial review — and the output SHALL say the review did not run and why, never a clean verdict. The gate SHALL NOT retry automatically and SHALL NOT record a verdict for an incomplete review. No environment variable or hook option SHALL skip the review.
+
+#### Scenario: The provider is unreachable
+
+- **WHEN** the review cannot run because the provider fails or times out
+- **THEN** the push is refused and the output carries `review NOT run` with the reason
+
+#### Scenario: OCR is not installed
+
+- **WHEN** the `ocr` command is missing
+- **THEN** the push is refused with a message naming `mise install`
+
+#### Scenario: A non-zero exit
+
+- **WHEN** `ocr review` exits non-zero
+- **THEN** the push is refused with the exit status and the provider's last line, and no verdict is recorded
+
+#### Scenario: A partly failed review
+
+- **WHEN** some of the review's subtasks fail
+- **THEN** the push is refused with the failure counts and no verdict is recorded; the review is not retried automatically
+
+#### Scenario: No bypass
+
+- **WHEN** `OCR_SKIP` is set in the environment
+- **THEN** it has no effect and the review runs
+
+## ADDED Requirements
+
+### Requirement: Reviewed ranges have bounded default budgets
+
+The gate SHALL review with OCR effort `medium` and a 25-minute per-round timeout by default, deriving the outer deadline from `timeout * effort rounds + 1` minutes. `OCR_GATE_EFFORT` and `OCR_GATE_TIMEOUT` SHALL override those values, and `OCR_GATE_MAX_TOKENS_BUDGET` SHALL pass a token budget when set.
+
+#### Scenario: Default run
+
+- **WHEN** no gate environment variable is set
+- **THEN** OCR is invoked with `--effort medium` and `--timeout 25`
+
+## REMOVED Requirements
+
+### Requirement: Every commit gets one fixed review round
+
+**Reason**: Commits are reviewed as one unpushed range, so a per-commit round and per-commit timeout no longer exist.
+
+**Migration**: Use the single range review budget in the modified push-gate requirement; a timeout refuses the push and leaves the verdict unrecorded.

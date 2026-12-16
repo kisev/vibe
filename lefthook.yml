@@ -108,10 +108,10 @@ pre-push:
     verify:
       priority: 1
       run: task verify
-    # Reviews everything that was not pushed with OCR: every commit on every
-    # local branch and tag that no remote ref contains. A medium/high finding
-    # refuses the push, and so does a review that did not complete: there is
-    # no skip, and the gate never fails open.
+    # Reviews the current branch's unpushed range with OCR as one native
+    # --from/--to range. A medium/high finding refuses the push, and so does
+    # a review that did not complete: there is no skip, and the gate never
+    # fails open.
     review:
       priority: 2
       run: task review:push

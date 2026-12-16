@@ -289,7 +289,7 @@ tasks:
       - mise exec -- bash scripts/ci/clippy.sh --manifest-path Cargo.toml --all-targets -- -D warnings
 
   review:push:
-    desc: Review everything that was not pushed, on every branch and tag, with OCR - a medium/high finding or an incomplete review refuses the push
+    desc: Review the current branch's unpushed range once with OCR - a medium/high finding or an incomplete review refuses the push
     cmds:
       - uv run scripts/ocr_gate.py
 

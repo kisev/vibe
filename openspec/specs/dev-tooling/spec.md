@@ -209,136 +209,56 @@ Every CI step that corresponds to a task target SHALL call that target, and `tas
 
 ### Requirement: The review gate runs before a push
 
-After `task verify`, the pre-push hook SHALL review every commit on local branches, tags or `HEAD` not present on remote-tracking refs, one range per ref against the closest remote, and each commit of a range individually. A complete verdict SHALL be cached by the patch-id of the commit's own diff plus the review settings, so a rebase, amend or fix of one commit never re-reviews its neighbours; a covered commit is never reviewed twice, and a cached blocking finding refuses the push exactly like a fresh one. A review that does not complete SHALL refuse without caching. A merge commit has no diff of its own and SHALL be skipped with a report line. With no unpushed commits the gate SHALL pass before OCR; without a merge-base it SHALL review local roots and descendants or refuse. A blocking finding SHALL NOT refuse the push when a later commit of the same range changes the place it points at — the same file with overlapping line ranges; a finding whose place cannot be established SHALL stay blocking.
+After `task verify`, the pre-push hook SHALL review the current branch's unpushed range with one native OCR range review (`ocr review --from <start> --to HEAD`), never one review per commit. The range start SHALL be the closest remote-tracking base unless the branch has a recorded reviewed tip that is an ancestor of `HEAD` and a descendant of that base, in which case the start SHALL be that tip. A completed verdict SHALL be recorded per branch in the shared git directory (`<git-common-dir>/ocr-gate/state.json`), so the same range is not reviewed twice, linked worktrees share the record, a new fix commit reviews only the range after the recorded tip, and rewritten history is reviewed from the remote base again. The recorded verdict SHALL NOT be invalidated by a provider or model change. Reviewed commits are immutable: findings are closed with new commits on top, never by amending or rebasing. There SHALL be no waiver file, no later-commit suppression, and no per-commit patch-id cache. A blocking finding refuses the push and is stored with the verdict; a repeated push of the same blocked head refuses from the record without a second review. With no unpushed commits the gate SHALL pass before OCR.
 
-#### Scenario: A medium finding
+#### Scenario: Two unpushed commits
 
-- **WHEN** the review reports a `medium` finding in any unpushed range
-- **THEN** the push is refused, and the finding's path, line, severity and message are printed
+- **WHEN** `HEAD` holds two commits no remote ref contains
+- **THEN** OCR is invoked once with the remote base as `--from` and `HEAD` as `--to`, with no `--commit` argument
+
+#### Scenario: Retried push of a reviewed range
+
+- **WHEN** the same head with a recorded clean verdict is pushed again
+- **THEN** the gate reports the cached clean verdict and does not invoke OCR
+
+#### Scenario: Fix commit after a blocked verdict
+
+- **WHEN** a blocked verdict is followed by a new fix commit on top
+- **THEN** the next review runs only from the previous reviewed tip to the new head
+
+#### Scenario: Blocked head pushed again without a fix
+
+- **WHEN** a head with a recorded blocking verdict is pushed again
+- **THEN** the gate refuses from the record with the blocking findings printed and does not invoke OCR
+
+#### Scenario: Rewritten history
+
+- **WHEN** the recorded reviewed tip is not an ancestor of `HEAD`
+- **THEN** the gate reviews the full range from the remote base
+
+#### Scenario: Linked worktree
+
+- **WHEN** the gate runs from a linked worktree
+- **THEN** the verdict is recorded in the shared git directory, not under the worktree's private directory
+
+#### Scenario: Nothing to review
+
+- **WHEN** every local commit is already on a remote branch
+- **THEN** the gate passes with `nothing to review` before requiring OCR
 
 #### Scenario: Only low findings
 
 - **WHEN** the review reports only `low` findings
 - **THEN** each is printed, the push proceeds, and the verdict line says how many were low
 
-#### Scenario: Everything that was not pushed
+#### Scenario: A blocking finding
 
-- **WHEN** `HEAD` holds three commits no remote ref contains
-- **THEN** each of those three commits is reviewed on its own, and nothing from a commit already on a remote branch
-
-#### Scenario: Another branch holds unpushed commits
-
-- **WHEN** a local branch other than the current one holds commits no remote ref contains
-- **THEN** those commits are reviewed too, as their own range, and a finding in them refuses the push
-
-#### Scenario: Two branches share their commits
-
-- **WHEN** two local branches share unpushed commits and one adds its own
-- **THEN** the shared commits are reviewed once, and the second branch's range covers only its own commits
-
-#### Scenario: Review ranges are announced
-
-- **WHEN** a push contains one or more review ranges
-- **THEN** the gate prints the planned range count and each range with its commit count before starting OCR
-
-#### Scenario: The per-range coverage report
-
-- **WHEN** a range is walked
-- **THEN** the gate prints how many of its commits came from the cache, how many are reviewed fresh, how many merge commits were skipped, and after the reviews the total minutes spent
-
-#### Scenario: Nothing new to review
-
-- **WHEN** every local commit is already on a remote branch, or a range holds no file OCR reviews
-- **THEN** the push proceeds before requiring OCR and the output says there was nothing to review, which is not a skip
-
-#### Scenario: No remote-tracking refs are available
-
-- **WHEN** a local root commit has no remote-tracking ref to compare against
-- **THEN** the gate reviews that root commit and its descendants; if it cannot construct that review, it refuses with an actionable reason
-
-#### Scenario: A local ref has no merge-base with a remote
-
-- **WHEN** an unpushed local ref has unrelated history from every remote-tracking ref
-- **THEN** the gate reviews the local root commit(s) and descendant range, or refuses if that coverage cannot be formed
-
-#### Scenario: A retried push
-
-- **WHEN** a push is retried on commits whose verdicts are cached
-- **THEN** the cached verdicts are used and no second review runs
-
-#### Scenario: A fix re-reviews only its own commit
-
-- **WHEN** one commit of a reviewed range is amended or replaced while its neighbours keep their diffs
-- **THEN** only that commit is reviewed again; the neighbours are answered from the cache
-
-#### Scenario: A rebase keeps every verdict
-
-- **WHEN** reviewed commits are replayed onto a new base without their diffs changing
-- **THEN** all their verdicts come from the cache and no review runs
-
-#### Scenario: A cached blocking verdict
-
-- **WHEN** a cached verdict holds a blocking finding
-- **THEN** the push is refused with that finding printed, without running a new review
-
-#### Scenario: A merge commit in the range
-
-- **WHEN** the range contains a merge commit
-- **THEN** the merge itself is not reviewed, and the report says how many merge commits were skipped
-
-#### Scenario: A later commit fixes the same place
-
-- **WHEN** a blocking finding points at lines a later commit of the same range changes
-- **THEN** the finding is printed as suppressed by that commit and does not refuse the push
-
-#### Scenario: A later commit touches a different file
-
-- **WHEN** a blocking finding's file is untouched by every later commit of the range
-- **THEN** the finding still refuses the push
-
-#### Scenario: A later commit touches the same file elsewhere
-
-- **WHEN** a later commit changes the same file but not the finding's lines
-- **THEN** the finding still refuses the push
-
-#### Scenario: A waiver names a finding a later commit closed elsewhere
-
-- **WHEN** a blocking finding matches a committed waiver's path and normalised text prefix
-- **THEN** the finding is printed with the commit that closed it, counts as waived in the report, and does not refuse the push
-
-#### Scenario: A waiver that does not describe the finding
-
-- **WHEN** a blocking finding differs from every waiver in path or in text
-- **THEN** the finding still refuses the push
-
-#### Scenario: An expired waiver
-
-- **WHEN** a waiver's `expires` date has passed
-- **THEN** the waiver is ignored and the finding refuses the push again
-
-#### Scenario: A waiver file that cannot be used
-
-- **WHEN** `scripts/ocr_waivers.json` is not valid JSON or a record lacks a field
-- **THEN** the push is refused rather than waiving anything
-
-#### Scenario: Several commits need a review
-
-- **WHEN** more than one commit of the push has no cached verdict
-- **THEN** six reviews run at once, each in its own temporary directory and OCR session, the report names how many run in parallel and how many came from cache, and a commit that must be reviewed again holds no other review back
-
-#### Scenario: A finding with no established place
-
-- **WHEN** a blocking finding carries no usable line range
-- **THEN** it is never suppressed and still refuses the push
-
-#### Scenario: The fixing commit's own finding
-
-- **WHEN** the later commit that changes the place is itself reported a blocking finding
-- **THEN** that finding refuses the push: suppression covers earlier work, not the new commit's own verdict
+- **WHEN** the review reports a `medium`, `high` or `critical` finding
+- **THEN** the push is refused, the finding's path, line, severity and message are printed, and no new fix can be waived by a waiver file
 
 ### Requirement: A review that did not run blocks the push
 
-Any failure to complete the review SHALL refuse the push — OCR missing, provider unreachable, timeout, non-zero exit, failed status, no comment list, every tool call failed, a partly failed run — and the output SHALL say the review did not run and why, never a clean verdict. A partly failed run SHALL be reviewed again before the push is refused; only a run that completes counts. No environment variable or hook option SHALL skip the review.
+Any failure to complete the review SHALL refuse the push — OCR missing, provider unreachable, timeout, non-zero exit, failed status, no comment list, every tool call failed, or a partial review — and the output SHALL say the review did not run and why, never a clean verdict. The gate SHALL NOT retry automatically and SHALL NOT record a verdict for an incomplete review. No environment variable or hook option SHALL skip the review.
 
 #### Scenario: The provider is unreachable
 
@@ -351,20 +271,29 @@ Any failure to complete the review SHALL refuse the push — OCR missing, provid
 - **WHEN** the `ocr` command is missing
 - **THEN** the push is refused with a message naming `mise install`
 
-#### Scenario: A non-zero exit with a written result
+#### Scenario: A non-zero exit
 
-- **WHEN** `ocr review` exits non-zero yet wrote a parsable result
-- **THEN** the push is refused with the exit status and the provider's last line, and nothing is cached
+- **WHEN** `ocr review` exits non-zero
+- **THEN** the push is refused with the exit status and the provider's last line, and no verdict is recorded
 
 #### Scenario: A partly failed review
 
 - **WHEN** some of the review's subtasks fail
-- **THEN** the range is reviewed again, up to twice, and the push is still refused when a run does not complete, with the findings obtained printed
+- **THEN** the push is refused with the failure counts and no verdict is recorded; the review is not retried automatically
 
 #### Scenario: No bypass
 
 - **WHEN** `OCR_SKIP` is set in the environment
 - **THEN** it has no effect and the review runs
+
+### Requirement: Reviewed ranges have bounded default budgets
+
+The gate SHALL review with OCR effort `medium` and a 25-minute per-round timeout by default, deriving the outer deadline from `timeout * effort rounds + 1` minutes. `OCR_GATE_EFFORT` and `OCR_GATE_TIMEOUT` SHALL override those values, and `OCR_GATE_MAX_TOKENS_BUDGET` SHALL pass a token budget when set.
+
+#### Scenario: Default run
+
+- **WHEN** no gate environment variable is set
+- **THEN** OCR is invoked with `--effort medium` and `--timeout 25`
 
 ### Requirement: Every member declares its lints table
 
@@ -384,27 +313,3 @@ In a workspace that defines lints, every member SHALL declare a `[lints]` table.
 
 - **WHEN** an upstream-owned crate is intentionally excluded from the fork's strict clippy target
 - **THEN** its manifest has an empty `[lints]` table, the opt-out is listed in the lint test, and upstream-sync guidance says to preserve that fork delta
-
-### Requirement: Every commit gets one fixed review round
-
-The time budget of one review round SHALL be thirty minutes per commit, whatever the range holds, because a commit is what a review covers. A review that does not complete within its budget SHALL refuse the push as a timeout. The gate SHALL review every commit that lacks a verdict, however long the unpushed history is: a size refusal cannot be satisfied by pushing part of a ref, which the gate reviews as a whole.
-
-#### Scenario: A long unpushed range
-
-- **WHEN** a range holds twenty commits
-- **THEN** each commit's review is budgeted thirty minutes and the report names the worst-case allowance for the range
-
-#### Scenario: A short range
-
-- **WHEN** a range holds up to five commits
-- **THEN** each commit's review is budgeted thirty minutes
-
-#### Scenario: A review that outgrows its budget
-
-- **WHEN** a commit's review does not complete within its budget
-- **THEN** the push is refused with `review NOT run` naming the timeout
-
-#### Scenario: A long unpushed history
-
-- **WHEN** a push leaves more than twenty commits without a cached verdict
-- **THEN** every one of them is reviewed, six at a time, because pushing part of a ref would not reduce what the gate reviews
