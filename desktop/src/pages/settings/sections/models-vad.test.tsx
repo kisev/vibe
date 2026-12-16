@@ -153,8 +153,10 @@ describe('voice activity section', () => {
 
 		await screen.findByText(nemotron)
 		// Silero is active and Nemotron is the diarization file: no row here offers a delete.
-		// A disabled action shows its reason ("Active") instead of the delete label.
+		// The protected row names its own reason instead of claiming to be active.
 		expect(screen.queryAllByRole('button', { name: m.catalogDeleteModel() })).toHaveLength(0)
+		const protectedRow = screen.getByRole('button', { name: m.catalogInUseByRole() }) as HTMLButtonElement
+		expect(protectedRow.disabled).toBe(true)
 	})
 
 	it('reveals an installed model in the models folder', async () => {

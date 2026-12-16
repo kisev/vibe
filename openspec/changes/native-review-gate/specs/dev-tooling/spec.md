@@ -4,7 +4,7 @@
 
 ### Requirement: The review gate runs before a push
 
-After `task verify`, the pre-push hook SHALL review the current branch's unpushed range with one native OCR range review (`ocr review --from <start> --to HEAD`), never one review per commit. The range start SHALL be the closest remote-tracking base unless the branch has a recorded reviewed tip that is an ancestor of `HEAD` and a descendant of that base, in which case the start SHALL be that tip. A completed verdict SHALL be recorded per branch in the shared git directory (`<git-common-dir>/ocr-gate/state.json`), so the same range is not reviewed twice, linked worktrees share the record, a new fix commit reviews only the range after the recorded tip, and rewritten history is reviewed from the remote base again. The recorded verdict SHALL NOT be invalidated by a provider or model change. Reviewed commits are immutable: findings are closed with new commits on top, never by amending or rebasing. There SHALL be no waiver file, no later-commit suppression, and no per-commit patch-id cache. A blocking finding refuses the push and is stored with the verdict; a repeated push of the same blocked head refuses from the record without a second review. With no unpushed commits the gate SHALL pass before OCR.
+After `task verify`, the pre-push hook SHALL review the current branch's unpushed range with one native OCR range review (`ocr review --from <start> --to HEAD`), never one review per commit. The range start SHALL be the closest remote-tracking base unless the branch has a recorded reviewed tip that is an ancestor of `HEAD` and a descendant of that base, in which case the start SHALL be that tip. A completed verdict SHALL be recorded per branch in the shared git directory (`<git-common-dir>/ocr-gate/state.json`), so the same range is not reviewed twice, linked worktrees share the record, a new commit after a clean verdict reviews only the range after the recorded tip, and rewritten history is reviewed from the remote base again. A blocked range SHALL remain the review subject until a clean verdict covers it: new fix commits are reviewed together with the blocked range. The recorded verdict SHALL NOT be invalidated by a provider or model change. Reviewed commits are immutable: findings are closed with new commits on top, never by amending or rebasing. There SHALL be no waiver file, no later-commit suppression, and no per-commit patch-id cache. A blocking finding refuses the push and is stored with the verdict; a repeated push of the same blocked head refuses from the record without a second review. With no unpushed commits the gate SHALL pass before OCR.
 
 #### Scenario: Two unpushed commits
 
@@ -19,7 +19,7 @@ After `task verify`, the pre-push hook SHALL review the current branch's unpushe
 #### Scenario: Fix commit after a blocked verdict
 
 - **WHEN** a blocked verdict is followed by a new fix commit on top
-- **THEN** the next review runs only from the previous reviewed tip to the new head
+- **THEN** the next review runs from the blocked range's recorded start to the new head, so the blocking finding cannot disappear unseen
 
 #### Scenario: Blocked head pushed again without a fix
 

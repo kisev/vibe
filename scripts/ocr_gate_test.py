@@ -152,15 +152,16 @@ class GateTest(unittest.TestCase):
         self.assertEqual(state["branches"]["main"]["verdict"], "clean")
 
     def test_cached_clean_verdict_skips_second_review(self) -> None:
-        self.commit("a.txt", "two\n")
+        head = self.commit("a.txt", "two\n")
         self.assertEqual(self.run_gate("clean").returncode, 0)
         result = self.run_gate("medium")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("cached clean", result.stdout)
+        self.assertIn(f"{self.base_sha[:8]}..{head[:8]}", result.stdout)
         self.assertEqual(len(self.calls()), 1)
 
     def test_medium_finding_refuses_and_is_cached_for_same_head(self) -> None:
-        self.commit("a.txt", "two\n")
+        head = self.commit("a.txt", "two\n")
         result = self.run_gate("medium")
         self.assertEqual(result.returncode, 1)
         self.assertIn("a.txt:1 [medium] fix the thing", result.stdout)
@@ -169,19 +170,31 @@ class GateTest(unittest.TestCase):
         again = self.run_gate("clean")
         self.assertEqual(again.returncode, 1)
         self.assertIn("cached verdict", again.stdout)
+        self.assertIn(f"{self.base_sha[:8]}..{head[:8]}", again.stdout)
         self.assertEqual(len(self.calls()), calls)
 
-    def test_new_fix_commit_reviews_only_the_range_after_the_reviewed_tip(self) -> None:
-        first = self.commit("a.txt", "two\n")
+    def test_blocked_range_stays_the_review_subject_until_clean(self) -> None:
+        self.commit("a.txt", "two\n")
         self.assertEqual(self.run_gate("medium").returncode, 1)
         second = self.commit("a.txt", "three\n", "Fix")
         result = self.run_gate("clean")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        calls = self.calls()
-        args = calls[-1]
+        args = self.calls()[-1]
+        # A blocked verdict does not advance the reviewed tip: an unrelated new
+        # commit must not make the old blocking finding disappear unseen.
+        self.assertEqual(args[args.index("--from") + 1], self.base_sha)
+        self.assertEqual(args[args.index("--to") + 1], second)
+        self.assertIn("cached clean verdict", self.run_gate("medium").stdout)
+
+    def test_clean_verdict_advances_the_tip_so_a_new_commit_reviews_only_its_delta(self) -> None:
+        first = self.commit("a.txt", "two\n")
+        self.assertEqual(self.run_gate("clean").returncode, 0)
+        second = self.commit("b.txt", "three\n", "Next")
+        result = self.run_gate("clean")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        args = self.calls()[-1]
         self.assertEqual(args[args.index("--from") + 1], first)
         self.assertEqual(args[args.index("--to") + 1], second)
-        self.assertNotEqual(args[args.index("--from") + 1], self.base_sha)
 
     def test_low_findings_print_and_pass(self) -> None:
         self.commit("a.txt", "two\n")

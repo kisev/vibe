@@ -123,6 +123,11 @@ def current_branch(root: Path) -> str:
 
 
 def has_unpushed_commits(root: Path) -> bool:
+    head = run_git(root, "rev-parse", "--verify", "-q", "HEAD")
+    if head.returncode != 0:
+        if head.returncode == 1 and not head.stderr.strip():
+            return False
+        raise Refused(f"git could not resolve HEAD: {head.stderr.strip()}")
     result = run_git(root, "rev-list", "--max-count=1", "HEAD", "--not", "--remotes")
     if result.returncode != 0:
         raise Refused(f"git could not list unpushed commits: {result.stderr.strip()}")
@@ -130,10 +135,18 @@ def has_unpushed_commits(root: Path) -> bool:
 
 
 def closest_remote_base(root: Path, head: str) -> str | None:
-    refs = run_git(root, "for-each-ref", "--format=%(refname)", "refs/remotes/")
+    refs = run_git(
+        root,
+        "for-each-ref",
+        "--count=64",
+        "--sort=-committerdate",
+        "--format=%(refname)",
+        "refs/remotes/",
+    )
     if refs.returncode != 0:
         raise Refused(f"git could not list remote refs: {refs.stderr.strip()}")
     candidates: list[tuple[int, str]] = []
+    seen_bases: set[str] = set()
     for ref in refs.stdout.split():
         if ref.endswith("/HEAD"):
             continue
@@ -141,6 +154,9 @@ def closest_remote_base(root: Path, head: str) -> str | None:
         if merged.returncode != 0 or not merged.stdout.strip():
             continue
         base = merged.stdout.strip()
+        if base in seen_bases:
+            continue
+        seen_bases.add(base)
         counted = run_git(root, "rev-list", "--count", f"{base}..{head}")
         if counted.returncode != 0:
             raise Refused(f"git could not count {base[:8]}..{head[:8]}: {counted.stderr.strip()}")
@@ -163,6 +179,13 @@ def review_start(root: Path, base: str, head: str, record: dict | None) -> tuple
     if not is_ancestor(root, tip, head):
         # A rebase or other rewrite moved the history; the recorded tip cannot
         # cover this tree, so the whole unpushed range is reviewed again.
+        return base, False
+    if record.get("verdict") == "blocked":
+        if tip == head:
+            return tip, True
+        registered = record.get("range_start")
+        if isinstance(registered, str) and is_ancestor(root, base, registered):
+            return registered, False
         return base, False
     if is_ancestor(root, base, tip):
         return tip, tip == head
@@ -267,7 +290,6 @@ def record_verdict(
     start: str,
     head: str,
     payload: dict,
-    comments: list[dict],
     blocking: list[dict],
     low: list[dict],
 ) -> None:
@@ -286,17 +308,20 @@ def record_verdict(
     write_state(root, state)
 
 
-def cached_verdict(record: dict, start: str, head: str) -> int:
+def cached_verdict(record: dict) -> int:
     blocking = [item for item in record.get("blocking", []) if isinstance(item, dict)]
     low_count = record.get("low") if isinstance(record.get("low"), int) else 0
     session_id = record.get("session_id")
+    start = str(record.get("range_start") or record.get("reviewed_tip") or "?")
+    head = str(record.get("reviewed_tip") or start)
+    label = f"{start[:8]}..{head[:8]}"
     if record.get("verdict") == "blocked" and blocking:
-        print(f"ocr push gate: cached verdict for {start[:8]}..{head[:8]}")
+        print(f"ocr push gate: cached verdict for {label}")
         return report_blocking(blocking, low_count, session_id, start, head)
     if record.get("verdict") == "clean":
-        print(f"ocr push gate: cached clean verdict for {start[:8]}..{head[:8]} ({low_count} low).")
+        print(f"ocr push gate: cached clean verdict for {label} ({low_count} low).")
         return 0
-    return refusal(f"recorded verdict for {start[:8]}..{head[:8]} is incomplete")
+    return refusal(f"recorded verdict for {label} is incomplete")
 
 
 def run_review(root: Path, command: list[str], base: str, start: str, head: str, branch: str) -> int:
@@ -389,12 +414,15 @@ def run_review(root: Path, command: list[str], base: str, start: str, head: str,
 
         blocking = [comment for comment in comments if severity(comment) in BLOCKING_SEVERITIES]
         low = [comment for comment in comments if severity(comment) not in BLOCKING_SEVERITIES]
-        record_verdict(root, branch, base, start, head, payload, comments, blocking, low)
         code = (
             report_blocking(blocking, len(low), session_id, start, head)
             if blocking
             else report_clean(low, session_id, start, head)
         )
+        try:
+            record_verdict(root, branch, base, start, head, payload, blocking, low)
+        except Refused as error:
+            print(f"ocr push gate: warning — the verdict was not recorded: {error}")
         print(f"ocr push gate: review took {elapsed / 60:.1f} min")
         return code
 
@@ -410,17 +438,17 @@ def _main() -> int:
     head = git_out(root, "rev-parse", "HEAD")
     base = closest_remote_base(root, head)
     if base is None:
-        return refusal("no remote-tracking branch shares history with HEAD")
+        return refusal(
+            "no remote-tracking branch shares history with HEAD; fetch the remote "
+            "(git fetch origin) or push an existing base branch first"
+        )
     branch = current_branch(root)
     state = read_state(root)
     record = state["branches"].get(branch)
     if isinstance(record, dict):
         start, cached = review_start(root, base, head, record)
         if cached:
-            if is_ancestor(root, base, head) and record.get("reviewed_tip") == head:
-                return cached_verdict(record, start, head)
-        if start == head:
-            return cached_verdict(record, start, head)
+            return cached_verdict(record)
     else:
         start = base
     command = ocr_command()

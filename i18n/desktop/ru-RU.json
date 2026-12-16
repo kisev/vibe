@@ -31,6 +31,7 @@
   "catalogDeleted": "Удалено",
   "catalogDiarizeNote": "Отмечает, кто и когда говорил, на встречах и в интервью.",
   "catalogInstalled": "Установлена",
+  "catalogInUseByRole": "Используется другой ролью",
   "catalogNoMatches": "Ни одна модель не подходит под фильтры",
   "catalogNotInstalled": "Не загружена",
   "catalogOpenOnHuggingFace": "Открыть на Hugging Face",

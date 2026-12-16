@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => {
 		preference: {
 			diarizeEnabled: true,
 			diarizationModelId: 'nemotron-3-diarization',
+			vadModelId: 'nemotron-3-vad',
 			embeddingModelId: 'nvidia-titanet-large',
 			setDiarizationModelId,
 			setEmbeddingModelId,
@@ -128,6 +129,20 @@ describe('diarization section', () => {
 			},
 			{ displayName: nemotronFile },
 		)
+	})
+
+	it('cannot delete the shared file the VAD role still resolves to', async () => {
+		// Diarization uses Sortformer, VAD uses Nemotron: the inactive Nemotron row
+		// must not take the active VAD's file with it.
+		mocks.preference.diarizationModelId = 'diar_streaming_sortformer_4spk-v2.1'
+		mocks.preference.vadModelId = 'nemotron-3-vad'
+		mocks.isUsable.mockImplementation(async (path: string) => path.endsWith(sortformerFile) || path.endsWith(nemotronFile))
+		renderSection()
+
+		await screen.findByText(nemotron)
+		expect(screen.queryAllByRole('button', { name: m.catalogDeleteModel() })).toHaveLength(0)
+		const protectedRow = screen.getByRole('button', { name: m.catalogInUseByRole() }) as HTMLButtonElement
+		expect(protectedRow.disabled).toBe(true)
 	})
 
 	it('reveals an installed model in the models folder', async () => {

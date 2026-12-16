@@ -16,6 +16,7 @@ import {
 	type CatalogFileEntry,
 	type CatalogModel,
 	type SelectedCatalogFile,
+	vadFileFor,
 } from '~/lib/catalog'
 import { downloadSnapshot, subscribeDownloads } from '~/lib/downloads'
 import { deleteModelFile, downloadModel, isModelFileUsable } from '~/lib/model'
@@ -118,6 +119,7 @@ export function ModelsDiarizationSection() {
 	const models = useMemo(() => diarizeCatalog(), [])
 	const { installed, checked, refresh } = useCatalogFiles(models)
 	const { activeId, activePath } = useActiveEntry(models, preference.diarizationModelId, diarizationFileFor, installed)
+	const vadFilename = useMemo(() => vadFileFor(preference.vadModelId)?.file.filename ?? null, [preference.vadModelId])
 
 	async function download(model: CatalogModel, file: CatalogFileEntry) {
 		try {
@@ -156,6 +158,7 @@ export function ModelsDiarizationSection() {
 			onDownload={(model, file) => void download(model, file)}
 			onDelete={(paths) => void remove(paths)}
 			onReveal={(entry) => void openPath({ name: entry.name, path: entry.path })}
+			isPathProtected={(path) => vadFilename !== null && path.split(/[\\/]/).pop() === vadFilename}
 		/>
 	)
 }

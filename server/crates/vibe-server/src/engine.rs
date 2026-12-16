@@ -485,10 +485,12 @@ impl Engine {
             if should_abort.as_mut().is_some_and(|callback| callback()) {
                 bail!("transcription aborted");
             }
-            let chunk = &samples[*start..*end];
+            let end = (*end).min(samples.len());
+            let start = (*start).min(end);
+            let chunk = &samples[start..end];
             tracing::debug!(index, start, end, samples = end - start, "chunk");
             let produced = self
-                .transcribe_range(chunk, *start, &options)
+                .transcribe_range(chunk, start, &options)
                 .with_context(|| format!("inference failed on chunk {index} [{start}..{end}], {} samples", end - start))?;
             if let Some(callback) = on_progress.as_mut() {
                 // The callback contract is a percentage, not a chunk number:

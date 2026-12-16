@@ -92,12 +92,6 @@ export interface CatalogFilesState {
 }
 
 /**
- * Check the files of a small catalog role (diarization, embeddings) once and
- * again on window focus or when the last download lands. ASR keeps using the
- * installed-model list the settings view already loads, so this only runs for
- * the roles whose files are auxiliary.
- */
-/**
  * Fired in this window when a support model's file changes hands between roles — the default VAD
  * is the diarization model's own file, so a download or a delete in one section changes what the
  * others see installed. The name predates the VAD role and is kept so existing listeners and the
@@ -110,6 +104,12 @@ export function announceSupportModelChanged() {
 	window.dispatchEvent(new Event(SUPPORT_MODEL_CHANGED_EVENT))
 }
 
+/**
+ * Check the files of a small catalog role (diarization, embeddings) once and
+ * again on window focus or when the last download lands. ASR keeps using the
+ * installed-model list the settings view already loads, so this only runs for
+ * the roles whose files are auxiliary.
+ */
 export function useCatalogFiles(models: CatalogModel[]): CatalogFilesState {
 	const [state, setState] = useState<Omit<CatalogFilesState, 'refresh'>>({
 		installed: new Map(),
@@ -207,6 +207,8 @@ function CompactModelRow({
 		.map((candidate) => installed.get(candidate.filename)?.path)
 		.filter((path): path is string => path !== undefined)
 	const deletablePaths = installedPaths.filter((path) => path !== activePath && !(isPathProtected?.(path) ?? false))
+	const onlyActive = installedPaths.length > 0 && installedPaths.every((path) => path === activePath)
+	const deleteDisabledReason = deletablePaths.length > 0 ? undefined : onlyActive ? m.catalogActive() : m.catalogInUseByRole()
 	const note = model.description || (model.role === 'diarize' ? m.catalogDiarizeNote() : '')
 	const fileLabel = `${shownQuant}${file ? ` · ${sizeMb(file.size)} MB` : ''}`
 	// The entry's honest metadata: base language codes, capped like the docs page caps them.
@@ -295,7 +297,7 @@ function CompactModelRow({
 								<DeleteAction
 									label={m.catalogDeleteModel()}
 									disabled={deletablePaths.length === 0}
-									disabledReason={m.catalogActive()}
+									disabledReason={deleteDisabledReason}
 									onConfirm={() => onDelete(deletablePaths)}
 								/>
 							)}

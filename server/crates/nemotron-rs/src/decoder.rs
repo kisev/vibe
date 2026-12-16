@@ -66,7 +66,7 @@ impl Model {
                     frame += 1;
                     symbols = 0;
                 } else {
-                    predictor.commit_state(&mut h, &mut c);
+                    predictor.commit_state(&mut h, &mut c)?;
                     output.push(Token {
                         id: token as u32,
                         frame,

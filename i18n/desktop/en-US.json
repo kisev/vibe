@@ -32,6 +32,7 @@
   "catalogDiarizeNote": "Labels who spoke when in meetings and interviews.",
   "catalogDetails": "Details",
   "catalogInstalled": "Installed",
+  "catalogInUseByRole": "Used by another role",
   "catalogLanguages": "Languages",
   "catalogModels": "Model catalog",
   "catalogNoMatches": "No models match the filters",

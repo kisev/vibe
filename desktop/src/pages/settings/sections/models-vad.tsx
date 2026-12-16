@@ -64,7 +64,7 @@ export function ModelsVadSection() {
 			onDownload={(model, file) => void download(model, file)}
 			onDelete={(paths) => void remove(paths)}
 			onReveal={(entry) => void openPath({ name: entry.name, path: entry.path })}
-			isPathProtected={(path) => diarizationFilename !== null && path.endsWith(diarizationFilename)}
+			isPathProtected={(path) => diarizationFilename !== null && path.split(/[\\/]/).pop() === diarizationFilename}
 		/>
 	)
 }

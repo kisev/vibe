@@ -73,7 +73,7 @@ impl Model {
                 let duration = self.info().tdt_durations[duration_index].max(0) as usize;
                 let is_blank = token as u32 == blank;
                 if !is_blank {
-                    predictor.commit_state(&mut h, &mut c);
+                    predictor.commit_state(&mut h, &mut c)?;
                     output.push(Token {
                         id: token as u32,
                         frame,
