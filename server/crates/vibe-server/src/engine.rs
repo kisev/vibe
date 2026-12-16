@@ -487,6 +487,12 @@ impl Engine {
             }
             let end = (*end).min(samples.len());
             let start = (*start).min(end);
+            if start >= end {
+                if let Some(callback) = on_progress.as_mut() {
+                    callback((index + 1) * 100 / total.max(1));
+                }
+                continue;
+            }
             let chunk = &samples[start..end];
             tracing::debug!(index, start, end, samples = end - start, "chunk");
             let produced = self

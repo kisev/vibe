@@ -208,7 +208,10 @@ function CompactModelRow({
 		.filter((path): path is string => path !== undefined)
 	const deletablePaths = installedPaths.filter((path) => path !== activePath && !(isPathProtected?.(path) ?? false))
 	const onlyActive = installedPaths.length > 0 && installedPaths.every((path) => path === activePath)
-	const deleteDisabledReason = deletablePaths.length > 0 ? undefined : onlyActive ? m.catalogActive() : m.catalogInUseByRole()
+	let deleteDisabledReason: string | undefined
+	if (deletablePaths.length === 0) {
+		deleteDisabledReason = onlyActive ? m.catalogActive() : m.catalogInUseByRole()
+	}
 	const note = model.description || (model.role === 'diarize' ? m.catalogDiarizeNote() : '')
 	const fileLabel = `${shownQuant}${file ? ` · ${sizeMb(file.size)} MB` : ''}`
 	// The entry's honest metadata: base language codes, capped like the docs page caps them.

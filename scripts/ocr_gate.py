@@ -169,6 +169,16 @@ def closest_remote_base(root: Path, head: str) -> str | None:
     return min(candidates)[1]
 
 
+def root_fallback(root: Path, head: str) -> str | None:
+    listed = run_git(root, "rev-list", "--max-parents=0", "--max-count=2", head)
+    if listed.returncode != 0:
+        raise Refused(f"git could not find the root commits for {head[:8]}: {listed.stderr.strip()}")
+    roots = listed.stdout.split()
+    if len(roots) > 1:
+        return None
+    return roots[0] if roots else None
+
+
 def review_start(root: Path, base: str, head: str, record: dict | None) -> tuple[str, bool]:
     """Return (start, already_reviewed) for the range that still needs a verdict."""
     if not record:
@@ -324,23 +334,24 @@ def cached_verdict(record: dict) -> int:
     return refusal(f"recorded verdict for {label} is incomplete")
 
 
-def run_review(root: Path, command: list[str], base: str, start: str, head: str, branch: str) -> int:
+def run_review(
+    root: Path, command: list[str], base: str | None, start: str, head: str, branch: str
+) -> int:
     effort = normalize_effort()
     minutes = timeout_minutes()
     deadline = (minutes * EFFORT_ROUNDS[effort] + 1) * 60
+    label = f"{start[:8]}..{head[:8]}" if base is not None else f"commit {head[:8]}"
     print(
-        f"ocr push gate: reviewing {start[:8]}..{head[:8]} as one range "
+        f"ocr push gate: reviewing {label} as one range "
         f"(effort {effort}, timeout {minutes} min/round, up to {deadline // 60} min)"
     )
     with tempfile.TemporaryDirectory(prefix="ocr-gate-") as work:
         output = Path(work) / "review.json"
+        revision_args = ["--from", start, "--to", head] if base is not None else ["--commit", head]
         review_command = [
             *command,
             "review",
-            "--from",
-            start,
-            "--to",
-            head,
+            *revision_args,
             "--format",
             "json",
             "--output",
@@ -405,12 +416,21 @@ def run_review(root: Path, command: list[str], base: str, start: str, head: str,
                 print(line)
             return refusal("the provider returned no usable findings (every tool call failed)")
         if failures is not None and failures[0] > 0:
-            if comments:
-                print_findings(comments)
-            line = session_line(session_id)
-            if line:
-                print(line)
-            return refusal(f"partial review: {failures[0]} of {failures[1]} subtasks failed")
+            summary = payload.get("summary")
+            manifest = payload.get("manifest")
+            failed_files = summary.get("failed_files") if isinstance(summary, dict) else None
+            terminal = manifest.get("terminal_state") if isinstance(manifest, dict) else None
+            if (isinstance(failed_files, int) and failed_files > 0) or terminal in {"failed", "incomplete"}:
+                if comments:
+                    print_findings(comments)
+                line = session_line(session_id)
+                if line:
+                    print(line)
+                return refusal(f"partial review: {failures[0]} of {failures[1]} subtasks failed")
+            print(
+                f"ocr push gate: warning — {failures[0]} of {failures[1]} tool calls failed, "
+                "but OCR marked every file complete"
+            )
 
         blocking = [comment for comment in comments if severity(comment) in BLOCKING_SEVERITIES]
         low = [comment for comment in comments if severity(comment) not in BLOCKING_SEVERITIES]
@@ -420,7 +440,7 @@ def run_review(root: Path, command: list[str], base: str, start: str, head: str,
             else report_clean(low, session_id, start, head)
         )
         try:
-            record_verdict(root, branch, base, start, head, payload, blocking, low)
+            record_verdict(root, branch, base or head, start, head, payload, blocking, low)
         except Refused as error:
             print(f"ocr push gate: warning — the verdict was not recorded: {error}")
         print(f"ocr push gate: review took {elapsed / 60:.1f} min")
@@ -438,19 +458,22 @@ def _main() -> int:
     head = git_out(root, "rev-parse", "HEAD")
     base = closest_remote_base(root, head)
     if base is None:
-        return refusal(
-            "no remote-tracking branch shares history with HEAD; fetch the remote "
-            "(git fetch origin) or push an existing base branch first"
-        )
+        root_commit = root_fallback(root, head)
+        if root_commit is None:
+            return refusal(
+                "no remote-tracking branch shares history with HEAD and the history has "
+                "multiple roots; fetch the remote (git fetch origin) first"
+            )
+        base = None if root_commit == head else root_commit
     branch = current_branch(root)
     state = read_state(root)
     record = state["branches"].get(branch)
-    if isinstance(record, dict):
+    if base is not None and isinstance(record, dict):
         start, cached = review_start(root, base, head, record)
         if cached:
             return cached_verdict(record)
     else:
-        start = base
+        start = base or head
     command = ocr_command()
     if command is None:
         return refusal("ocr is not installed (mise install)")

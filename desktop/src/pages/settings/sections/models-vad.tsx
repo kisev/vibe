@@ -8,6 +8,7 @@ import { m } from '~/paraglide/messages.js'
 import { openPath } from '~/lib/app'
 import { diarizationFileFor, vadCatalog, vadFileFor, fileUrl, type CatalogFileEntry, type CatalogModel } from '~/lib/catalog'
 import { deleteModelFile, downloadModel } from '~/lib/model'
+import { basename } from '~/lib/path'
 import { errorMessage } from '~/lib/errors'
 import { usePreferenceProvider } from '~/providers/preference'
 import { ModelsCatalogSection, useCatalogFiles } from './models-catalog'
@@ -64,7 +65,7 @@ export function ModelsVadSection() {
 			onDownload={(model, file) => void download(model, file)}
 			onDelete={(paths) => void remove(paths)}
 			onReveal={(entry) => void openPath({ name: entry.name, path: entry.path })}
-			isPathProtected={(path) => diarizationFilename !== null && path.split(/[\\/]/).pop() === diarizationFilename}
+			isPathProtected={(path) => diarizationFilename !== null && basename(path) === diarizationFilename}
 		/>
 	)
 }

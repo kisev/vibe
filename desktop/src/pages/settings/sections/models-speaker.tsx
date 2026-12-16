@@ -20,6 +20,7 @@ import {
 } from '~/lib/catalog'
 import { downloadSnapshot, subscribeDownloads } from '~/lib/downloads'
 import { deleteModelFile, downloadModel, isModelFileUsable } from '~/lib/model'
+import { basename } from '~/lib/path'
 import { errorMessage } from '~/lib/errors'
 import type { NamedPath } from '~/lib/types'
 import { usePreferenceProvider } from '~/providers/preference'
@@ -158,7 +159,7 @@ export function ModelsDiarizationSection() {
 			onDownload={(model, file) => void download(model, file)}
 			onDelete={(paths) => void remove(paths)}
 			onReveal={(entry) => void openPath({ name: entry.name, path: entry.path })}
-			isPathProtected={(path) => vadFilename !== null && path.split(/[\\/]/).pop() === vadFilename}
+			isPathProtected={(path) => vadFilename !== null && basename(path) === vadFilename}
 		/>
 	)
 }

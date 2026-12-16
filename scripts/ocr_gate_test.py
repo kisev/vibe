@@ -46,7 +46,9 @@ elif mode == "medium":
 elif mode == "failed":
     payload = {**base, "status": "failed", "message": "Review failed: provider error", "comments": None}
 elif mode == "partial":
-    payload = {**base, "status": "complete", "comments": [], "tool_calls": {"total": 4, "failure": 1}}
+    payload = {**base, "status": "complete", "comments": [], "summary": {"comments": 0, "failed_files": 1}, "tool_calls": {"total": 4, "failure": 1}}
+elif mode == "toolfail":
+    payload = {**base, "status": "complete", "comments": [], "summary": {"comments": 0, "failed_files": 0}, "tool_calls": {"total": 4, "failure": 1}}
 elif mode == "allfail":
     payload = {**base, "status": "complete", "comments": [], "tool_calls": {"total": 3, "failure": 3}}
 elif mode == "exit1":
@@ -222,6 +224,33 @@ class GateTest(unittest.TestCase):
                 second = self.run_gate(mode)
                 self.assertEqual(second.returncode, 1)
                 self.assertEqual(len(self.calls()), before + 1)
+
+    def test_isolated_tool_failure_on_a_complete_review_warns_and_passes(self) -> None:
+        self.commit("a.txt", "two\n")
+        result = self.run_gate("toolfail")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("tool calls failed", result.stdout)
+        self.assertIn("clean", result.stdout)
+
+    def test_first_push_without_a_remote_base_reviews_the_root_commit(self) -> None:
+        repo = Path(self.tmp.name) / "fresh"
+        subprocess.run(["git", "init", "-b", "main", str(repo)], check=True, capture_output=True)
+        git(repo, "config", "user.email", "test@example.com")
+        git(repo, "config", "user.name", "Test")
+        (repo / "a.txt").write_text("one\n", encoding="utf-8")
+        git(repo, "add", "a.txt")
+        git(repo, "commit", "-m", "Initial")
+        head = git(repo, "rev-parse", "HEAD")
+        log = Path(self.tmp.name) / "fresh.log"
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT)],
+            cwd=repo,
+            env={**os.environ, "OCR_GATE_OCR": str(self.stub), "STUB_MODE": "clean", "STUB_LOG": str(log)},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(log.read_text(encoding="utf-8").splitlines()[0])[1:3], ["--commit", head])
 
     def test_missing_ocr_refuses(self) -> None:
         self.commit("a.txt", "two\n")
