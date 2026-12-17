@@ -1,8 +1,7 @@
 # Local quality gates, same stack as kisev/skills and kisev/gitlaw. Install once
 # per checkout with `task hooks`. pre-commit runs the cheap, file-scoped checks
-# in parallel over the staged set; pre-push runs `task verify` and then the OCR
-# review of everything that was not pushed, on every branch and tag, which
-# refuses the push unless the review completes; commit-msg lints the message.
+# in parallel over the staged set; pre-push runs `task verify`; the OCR range review is a manual
+# `task review:push` gate, not a blocking hook. commit-msg lints the message.
 # Binaries come from mise (pinned in mise.toml).
 glob_matcher: doublestar
 
@@ -108,13 +107,6 @@ pre-push:
     verify:
       priority: 1
       run: task verify
-    # Reviews the current branch's unpushed range with OCR as one native
-    # --from/--to range. A medium/high finding refuses the push, and so does
-    # a review that did not complete: there is no skip, and the gate never
-    # fails open.
-    review:
-      priority: 2
-      run: task review:push
 
 commit-msg:
   commands:

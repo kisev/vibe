@@ -142,12 +142,22 @@ def local_targets(root: Path) -> list[tuple[str, str]]:
         sha = head.stdout.strip()
         key = f"refs/heads/{branch}" if branch != "HEAD" else branch
         targets.append((key, sha))
-    refs = run_git(root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/", "refs/tags/")
+    refs = run_git(
+        root,
+        "for-each-ref",
+        "--format=%(refname) %(*objectname) %(objectname)",
+        "refs/heads/",
+        "refs/tags/",
+    )
     if refs.returncode != 0:
         raise Refused(f"git could not list local refs: {refs.stderr.strip()}")
     seen = {sha for _, sha in targets}
     for line in refs.stdout.splitlines():
-        refname, _, sha = line.partition(" ")
+        parts = line.split(" ")
+        if len(parts) != 3:
+            continue
+        refname, peeled, direct = parts
+        sha = peeled or direct
         if not sha or refname == f"refs/heads/{branch}" or sha in seen:
             continue
         if has_unpushed(root, sha):
@@ -579,13 +589,18 @@ def _main() -> int:
                 command = ocr_command()
                 if command is None:
                     return refusal("ocr is not installed (mise install)")
-                try:
-                    worst = max(
-                        worst,
-                        run_review(root, command, None, root_commit, root_commit, f"{key}:root"),
-                    )
-                except Refused as error:
-                    worst = max(worst, refusal(str(error)))
+                root_key = f"{key}:root"
+                root_record = read_state(root)["branches"].get(root_key)
+                if isinstance(root_record, dict) and root_record.get("reviewed_tip") == root_commit:
+                    worst = max(worst, cached_verdict(root_record))
+                else:
+                    try:
+                        worst = max(
+                            worst,
+                            run_review(root, command, None, root_commit, root_commit, root_key),
+                        )
+                    except Refused as error:
+                        worst = max(worst, refusal(str(error)))
             base = None if root_commit == head else root_commit
         state = read_state(root)
         record = state["branches"].get(key)
