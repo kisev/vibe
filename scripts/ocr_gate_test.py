@@ -46,7 +46,15 @@ elif mode == "medium":
 elif mode == "failed":
     payload = {**base, "status": "failed", "message": "Review failed: provider error", "comments": None}
 elif mode == "partial":
-    payload = {**base, "status": "complete", "comments": [], "summary": {"comments": 0, "failed_files": 1}, "tool_calls": {"total": 4, "failure": 1}}
+    payload = {**base, "status": "complete", "session_id": None, "comments": [], "summary": {"comments": 0, "failed_files": 1}, "tool_calls": {"total": 4, "failure": 1}}
+elif mode == "resumable":
+    if "--resume" in args:
+        payload = {**base, "status": "complete", "comments": []}
+    else:
+        payload = {**base, "status": "partial", "session_id": "stub-resume", "comments": [], "summary": {"comments": 0, "failed_files": 1}, "tool_calls": {"total": 4, "failure": 0}, "manifest": {"terminal_state": "partial"}}
+        if out:
+            out.write_text(json.dumps(payload), encoding="utf-8")
+        sys.exit(1)
 elif mode == "toolfail":
     payload = {**base, "status": "complete", "comments": [], "summary": {"comments": 0, "failed_files": 0}, "tool_calls": {"total": 4, "failure": 1}}
 elif mode == "allfail":
@@ -224,6 +232,16 @@ class GateTest(unittest.TestCase):
                 second = self.run_gate(mode)
                 self.assertEqual(second.returncode, 1)
                 self.assertEqual(len(self.calls()), before + 1)
+
+    def test_incomplete_review_resumes_only_the_failed_files(self) -> None:
+        self.commit("a.txt", "two\n")
+        result = self.run_gate("resumable")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.calls()
+        self.assertEqual(len(calls), 2)
+        self.assertIn("--resume", calls[1])
+        self.assertEqual(calls[1][calls[1].index("--resume") + 1], "stub-resume")
+        self.assertIn("resuming only the failed files", result.stdout)
 
     def test_isolated_tool_failure_on_a_complete_review_warns_and_passes(self) -> None:
         self.commit("a.txt", "two\n")

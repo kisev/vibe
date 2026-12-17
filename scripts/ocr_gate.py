@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Review the unpushed range of the current branch with OCR and gate the push.
+"""Review every local ref with unpushed commits as one native OCR range per ref.
 
-The range is reviewed once, as a whole, by native `ocr review --from --to`:
-no per-commit runs, no suppression tables and no waivers. Completed verdicts
-are recorded in the shared git directory per branch, so a retry or a push with
-no new commits never pays for the same range twice. New fix commits extend the
-reviewed history; the next review covers only the range after the recorded
-tip. Commits already reviewed are never rewritten.
+No per-commit runs, no suppression tables and no waivers. Completed verdicts
+are recorded in the shared git directory per ref, so a retry or a push with no
+new commits never pays for the same range twice. New commits after a clean
+verdict review only the new range; a blocked range stays the subject until a
+clean verdict covers it. An incomplete OCR review is resumed natively up to
+twice, reusing completed files and retrying only failed ones.
 
-The gate fails closed: missing OCR, provider failure, timeout, non-zero exit,
-a failed or partial review, or a result without a comment list refuses the
-push and leaves the recorded verdict untouched. A critical, high or medium
-finding refuses with the findings printed; low findings are printed and pass.
+The gate fails closed: missing OCR, provider failure, timeout, a failed or
+still-incomplete review, or a result without a comment list refuses the push
+and leaves the recorded verdict untouched. A critical, high or medium finding
+refuses with the findings printed; low findings are printed and pass.
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ GIT_TIMEOUT_SECONDS = 30
 BLOCKING_SEVERITIES = {"high", "medium", "critical"}
 REFUSED = "; the push is refused"
 STATE_VERSION = 1
+MAX_RESUME_ATTEMPTS = 2
 
 
 class Refused(Exception):
@@ -412,110 +413,138 @@ def run_review(
         f"ocr push gate: reviewing {label} as one range "
         f"(effort {effort}, timeout {minutes} min/round, up to {deadline // 60} min)"
     )
+    revision_args = ["--from", start, "--to", head] if base is not None else ["--commit", head]
+    budget = os.environ.get("OCR_GATE_MAX_TOKENS_BUDGET", "").strip()
+    review_env = os.environ.copy()
+    review_env.setdefault("OCR_LLM_TIMEOUT", "900")
+    started = time.monotonic()
+    session: str | None = None
+    payload: dict | None = None
+    comments: list[dict] = []
+    session_id: object = None
     with tempfile.TemporaryDirectory(prefix="ocr-gate-") as work:
-        output = Path(work) / "review.json"
-        revision_args = ["--from", start, "--to", head] if base is not None else ["--commit", head]
-        review_command = [
-            *command,
-            "review",
-            *revision_args,
-            "--format",
-            "json",
-            "--output",
-            str(output),
-            "--audience",
-            "agent",
-            "--effort",
-            effort,
-            "--timeout",
-            str(minutes),
-            "--repo",
-            str(root),
-        ]
-        budget = os.environ.get("OCR_GATE_MAX_TOKENS_BUDGET", "").strip()
-        if budget:
-            review_command.extend(["--max-tokens-budget", budget])
-        started = time.monotonic()
-        review_env = os.environ.copy()
-        review_env.setdefault("OCR_LLM_TIMEOUT", "900")
-        try:
-            review = subprocess.run(
-                review_command,
-                cwd=root,
-                env=review_env,
-                capture_output=True,
-                text=True,
-                timeout=deadline,
-                check=False,
-            )
-        except subprocess.TimeoutExpired as error:
-            return refusal(f"ocr review timed out after {deadline // 60} min: {error}")
-        except OSError as error:
-            return refusal(f"ocr review could not run: {error}")
-        elapsed = time.monotonic() - started
-        if review.returncode != 0:
-            tail = review.stderr.strip().splitlines()[-1] if review.stderr.strip() else "no stderr"
-            return refusal(f"ocr review exited with status {review.returncode}: {tail}")
-        try:
-            payload = json.loads(output.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as error:
-            detail = "no JSON output"
-            if review.stderr.strip():
-                detail = f"{detail}: {review.stderr.strip().splitlines()[-1]}"
-            return refusal(f"{detail} ({error})")
-        if not isinstance(payload, dict):
-            return refusal("review produced an unexpected result shape")
-        comments = comments_of(payload)
-        session_id = find_value(payload, "session_id")
-        status = find_value(payload, "status")
-        if status == "failed":
-            if comments:
-                print_findings(comments)
-            line = session_line(session_id)
-            if line:
-                print(line)
-            message = find_value(payload, "message") or "review failed"
-            return refusal(str(message))
-        if comments is None:
-            return refusal("review produced no comment list")
-        failures = tool_failures(payload)
-        if failures is not None and failures[0] == failures[1]:
-            if comments:
-                print_findings(comments)
-            line = session_line(session_id)
-            if line:
-                print(line)
-            return refusal("the provider returned no usable findings (every tool call failed)")
-        incomplete_files = failed_files(payload)
-        terminal = terminal_state(payload)
-        if incomplete_files > 0 or terminal in {"failed", "incomplete", "partial"}:
-            if comments:
-                print_findings(comments)
-            line = session_line(session_id)
-            if line:
-                print(line)
-            return refusal(
-                f"incomplete review: {incomplete_files} file(s) failed (terminal state {terminal or 'unknown'})"
-            )
-        if failures is not None and failures[0] > 0:
-            print(
-                f"ocr push gate: warning — {failures[0]} of {failures[1]} tool calls failed, "
-                "but OCR marked every file complete"
-            )
-
-        blocking = [comment for comment in comments if severity(comment) in BLOCKING_SEVERITIES]
-        low = [comment for comment in comments if severity(comment) not in BLOCKING_SEVERITIES]
-        code = (
-            report_blocking(blocking, len(low), session_id, start, head)
-            if blocking
-            else report_clean(low, session_id, start, head)
+        for attempt in range(1 + MAX_RESUME_ATTEMPTS):
+            output = Path(work) / f"review-{attempt}.json"
+            review_command = [
+                *command,
+                "review",
+                *revision_args,
+                "--format",
+                "json",
+                "--output",
+                str(output),
+                "--audience",
+                "agent",
+                "--effort",
+                effort,
+                "--timeout",
+                str(minutes),
+                "--repo",
+                str(root),
+            ]
+            if session:
+                review_command.extend(["--resume", session])
+            if budget:
+                review_command.extend(["--max-tokens-budget", budget])
+            try:
+                review = subprocess.run(
+                    review_command,
+                    cwd=root,
+                    env=review_env,
+                    capture_output=True,
+                    text=True,
+                    timeout=deadline,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired as error:
+                return refusal(f"ocr review timed out after {deadline // 60} min: {error}")
+            except OSError as error:
+                return refusal(f"ocr review could not run: {error}")
+            try:
+                loaded = json.loads(output.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as error:
+                if review.returncode != 0:
+                    tail = review.stderr.strip().splitlines()[-1] if review.stderr.strip() else "no stderr"
+                    return refusal(f"ocr review exited with status {review.returncode}: {tail}")
+                detail = "no JSON output"
+                if review.stderr.strip():
+                    detail = f"{detail}: {review.stderr.strip().splitlines()[-1]}"
+                return refusal(f"{detail} ({error})")
+            if not isinstance(loaded, dict):
+                return refusal("review produced an unexpected result shape")
+            payload = loaded
+            comments = comments_of(payload) or []
+            session_id = find_value(payload, "session_id")
+            status = find_value(payload, "status")
+            incomplete_files = failed_files(payload)
+            terminal = terminal_state(payload)
+            incomplete = incomplete_files > 0 or terminal in {"failed", "incomplete", "partial"}
+            if incomplete and session_id and attempt < MAX_RESUME_ATTEMPTS:
+                print(
+                    f"ocr push gate: incomplete review ({incomplete_files} file(s) failed); "
+                    f"resuming only the failed files from session {session_id}"
+                )
+                session = str(session_id)
+                continue
+            if status == "failed":
+                if comments:
+                    print_findings(comments)
+                line = session_line(session_id)
+                if line:
+                    print(line)
+                message = find_value(payload, "message") or "review failed"
+                return refusal(str(message))
+            if incomplete:
+                if comments:
+                    print_findings(comments)
+                line = session_line(session_id)
+                if line:
+                    print(line)
+                return refusal(
+                    f"incomplete review: {incomplete_files} file(s) failed "
+                    f"(terminal state {terminal or 'unknown'})"
+                )
+            if comments_of(payload) is None:
+                return refusal("review produced no comment list")
+            if review.returncode != 0:
+                if comments:
+                    print_findings(comments)
+                line = session_line(session_id)
+                if line:
+                    print(line)
+                tail = review.stderr.strip().splitlines()[-1] if review.stderr.strip() else "no stderr"
+                return refusal(f"ocr review exited with status {review.returncode}: {tail}")
+            break
+        else:
+            return refusal("review did not complete after resuming failed files")
+    elapsed = time.monotonic() - started
+    assert payload is not None
+    failures = tool_failures(payload)
+    if failures is not None and failures[0] == failures[1]:
+        if comments:
+            print_findings(comments)
+        line = session_line(session_id)
+        if line:
+            print(line)
+        return refusal("the provider returned no usable findings (every tool call failed)")
+    if failures is not None and failures[0] > 0:
+        print(
+            f"ocr push gate: warning — {failures[0]} of {failures[1]} tool calls failed, "
+            "but OCR marked every file complete"
         )
-        try:
-            record_verdict(root, branch, base or head, start, head, payload, blocking, low)
-        except Refused as error:
-            print(f"ocr push gate: warning — the verdict was not recorded: {error}")
-        print(f"ocr push gate: review took {elapsed / 60:.1f} min")
-        return code
+    blocking = [comment for comment in comments if severity(comment) in BLOCKING_SEVERITIES]
+    low = [comment for comment in comments if severity(comment) not in BLOCKING_SEVERITIES]
+    code = (
+        report_blocking(blocking, len(low), session_id, start, head)
+        if blocking
+        else report_clean(low, session_id, start, head)
+    )
+    try:
+        record_verdict(root, branch, base or head, start, head, payload, blocking, low)
+    except Refused as error:
+        print(f"ocr push gate: warning — the verdict was not recorded: {error}")
+    print(f"ocr push gate: review took {elapsed / 60:.1f} min")
+    return code
 
 
 def _main() -> int:
@@ -541,6 +570,17 @@ def _main() -> int:
                     ),
                 )
                 continue
+            if root_commit != head:
+                command = ocr_command()
+                if command is None:
+                    return refusal("ocr is not installed (mise install)")
+                try:
+                    worst = max(
+                        worst,
+                        run_review(root, command, None, root_commit, root_commit, f"{key}:root"),
+                    )
+                except Refused as error:
+                    worst = max(worst, refusal(str(error)))
             base = None if root_commit == head else root_commit
         state = read_state(root)
         record = state["branches"].get(key)

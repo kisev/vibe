@@ -268,7 +268,7 @@ After `task verify`, the pre-push hook SHALL review every local branch, tag or `
 
 ### Requirement: A review that did not run blocks the push
 
-Any failure to complete the review SHALL refuse the push — OCR missing, provider unreachable, timeout, non-zero exit, failed status, no comment list, every tool call failed, a review with failed files or a failed terminal state — and the output SHALL say the review did not run and why, never a clean verdict. An isolated failed tool call in a review OCR marks complete with no failed files SHALL be printed as a warning and SHALL NOT force a fresh run. The gate SHALL NOT retry automatically and SHALL NOT record a verdict for an incomplete review. No environment variable or hook option SHALL skip the review.
+Any failure to complete the review SHALL refuse the push — OCR missing, provider unreachable, timeout, non-zero exit, failed status, no comment list, every tool call failed, a review with failed files or a failed terminal state — and the output SHALL say the review did not run and why, never a clean verdict. An isolated failed tool call in a review OCR marks complete with no failed files SHALL be printed as a warning and SHALL NOT force a fresh run. On an incomplete review it SHALL resume the same OCR session up to twice, which retries only failed files and reuses completed ones; a review that still does not complete SHALL refuse without recording a verdict. No environment variable or hook option SHALL skip the review.
 
 #### Scenario: The provider is unreachable
 
@@ -289,7 +289,7 @@ Any failure to complete the review SHALL refuse the push — OCR missing, provid
 #### Scenario: A partly failed review
 
 - **WHEN** some of the review's subtasks fail and OCR reports failed files or a failed terminal state
-- **THEN** the push is refused with the failure counts and no verdict is recorded; the review is not retried automatically
+- **THEN** the gate resumes the same session up to twice, and refuses with the failure counts and no verdict if it still does not complete
 
 #### Scenario: No bypass
 

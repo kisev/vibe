@@ -169,7 +169,7 @@ impl StepGraph {
 /// `tensor` must be a live tensor of a built graph.
 unsafe fn tensor_width(tensor: Tensor) -> Result<usize> {
     if (*tensor).type_ != sys::ggml_type_GGML_TYPE_F32 {
-        return Err(Error::Ggml("predictor output tensor is not F32"));
+        return Err(Error::Ggml("predictor tensor is not F32"));
     }
     Ok(sys::ggml_nelements(tensor) as usize)
 }

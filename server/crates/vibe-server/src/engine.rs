@@ -1195,7 +1195,7 @@ fn gate_trace(speech: &[bool], frame_samples: usize, options: vad_rs::Options) -
                 .position(|&is_speech| is_speech)
                 .map_or(end, |offset| cut + offset);
             let chunk_start = (start * frame_samples).saturating_sub(pad).max(previous_end);
-            let chunk_end = (cut * frame_samples + pad).min(next * frame_samples);
+            let chunk_end = (cut * frame_samples + pad).min((next * frame_samples).saturating_sub(pad));
             ranges.push((chunk_start, chunk_end));
             previous_end = chunk_end;
             if next >= end {
