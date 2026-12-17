@@ -189,6 +189,8 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
+                # macos-latest is migrating to macos-26 and its arm64 jobs queue then cancel
+                # after 15 minutes without a runner; macos-15 names the arm64 image explicitly.
                 os: [ubuntu-24.04, macos-15]
         runs-on: ${{ matrix.os }}
         env:

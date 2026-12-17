@@ -73,6 +73,8 @@ jobs:
             fail-fast: false
             matrix:
                 include:
+                    # macos-latest is migrating to macos-26 and its arm64 jobs queue then cancel
+                    # after 15 minutes without a runner; macos-15 names the arm64 image explicitly.
                     - runner: macos-15
                       triple: aarch64-apple-darwin
                       exe: ""
