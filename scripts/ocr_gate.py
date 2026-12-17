@@ -122,16 +122,36 @@ def current_branch(root: Path) -> str:
     return result.stdout.strip() or "HEAD"
 
 
-def has_unpushed_commits(root: Path) -> bool:
-    head = run_git(root, "rev-parse", "--verify", "-q", "HEAD")
-    if head.returncode != 0:
-        if head.returncode == 1 and not head.stderr.strip():
-            return False
-        raise Refused(f"git could not resolve HEAD: {head.stderr.strip()}")
-    result = run_git(root, "rev-list", "--max-count=1", "HEAD", "--not", "--remotes")
+def has_unpushed(root: Path, tip: str) -> bool:
+    result = run_git(root, "rev-list", "--max-count=1", tip, "--not", "--remotes")
     if result.returncode != 0:
         raise Refused(f"git could not list unpushed commits: {result.stderr.strip()}")
     return bool(result.stdout.strip())
+
+
+def local_targets(root: Path) -> list[tuple[str, str]]:
+    """Every local branch, tag or HEAD with commits no remote ref contains."""
+    targets: list[tuple[str, str]] = []
+    branch = current_branch(root)
+    head = run_git(root, "rev-parse", "--verify", "-q", "HEAD")
+    if head.returncode != 0:
+        if not (head.returncode == 1 and not head.stderr.strip()):
+            raise Refused(f"git could not resolve HEAD: {head.stderr.strip()}")
+    else:
+        sha = head.stdout.strip()
+        targets.append((branch, sha))
+    refs = run_git(root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/", "refs/tags/")
+    if refs.returncode != 0:
+        raise Refused(f"git could not list local refs: {refs.stderr.strip()}")
+    seen = {sha for _, sha in targets}
+    for line in refs.stdout.splitlines():
+        refname, _, sha = line.partition(" ")
+        if not sha or refname == f"refs/heads/{branch}" or sha in seen:
+            continue
+        if has_unpushed(root, sha):
+            targets.append((refname, sha))
+            seen.add(sha)
+    return [(key, sha) for key, sha in targets if has_unpushed(root, sha)]
 
 
 def remote_refs(root: Path, head: str, limit: int = 64) -> list[str]:
@@ -416,10 +436,13 @@ def run_review(
         if budget:
             review_command.extend(["--max-tokens-budget", budget])
         started = time.monotonic()
+        review_env = os.environ.copy()
+        review_env.setdefault("OCR_LLM_TIMEOUT", "900")
         try:
             review = subprocess.run(
                 review_command,
                 cwd=root,
+                env=review_env,
                 capture_output=True,
                 text=True,
                 timeout=deadline,
@@ -500,35 +523,42 @@ def _main() -> int:
     if root_result.returncode != 0:
         return refusal("not inside a git worktree")
     root = Path(root_result.stdout.strip())
-    if not has_unpushed_commits(root):
+    targets = local_targets(root)
+    if not targets:
         print("ocr push gate: nothing to review — every local commit is on a remote branch")
         return 0
-    head = git_out(root, "rev-parse", "HEAD")
-    base = closest_remote_base(root, head)
-    if base is None:
-        root_commit = root_fallback(root, head)
-        if root_commit is None:
-            return refusal(
-                "no remote-tracking branch shares history with HEAD and the history has "
-                "multiple roots; fetch the remote (git fetch origin) first"
-            )
-        base = None if root_commit == head else root_commit
-    branch = current_branch(root)
-    state = read_state(root)
-    record = state["branches"].get(branch)
-    if base is not None and isinstance(record, dict):
-        start, cached = review_start(root, base, head, record)
-        if cached:
-            return cached_verdict(record)
-    else:
-        start = base or head
-    command = ocr_command()
-    if command is None:
-        return refusal("ocr is not installed (mise install)")
-    try:
-        return run_review(root, command, base, start, head, branch)
-    except Refused as error:
-        return refusal(str(error))
+    worst = 0
+    for key, head in targets:
+        base = closest_remote_base(root, head)
+        if base is None:
+            root_commit = root_fallback(root, head)
+            if root_commit is None:
+                worst = max(
+                    worst,
+                    refusal(
+                        f"no remote-tracking branch shares history with {key} and the history has "
+                        "multiple roots; fetch the remote (git fetch origin) first"
+                    ),
+                )
+                continue
+            base = None if root_commit == head else root_commit
+        state = read_state(root)
+        record = state["branches"].get(key)
+        if base is not None and isinstance(record, dict):
+            start, cached = review_start(root, base, head, record)
+            if cached:
+                worst = max(worst, cached_verdict(record))
+                continue
+        else:
+            start = base or head
+        command = ocr_command()
+        if command is None:
+            return refusal("ocr is not installed (mise install)")
+        try:
+            worst = max(worst, run_review(root, command, base, start, head, key))
+        except Refused as error:
+            worst = max(worst, refusal(str(error)))
+    return worst
 
 
 def main() -> int:

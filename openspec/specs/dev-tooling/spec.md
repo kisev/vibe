@@ -209,12 +209,17 @@ Every CI step that corresponds to a task target SHALL call that target, and `tas
 
 ### Requirement: The review gate runs before a push
 
-After `task verify`, the pre-push hook SHALL review the current branch's unpushed range with one native OCR range review (`ocr review --from <start> --to HEAD`), never one review per commit. The range start SHALL be the closest remote-tracking base unless the branch has a recorded reviewed tip that is an ancestor of `HEAD` and a descendant of that base, in which case the start SHALL be that tip. A completed verdict SHALL be recorded per branch in the shared git directory (`<git-common-dir>/ocr-gate/state.json`), so the same range is not reviewed twice, linked worktrees share the record, a new commit after a clean verdict reviews only the range after the recorded tip, and rewritten history is reviewed from the remote base again. A blocked range SHALL remain the review subject until a clean verdict covers it: new fix commits are reviewed together with the blocked range. The recorded verdict SHALL NOT be invalidated by a provider or model change. Reviewed commits are immutable: findings are closed with new commits on top, never by amending or rebasing. There SHALL be no waiver file, no later-commit suppression, and no per-commit patch-id cache. A blocking finding refuses the push and is stored with the verdict; a repeated push of the same blocked head refuses from the record without a second review. With no unpushed commits the gate SHALL pass before OCR.
+After `task verify`, the pre-push hook SHALL review every local branch, tag or `HEAD` with commits no remote ref contains, each as one native OCR range review (`ocr review --from <start> --to <tip>`), never one review per commit. The range start SHALL be the closest remote-tracking base unless the ref has a recorded reviewed tip that is an ancestor of that tip and a descendant of that base, in which case the start SHALL be that tip. A completed verdict SHALL be recorded per ref in the shared git directory (`<git-common-dir>/ocr-gate/state.json`), so the same range is not reviewed twice, linked worktrees share the record, a new commit after a clean verdict reviews only the range after the recorded tip, and rewritten history is reviewed from the remote base again. A blocked range SHALL remain the review subject until a clean verdict covers it: new fix commits are reviewed together with the blocked range. The recorded verdict SHALL NOT be invalidated by a provider or model change. Reviewed commits are immutable: findings are closed with new commits on top, never by amending or rebasing. There SHALL be no waiver file, no later-commit suppression, and no per-commit patch-id cache. A blocking finding refuses the push and is stored with the verdict; a repeated push of the same blocked head refuses from the record without a second review. With no unpushed commits the gate SHALL pass before OCR.
 
 #### Scenario: Two unpushed commits
 
 - **WHEN** `HEAD` holds two commits no remote ref contains
 - **THEN** OCR is invoked once with the remote base as `--from` and `HEAD` as `--to`, with no `--commit` argument
+
+#### Scenario: Another local branch holds unpushed commits
+
+- **WHEN** a local branch other than the checked-out one holds commits no remote ref contains
+- **THEN** those commits are reviewed too, as their own range, and a finding in them refuses the push
 
 #### Scenario: Retried push of a reviewed range
 
