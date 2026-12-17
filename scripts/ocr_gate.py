@@ -140,7 +140,8 @@ def local_targets(root: Path) -> list[tuple[str, str]]:
             raise Refused(f"git could not resolve HEAD: {head.stderr.strip()}")
     else:
         sha = head.stdout.strip()
-        targets.append((branch, sha))
+        key = f"refs/heads/{branch}" if branch != "HEAD" else branch
+        targets.append((key, sha))
     refs = run_git(root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/", "refs/tags/")
     if refs.returncode != 0:
         raise Refused(f"git could not list local refs: {refs.stderr.strip()}")
@@ -183,6 +184,10 @@ def closest_remote_base(root: Path, head: str) -> str | None:
     for ref in remote_refs(root, head):
         merged = run_git(root, "merge-base", head, ref)
         if merged.returncode != 0 or not merged.stdout.strip():
+            if merged.returncode not in (0, 1) or merged.stderr.strip():
+                raise Refused(
+                    f"git could not merge-base {head[:8]} with {ref}: {merged.stderr.strip()}"
+                )
             continue
         base = merged.stdout.strip()
         if base in seen_bases:

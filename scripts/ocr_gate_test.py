@@ -158,8 +158,8 @@ class GateTest(unittest.TestCase):
         state = json.loads(
             (self.repo / ".git" / "ocr-gate" / "state.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(state["branches"]["main"]["reviewed_tip"], head)
-        self.assertEqual(state["branches"]["main"]["verdict"], "clean")
+        self.assertEqual(state["branches"]["refs/heads/main"]["reviewed_tip"], head)
+        self.assertEqual(state["branches"]["refs/heads/main"]["verdict"], "clean")
 
     def test_cached_clean_verdict_skips_second_review(self) -> None:
         head = self.commit("a.txt", "two\n")
