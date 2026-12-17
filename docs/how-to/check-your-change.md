@@ -49,7 +49,7 @@ task website:typecheck   # runs the website build
 
 ## Review before a push
 
-Run `task review:push` before pushing to review every local branch, tag or `HEAD` with unpushed commits with [OCR](https://open-codereview.ai), each as one native `ocr review --from <start> --to <tip>` call (never per commit). It is a manual gate; the pre-push hook runs `task verify` only. A `critical`, `medium` or `high` finding refuses the push; `low` findings are printed and allowed through. Run it by hand before pushing, or to see the full report:
+The pre-push hook reviews every local branch, tag or `HEAD` with unpushed commits with [OCR](https://open-codereview.ai), each as one native `ocr review --from <start> --to <tip>` call (never per commit), after `task verify`. A `critical`, `medium` or `high` finding refuses the push; `low` findings are printed and allowed through. Run it by hand to see the full report:
 
 ```console
 task review:push
@@ -67,7 +67,7 @@ A checkout with no unpushed commit passes with `nothing to review`. A completed 
 task verify
 ```
 
-`task verify` runs everything a push or pull request triggers that can run locally: `task lint`, `task format:check`, `cargo fmt --all -- --check`, clippy over the desktop/CLI workspace and the server, `cargo-deny` and `cargo-machete`, the three unit suites, and the browser E2E suite. The pre-push hook runs the same command, so a push that would go red is stopped on the machine that made it.
+`task verify` runs everything a push or pull request triggers that can run locally: `task lint`, `task format:check`, `cargo fmt --all -- --check`, clippy over the desktop/CLI workspace and the server, `cargo-deny` and `cargo-machete`, the three unit suites, and the browser E2E suite. The pre-push hook runs the same command, then the review above, so a push that would go red or carry an unreviewed or refused change is stopped on the machine that made it.
 
 On Linux the desktop clippy step needs the build packages from [the build tutorial](../tutorials/build-and-run.md) (`task linux-deps`, once, with sudo). Without them `task verify` stops at that step and says so instead of failing inside `gdk-sys`.
 

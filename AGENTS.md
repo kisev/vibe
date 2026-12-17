@@ -30,7 +30,7 @@ Findings that predate the policy are reviewed in `scripts/security_waivers.json`
 
 `task verify` is the gate: the lint matrix, `format:check`, rustfmt over the root workspace, clippy over the desktop/CLI workspace and the server, the dependency gates, the unit suites and the browser E2E suite — everything a push or pull request triggers that can run locally. Nothing is pushed, and no `dev.<n>` or release tag is created, before it is green on that revision; the pre-push hook runs the same command. CI is the backstop, never the first check.
 
-Push review discipline: OCR reviews unpushed ranges once as a whole (`task review:push`, manual), never per commit; the pre-push hook runs `task verify` only. Reviewed commits are immutable — close findings with new commits on top, never by amending or rebasing. Verdicts are recorded per branch in the shared git directory; do not add per-finding waiver or suppression tables.
+Push review discipline: OCR reviews unpushed ranges once as a whole in the pre-push hook (`task review:push`), never per commit; the pre-push hook runs `task verify` first. Reviewed commits are immutable — close findings with new commits on top, never by amending or rebasing. Verdicts are recorded per branch in the shared git directory; do not add per-finding waiver or suppression tables.
 
 Plan validation scripts: `plans/<name>/<name>_001.py` (+ `.md`), standalone `uv` scripts.
 

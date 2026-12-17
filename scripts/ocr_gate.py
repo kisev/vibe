@@ -34,7 +34,7 @@ GIT_TIMEOUT_SECONDS = 30
 BLOCKING_SEVERITIES = {"high", "medium", "critical"}
 REFUSED = "; the push is refused"
 STATE_VERSION = 1
-MAX_RESUME_ATTEMPTS = 2
+MAX_RESUME_ATTEMPTS = 3
 
 
 class Refused(Exception):
