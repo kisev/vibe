@@ -31,10 +31,9 @@ jobs:
             triple: aarch64-unknown-linux-gnu
             binary: vibe-server-linux-arm64
             exe: ""
-          # macos-latest, not macos-14: the pinned label never gets a runner on this fork
-          # (two dispatches in a row saw the cell cancelled while still queued), while
-          # macos-latest is picked up reliably and is the same arm64 image.
-          - runner: macos-latest
+          # macos-15 names the arm64 image explicitly; macos-14 never gets a runner on this fork
+          # (two dispatches in a row saw the cell cancelled while still queued).
+          - runner: macos-15
             triple: aarch64-apple-darwin
             binary: vibe-server-darwin-arm64
             exe: ""

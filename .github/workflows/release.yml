@@ -36,13 +36,13 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    - platform: "macos-latest"
+                    - platform: "macos-15"
                       args: "--target aarch64-apple-darwin"
                       target_triple: "aarch64-apple-darwin"
                       exe: ""
                       ffmpeg: https://www.osxexperts.net/ffmpeg91arm.zip
                       archive: "1"
-                    - platform: "macos-latest"
+                    - platform: "macos-15"
                       args: "--target x86_64-apple-darwin"
                       target_triple: "x86_64-apple-darwin"
                       exe: ""
@@ -149,7 +149,7 @@ jobs:
               with:
                   toolchain: stable
                   # Those targets are only used on macos runners so it's in an `if` to slightly speed up windows and linux builds.
-                  targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+                  targets: ${{ matrix.platform == 'macos-15' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
             - name: Install frontend dependencies
               run: pnpm install
@@ -231,7 +231,7 @@ jobs:
               run: mise exec -- task ci:fetch-ffmpeg
 
             - name: Setup macOS signing env
-              if: matrix.platform == 'macos-latest' && inputs.sign-macos
+              if: matrix.platform == 'macos-15' && inputs.sign-macos
               env:
                   APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
                   APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}

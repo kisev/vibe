@@ -26,7 +26,7 @@ jobs:
     # Rustfmt is not repeated here: lint.yml runs `task rust:fmt-check` on every
     # push to main and every pull request, without path filters.
     clippy:
-        runs-on: macos-latest
+        runs-on: macos-15
         timeout-minutes: 45
         env:
             # Setup mise installs only `task`; the compile toolchain comes from
