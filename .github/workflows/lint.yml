@@ -189,7 +189,7 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                os: [ubuntu-24.04, macos-latest]
+                os: [ubuntu-24.04, macos-15]
         runs-on: ${{ matrix.os }}
         env:
             # Setup mise installs only `task`; this job does not need the
