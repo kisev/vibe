@@ -74,7 +74,8 @@ jobs:
             matrix:
                 include:
                     # macos-latest is migrating to macos-26 and its arm64 jobs queue then cancel
-                    # after 15 minutes without a runner; macos-15 names the arm64 image explicitly.
+                    # after 15 minutes without a runner; a macos-15 probe job on this fork started
+                    # and passed (2026-12-17), so the explicit arm64 label is used.
                     - runner: macos-15
                       triple: aarch64-apple-darwin
                       exe: ""
