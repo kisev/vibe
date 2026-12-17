@@ -209,7 +209,7 @@ class GateTest(unittest.TestCase):
         self.commit("a.txt", "two\n")
         for mode, needle in (
             ("failed", "Review failed"),
-            ("partial", "partial review"),
+            ("partial", "incomplete review"),
             ("allfail", "every tool call failed"),
             ("exit1", "exited with status 1"),
             ("nojson", "no JSON output"),

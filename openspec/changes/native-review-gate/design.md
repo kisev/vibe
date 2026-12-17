@@ -20,7 +20,7 @@ A complete result is required: exit 0, `status` not `failed`, a comment list, an
 
 ### Budgets
 
-Default effort is `medium` (two OCR rounds) and the per-round timeout is 25 minutes, so the outer deadline is `timeout * rounds + 1` minutes. `OCR_GATE_EFFORT`, `OCR_GATE_TIMEOUT` and optional `OCR_GATE_MAX_TOKENS_BUDGET` tune it without code changes.
+Default effort is `medium` (two OCR rounds) and the per-round timeout is 45 minutes, so the outer deadline is `timeout * rounds + 1` minutes. `OCR_GATE_EFFORT`, `OCR_GATE_TIMEOUT` and optional `OCR_GATE_MAX_TOKENS_BUDGET` tune it without code changes.
 
 ## Migration
 

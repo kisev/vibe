@@ -89,12 +89,12 @@ Any failure to complete the review SHALL refuse the push — OCR missing, provid
 
 ### Requirement: Reviewed ranges have bounded default budgets
 
-The gate SHALL review with OCR effort `medium` and a 25-minute per-round timeout by default, deriving the outer deadline from `timeout * effort rounds + 1` minutes. `OCR_GATE_EFFORT` and `OCR_GATE_TIMEOUT` SHALL override those values, and `OCR_GATE_MAX_TOKENS_BUDGET` SHALL pass a token budget when set.
+The gate SHALL review with OCR effort `medium` and a 45-minute per-round timeout by default, deriving the outer deadline from `timeout * effort rounds + 1` minutes. `OCR_GATE_EFFORT` and `OCR_GATE_TIMEOUT` SHALL override those values, and `OCR_GATE_MAX_TOKENS_BUDGET` SHALL pass a token budget when set.
 
 #### Scenario: Default run
 
 - **WHEN** no gate environment variable is set
-- **THEN** OCR is invoked with `--effort medium` and `--timeout 25`
+- **THEN** OCR is invoked with `--effort medium` and `--timeout 45`
 
 ## REMOVED Requirements
 

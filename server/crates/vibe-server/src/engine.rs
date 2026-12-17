@@ -1190,14 +1190,14 @@ fn gate_trace(speech: &[bool], frame_samples: usize, options: vad_rs::Options) -
                 .iter()
                 .rposition(|&is_speech| !is_speech)
                 .map_or(start + cap, |offset| start + offset);
-            let chunk_start = (start * frame_samples).saturating_sub(pad).max(previous_end);
-            let chunk_end = cut * frame_samples + pad;
-            ranges.push((chunk_start, chunk_end));
-            previous_end = chunk_end;
             let next = speech[cut..end]
                 .iter()
                 .position(|&is_speech| is_speech)
                 .map_or(end, |offset| cut + offset);
+            let chunk_start = (start * frame_samples).saturating_sub(pad).max(previous_end);
+            let chunk_end = (cut * frame_samples + pad).min(next * frame_samples);
+            ranges.push((chunk_start, chunk_end));
+            previous_end = chunk_end;
             if next >= end {
                 break;
             }

@@ -29,7 +29,7 @@ from pathlib import Path
 
 EFFORT_ROUNDS: dict[str, int] = {"low": 1, "medium": 2, "high": 3}
 DEFAULT_EFFORT = "medium"
-DEFAULT_TIMEOUT_MINUTES = 25
+DEFAULT_TIMEOUT_MINUTES = 45
 GIT_TIMEOUT_SECONDS = 30
 BLOCKING_SEVERITIES = {"high", "medium", "critical"}
 REFUSED = "; the push is refused"
@@ -134,22 +134,32 @@ def has_unpushed_commits(root: Path) -> bool:
     return bool(result.stdout.strip())
 
 
+def remote_refs(root: Path, head: str, limit: int = 64) -> list[str]:
+    seen: list[str] = []
+    for extra in (["--merged", head], []):
+        refs = run_git(
+            root,
+            "for-each-ref",
+            f"--count={limit}",
+            "--sort=-committerdate",
+            "--format=%(refname)",
+            *extra,
+            "refs/remotes/",
+        )
+        if refs.returncode != 0:
+            raise Refused(f"git could not list remote refs: {refs.stderr.strip()}")
+        for ref in refs.stdout.split():
+            if not ref.endswith("/HEAD") and ref not in seen:
+                seen.append(ref)
+        if seen:
+            break
+    return seen
+
+
 def closest_remote_base(root: Path, head: str) -> str | None:
-    refs = run_git(
-        root,
-        "for-each-ref",
-        "--count=64",
-        "--sort=-committerdate",
-        "--format=%(refname)",
-        "refs/remotes/",
-    )
-    if refs.returncode != 0:
-        raise Refused(f"git could not list remote refs: {refs.stderr.strip()}")
     candidates: list[tuple[int, str]] = []
     seen_bases: set[str] = set()
-    for ref in refs.stdout.split():
-        if ref.endswith("/HEAD"):
-            continue
+    for ref in remote_refs(root, head):
         merged = run_git(root, "merge-base", head, ref)
         if merged.returncode != 0 or not merged.stdout.strip():
             continue
@@ -233,29 +243,66 @@ def describe(comment: dict) -> str:
     return f"{path}:{line} [{severity(comment)}] {text}"
 
 
+def find_value(payload: object, key: str) -> object | None:
+    """Find the first value for `key` in a JSON document, including wrapped results."""
+    stack = [payload]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if key in node:
+                return node[key]
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return None
+
+
 def comments_of(payload: object) -> list[dict] | None:
-    if not isinstance(payload, dict):
-        return None
-    comments = payload.get("comments")
+    comments = find_value(payload, "comments")
     if isinstance(comments, list):
         return [comment for comment in comments if isinstance(comment, dict)]
-    if comments is None and payload.get("status") != "failed":
-        summary = payload.get("summary")
+    if comments is None:
+        summary = find_value(payload, "summary")
         if isinstance(summary, dict) and summary.get("comments") == 0:
-            return []
+            status = find_value(payload, "status")
+            if status != "failed":
+                return []
     return None
 
 
 def tool_failures(payload: object) -> tuple[int, int] | None:
-    if not isinstance(payload, dict):
-        return None
-    calls = payload.get("tool_calls")
+    calls = find_value(payload, "tool_calls")
     if not isinstance(calls, dict):
         return None
     total = calls.get("total")
     failure = calls.get("failure")
     if isinstance(total, int) and isinstance(failure, int) and total > 0:
         return failure, total
+    return None
+
+
+def failed_files(payload: object) -> int:
+    summary = find_value(payload, "summary")
+    if isinstance(summary, dict):
+        failed = summary.get("failed_files")
+        if isinstance(failed, int):
+            return failed
+    manifest = find_value(payload, "manifest")
+    if isinstance(manifest, dict):
+        coverage = manifest.get("coverage")
+        if isinstance(coverage, dict):
+            failed = coverage.get("failed")
+            if isinstance(failed, list):
+                return len(failed)
+    return 0
+
+
+def terminal_state(payload: object) -> str | None:
+    manifest = find_value(payload, "manifest")
+    if isinstance(manifest, dict):
+        state = manifest.get("terminal_state")
+        if isinstance(state, str):
+            return state
     return None
 
 
@@ -310,7 +357,7 @@ def record_verdict(
         "range_start": start,
         "reviewed_tip": head,
         "verdict": "blocked" if blocking else "clean",
-        "session_id": payload.get("session_id"),
+        "session_id": find_value(payload, "session_id"),
         "blocking": blocking,
         "low": len(low),
         "reviewed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -396,14 +443,15 @@ def run_review(
         if not isinstance(payload, dict):
             return refusal("review produced an unexpected result shape")
         comments = comments_of(payload)
-        session_id = payload.get("session_id")
-        if payload.get("status") == "failed":
+        session_id = find_value(payload, "session_id")
+        status = find_value(payload, "status")
+        if status == "failed":
             if comments:
                 print_findings(comments)
             line = session_line(session_id)
             if line:
                 print(line)
-            message = payload.get("message") or "review failed"
+            message = find_value(payload, "message") or "review failed"
             return refusal(str(message))
         if comments is None:
             return refusal("review produced no comment list")
@@ -415,18 +463,18 @@ def run_review(
             if line:
                 print(line)
             return refusal("the provider returned no usable findings (every tool call failed)")
+        incomplete_files = failed_files(payload)
+        terminal = terminal_state(payload)
+        if incomplete_files > 0 or terminal in {"failed", "incomplete", "partial"}:
+            if comments:
+                print_findings(comments)
+            line = session_line(session_id)
+            if line:
+                print(line)
+            return refusal(
+                f"incomplete review: {incomplete_files} file(s) failed (terminal state {terminal or 'unknown'})"
+            )
         if failures is not None and failures[0] > 0:
-            summary = payload.get("summary")
-            manifest = payload.get("manifest")
-            failed_files = summary.get("failed_files") if isinstance(summary, dict) else None
-            terminal = manifest.get("terminal_state") if isinstance(manifest, dict) else None
-            if (isinstance(failed_files, int) and failed_files > 0) or terminal in {"failed", "incomplete"}:
-                if comments:
-                    print_findings(comments)
-                line = session_line(session_id)
-                if line:
-                    print(line)
-                return refusal(f"partial review: {failures[0]} of {failures[1]} subtasks failed")
             print(
                 f"ocr push gate: warning — {failures[0]} of {failures[1]} tool calls failed, "
                 "but OCR marked every file complete"
